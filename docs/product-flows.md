@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **835**. Развилок в самих путях: **2682**; вместе с задачами по расписанию и фоновыми заданиями — **4875**. Модулей: **93**.
+Путей: **835**. Развилок в самих путях: **2682**; вместе с задачами по расписанию и фоновыми заданиями — **4872**. Модулей: **93**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -21275,12 +21275,12 @@
     - const claimed = await claimBatch();
       · зовёт claimBatch()
     - если postponed.length > 0
-      - await prisma.backgroundJob .updateMany({ where: { id: { in: postponed.map((j)
+      - await prisma.backgroundJob .updateMany({ where: { OR: postponed.map(activeLease) }, data: { status: "PENDING"…
         · меняет в базе: backgroundJob
     - пробует
       - для каждого: const [index, job] of batch.entries()
         - если stopping
-          - await prisma.backgroundJob .updateMany({ where: { id: { in: rest.map((j)
+          - await prisma.backgroundJob .updateMany({ where: { OR: rest.map(activeLease) }, data: { status: "PENDING", loc…
             · меняет в базе: backgroundJob
           - break;
             · прекращает перебор
@@ -21487,6 +21487,9 @@
             · дословно из кода
         - await tx.botSilenceIncident.update({ where: { id: open.id }, data: { groups: decision.groups, missedKeys: dec…
           · меняет в базе: botSilenceIncident
+      - если open && (decision.kind === "recover" || decision.kind === "close")
+        - await resolveCriticalAlarmInTransaction(tx, `bot-silence-${open.id}`, now, "Эпизод закрыт");
+          · зовёт resolveCriticalAlarmInTransaction()
       - если decision.kind === "recover" && open
         - await tx.botSilenceIncident.update({ where: { id: open.id }, data: { recoveredAt: now } });
           · меняет в базе: botSilenceIncident
@@ -21550,17 +21553,19 @@
       - const analyses = await prisma.callAnalysis.findMany({ where: { createdAt: { gte: since } }, orderBy: { create…
         · читает в базе: callAnalysis
       - если analyses.length < MIN_CALLS
-        - return { ok: false, reason: `разговоров пока мало (${analyses.length})` };
-          · дословно из кода
+        - return cronSkipped("hours", "мало разговоров", { ok: false, reason: `разговоров пока мало (${analyses.length}…
+          · зовёт cronSkipped()
       - если !extract
-        - return { ok: false, reason: "модель не ответила" };
-          · дословно из кода
+        - markCronTickFailed("Разбор разговоров", "модель не ответила");
+          · зовёт markCronTickFailed()
       - если strengths.length === 0 && weaknesses.length === 0 && recommendations.length === 0
-        - return { ok: false, reason: "выводов нет" };
-          · дословно из кода
+        - return cronSkipped("hours", "выводов нет", { ok: false, reason: "выводов нет" });
+          · зовёт cronSkipped()
       - await prisma.callInsight.create({ data: { days, calls: analyses.length, strengths, weaknesses, demand: list(e…
         · создаёт в базе: callInsight
     - если сорвалось
+      - markCronTickFailed("Разбор разговоров", err);
+        · зовёт markCronTickFailed()
       - void logSystemError("ai", `Ночной разбор разговоров не удался: ${describeError(err)}`);
         · запись в журнал ошибок
   - console.log( result.ok ? "[cron] Разбор разговоров за месяц обновлён" : `[cron] Разбор разговоров пропущен: $…
@@ -22391,7 +22396,7 @@
       - return 0;
         · дословно из кода
     - если stopping
-      - await prisma.backgroundJob.updateMany({ where: { id: job.id, status: "RUNNING" }, data: { status: "PENDING", …
+      - await prisma.backgroundJob.updateMany({ where: activeLease(job), data: { status: "PENDING", lockedAt: null, l…
         · меняет в базе: backgroundJob
   - в любом случае
     - customerBusy[lane] = false;
@@ -22411,7 +22416,7 @@
       - return 0;
         · дословно из кода
     - если stopping
-      - await prisma.backgroundJob.updateMany({ where: { id: job.id, status: "RUNNING" }, data: { status: "PENDING", …
+      - await prisma.backgroundJob.updateMany({ where: activeLease(job), data: { status: "PENDING", lockedAt: null, l…
         · меняет в базе: backgroundJob
   - в любом случае
     - customerBusy[lane] = false;
@@ -22464,7 +22469,7 @@
       - return 0;
         · дословно из кода
     - если stopping
-      - await prisma.backgroundJob.updateMany({ where: { id: job.id, status: "RUNNING" }, data: { status: "PENDING", …
+      - await prisma.backgroundJob.updateMany({ where: activeLease(job), data: { status: "PENDING", lockedAt: null, l…
         · меняет в базе: backgroundJob
   - в любом случае
     - customerBusy[lane] = false;
@@ -22735,56 +22740,58 @@
       · запись в журнал ошибок
     - для каждого: const item of pending
       - пробует
-        - если item.urgent && item.feedAt && Date.now() - startedAt > DELIVERY_BUDGET_MS
-          - continue;
-            · переходит к следующему
         - если item.urgent && (await supersededByNewer(item))
-          - await prisma.pendingDirectorAlert.update({ where: { id: item.id }, data: { sentAt: now, deliveredVia: "supers…
+          - await prisma.pendingDirectorAlert.updateMany({ where: available, data: { sentAt: now, deliveredVia: "supersed…
             · меняет в базе: pendingDirectorAlert
           - continue;
             · переходит к следующему
         - если resolved.length === 0
           - если now.getTime() - item.createdAt.getTime() > FAILED_ROW_GIVE_UP_MS
-            - await prisma.pendingDirectorAlert.update({ where: { id: item.id }, data: { sentAt: now, ...(item.urgent ? { d…
+            - await prisma.pendingDirectorAlert.updateMany({ where: available, data: { sentAt: now, ...(item.urgent ? { del…
               · меняет в базе: pendingDirectorAlert
           - continue;
             · переходит к следующему
         - если recipients.length > 0
           - если !item.feedAt
-            - await createNotifications(recipients, { kind: item.kind ?? "oversight", level: notificationLevelOf(item.kind,…
-              · зовёт createNotifications()
+            - const written = await prisma.$transaction(async (tx)
+              · всё внутри — одной транзакцией
+              · меняет в базе: pendingDirectorAlert
+            - если !written
+              - continue;
+                · переходит к следующему
+            - publishNotificationNew(recipients);
+              · зовёт publishNotificationNew()
           - если pushNow
             - const push = (to: string[])
-              · push-уведомление
+              · зовёт sendDevicePushToAgents()
             - const quiet = item.urgent ? quietDecision(payload, now, workdayOpen) : "send";
               · зовёт quietDecision()
             - если item.urgent && quiet === "send"
-              - if (await deliverUrgent(item, recipients, (id) => push([id]), now, sendTelegram)) sent++;
+              - if (Date.now() - startedAt >= DELIVERY_BUDGET_MS) continue;
                 · дословно из кода
-              - continue;
+              - if (await deliverUrgent(item, recipients, (id) => push([id]), clock, sendTelegram)) sent++;
                 · дословно из кода
             - если quiet === "drop"
-              - await prisma.pendingDirectorAlert.update({ where: { id: item.id }, data: { feedAt: item.feedAt ?? now, sentAt…
+              - await prisma.pendingDirectorAlert.updateMany({ where: available, data: { sentAt: clock(), deliveredVia: "bell…
                 · дословно из кода
               - continue;
                 · дословно из кода
             - если quiet === "defer"
-              - pushNow = false;
-                · дословно из кода
               - holdUntil = quietHoursEndAfter(now);
                 · дословно из кода
             - иначе
-              - const own = await prisma.pendingDirectorAlert.updateMany({ where: { id: item.id, sentAt: null }, data: { feed…
+              - const own = await prisma.pendingDirectorAlert.updateMany({ where: { id: item.id, sentAt: null }, data: { sent…
                 · дословно из кода
               - if (own.count > 0) { void push(recipients).catch((err) => console.error("[directorAlertQueue] push:", err)); …
                 · дословно из кода
-        - await prisma.pendingDirectorAlert.update({ where: { id: item.id }, data: pushNow ? { feedAt: item.feedAt ?? n…
-          · меняет в базе: pendingDirectorAlert
+        - если holdUntil || !recipients.length
+          - await prisma.pendingDirectorAlert.updateMany({ where: available, data: holdUntil ? { nextPushAt: holdUntil } …
+            · меняет в базе: pendingDirectorAlert
       - если сорвалось
         - console.error("[directorAlertQueue] доставка строки очереди:", err);
           · пишет строку в журнал сервера
         - если now.getTime() - item.createdAt.getTime() > FAILED_ROW_GIVE_UP_MS
-          - await prisma.pendingDirectorAlert.update({ where: { id: item.id }, data: { sentAt: now, ...(item.urgent ? { d…
+          - await prisma.pendingDirectorAlert.updateMany({ where: available, data: { sentAt: now, ...(item.urgent ? { del…
             · меняет в базе: pendingDirectorAlert
   - если sent > 0
     - console.log(`[cron] Очередь алармов руководству: доставлено ${sent}`);
@@ -25844,7 +25851,7 @@
       - return 0;
         · дословно из кода
     - если stopping
-      - await prisma.backgroundJob.updateMany({ where: { id: job.id, status: "RUNNING" }, data: { status: "PENDING", …
+      - await prisma.backgroundJob.updateMany({ where: activeLease(job), data: { status: "PENDING", lockedAt: null, l…
         · меняет в базе: backgroundJob
   - в любом случае
     - customerBusy[lane] = false;
@@ -25864,7 +25871,7 @@
       - return 0;
         · дословно из кода
     - если stopping
-      - await prisma.backgroundJob.updateMany({ where: { id: job.id, status: "RUNNING" }, data: { status: "PENDING", …
+      - await prisma.backgroundJob.updateMany({ where: activeLease(job), data: { status: "PENDING", lockedAt: null, l…
         · меняет в базе: backgroundJob
   - в любом случае
     - customerBusy[lane] = false;
@@ -27874,7 +27881,7 @@
   - const result = await collectSiteStats();
     · зовёт collectSiteStats()
     - если !siteStatsConfigured()
-      - return { ok: false, error: "Связь с сайтом не настроена. Обратитесь к администратору.", notConfigured: true };
+      - return cronSkipped<SiteStatsResult>("off", "сайт не настроен", { ok: false, error: "Связь с сайтом не настрое…
         · дословно из кода
     - пробует
       - const { since, until } = await siteStatsWindow(now);
@@ -27883,8 +27890,10 @@
         · зовёт storeSiteStats()
     - если сорвалось
       - если err instanceof SiteStatsNotDeployedError
-        - return { ok: false, error: err.message, siteNotDeployed: true };
+        - return cronSkipped<SiteStatsResult>("off", "ожидание выката сайта", { ok: false, error: err.message, siteNotD…
           · дословно из кода
+      - markCronTickFailed("Статистика сайта", err);
+        · зовёт markCronTickFailed()
   - если result.ok
     - console.log(`[cron] Статистика сайта: часов ${result.hours}, объекто-дней ${result.days}, не найдено в CRM ${…
       · пишет строку в журнал сервера
@@ -30552,7 +30561,7 @@
       - input = { ...input, payload: { ...input.payload, investigationOnly: true } };
         · дословно из кода
     - return withInvestigationPrivacy(privateJob, async ()
-      · создаёт в базе: backgroundJob
+      · пробрасывает ошибку дальше
       · меняет в базе: backgroundJob
       · запись в журнал ошибок
       - const module = pultModuleOfJob(input.type);
@@ -30561,9 +30570,16 @@
         - return { enqueued: false, skipped: "module:off" };
           · дословно из кода
       - пробует
-        - await prisma.backgroundJob.create({ data });
-          · создаёт в базе: backgroundJob
+        - если input.coalesceLatest && input.dedupeKey
+          - await enqueueLatest(db, { type: input.type, dedupeKey: input.dedupeKey, maxAttempts: input.maxAttempts, paylo…
+            · зовёт enqueueLatest()
+        - иначе
+          - await db.backgroundJob.create({ data });
+            · дословно из кода
       - если сорвалось
+        - если tx
+          - throw err;
+            · пробрасывает ошибку дальше
         - если (err as { code?: string }).code !== "P2002" || !input.dedupeKey
           - console.error("[jobs] постановка задания:", message);
             · пишет строку в журнал сервера
@@ -31106,50 +31122,51 @@
   - return;
     · дальше не идёт, ничего не меняя
 - если property.clipVideoUrl && property.clipVideoUrl !== targetUrl
-  - await fs.rm(path.join(uploadsDir, "video", path.basename(property.clipVideoUrl)), { force: true });
+  - await fs.rm(path.join(uploadsDir, "video", path.basename(property.clipVideoUrl)), { force: true }).catch(repo…
     · дословно из кода
 - когда попытки кончились
-  - await logSystemError( "storage", `Сжатие видео объекта ${payload.propertyId} не удалось после всех попыток — …
-    · запись в журнал ошибок
-    - message = maskPhoneNumbersInText(String(message));
-      · зовёт maskPhoneNumbersInText()
-    - message = redactSecretsInText(message);
-      · зовёт redactSecretsInText()
-    - если context && (context.url || context.stack)
-      - context = { ...context, url: redactSecretsInText(context.url), stack: redactSecretsInText(context.stack) };
+  - const failed = await prisma.property .updateMany({ where: { id: payload.propertyId, clipVideoStatus: "PROCESS…
+    · меняет в базе: property
+  - если failed.count
+    - await logSystemError("storage", `Сжатие видео объекта ${payload.propertyId} не удалось после всех попыток`);
+      · запись в журнал ошибок
+      - message = maskPhoneNumbersInText(String(message));
+        · зовёт maskPhoneNumbersInText()
+      - message = redactSecretsInText(message);
         · зовёт redactSecretsInText()
-    - если isPrivateOperation()
-      - source = "investigation";
-        · дословно из кода
-    - если source === "investigation"
-      - context = { ...context, silent: true };
-        · дословно из кода
-    - если isShuttingDown()
-      - console.log(`[shutdown] запись в журнал ошибок пропущена при остановке (${source}): ${String(message).slice(0…
-        · пишет строку в журнал сервера
-      - return;
-        · дальше не идёт, ничего не меняя
-    - пробует
-      - const recent = await prisma.errorLog.findFirst({ where: { source, ...sameKind, ...(scope ? { message: { conta…
-        · читает в базе: errorLog
-      - если recent
+      - если context && (context.url || context.stack)
+        - context = { ...context, url: redactSecretsInText(context.url), stack: redactSecretsInText(context.stack) };
+          · зовёт redactSecretsInText()
+      - если isPrivateOperation()
+        - source = "investigation";
+          · дословно из кода
+      - если source === "investigation"
+        - context = { ...context, silent: true };
+          · дословно из кода
+      - если isShuttingDown()
+        - console.log(`[shutdown] запись в журнал ошибок пропущена при остановке (${source}): ${String(message).slice(0…
+          · пишет строку в журнал сервера
         - return;
           · дальше не идёт, ничего не меняя
-      - const everSeen = await prisma.errorLog.findFirst({ where: { source, ...sameKind }, select: { id: true }, });
-        · читает в базе: errorLog
-      - await prisma.errorLog.create({ data: { source, message: text, dedupKey: explicitKey, url: context?.url?.slice…
-        · создаёт в базе: errorLog
-      - если !context?.quietPult
-        - requestPultSnapshot();
-          · зовёт requestPultSnapshot()
-      - если !everSeen && !context?.silent
-        - пробует
-        - если сорвалось
-    - если сорвалось
-      - console.error(`[systemError] ${source}: ${String(message).slice(0, 1000)} (запись в журнал не удалась: ${err …
-        · пишет строку в журнал сервера
-  - await prisma.property .updateMany({ where: { id: payload.propertyId, clipVideoStatus: "PROCESSING", OR: [{ cl…
-    · меняет в базе: property
+      - пробует
+        - const recent = await prisma.errorLog.findFirst({ where: { source, ...sameKind, ...(scope ? { message: { conta…
+          · читает в базе: errorLog
+        - если recent
+          - return;
+            · дальше не идёт, ничего не меняя
+        - const everSeen = await prisma.errorLog.findFirst({ where: { source, ...sameKind }, select: { id: true }, });
+          · читает в базе: errorLog
+        - await prisma.errorLog.create({ data: { source, message: text, dedupKey: explicitKey, url: context?.url?.slice…
+          · создаёт в базе: errorLog
+        - если !context?.quietPult
+          - requestPultSnapshot();
+            · зовёт requestPultSnapshot()
+        - если !everSeen && !context?.silent
+          - пробует
+          - если сорвалось
+      - если сорвалось
+        - console.error(`[systemError] ${source}: ${String(message).slice(0, 1000)} (запись в журнал не удалась: ${err …
+          · пишет строку в журнал сервера
 
 ### conversationDossierJob
 
@@ -32772,7 +32789,7 @@
 
 `apps/api/src/jobs/deferredPush.ts`
 
-- await deliverPushToAgents(payload.agentIds, payload.payload as Parameters<typeof deliverPushToAgents>[1]);
+- await deliverPushToAgents(payload.agentIds, payload.payload as Parameters<typeof deliverPushToAgents>[1], { r…
   · зовёт deliverPushToAgents()
   - agentIds = await filterInvestigationRecipients(agentIds, payload);
     · зовёт filterInvestigationRecipients()
@@ -32995,81 +33012,37 @@
   - если !isInsideDushanbe(lat, lng)
     - return null;
       · дословно из кода
-- если !result
-  - const active = candidates.length ? new Set((await prisma.agent.findMany({ where: { id: { in: candidates }, is…
-    · читает в базе: agent
-  - const told = owner ? await sendPushToAgents([owner], { kind: "task", title: `Объект №${property.shortId}: пос…
-    · push-уведомление
-    - return sendPushToAgentsMasked(agentIds, payload, true);
-      · push-уведомление
-  - если !told
-    - await logSystemError( "geocode", `Адрес объекта №${property.shortId} не найден ни в справочнике домов, ни в N…
-      · запись в журнал ошибок
-      - message = maskPhoneNumbersInText(String(message));
-        · зовёт maskPhoneNumbersInText()
-      - message = redactSecretsInText(message);
-        · зовёт redactSecretsInText()
-      - если context && (context.url || context.stack)
-        - context = { ...context, url: redactSecretsInText(context.url), stack: redactSecretsInText(context.stack) };
-          · зовёт redactSecretsInText()
-      - если isPrivateOperation()
-        - source = "investigation";
-          · дословно из кода
-      - если source === "investigation"
-        - context = { ...context, silent: true };
-          · дословно из кода
-      - если isShuttingDown()
-        - console.log(`[shutdown] запись в журнал ошибок пропущена при остановке (${source}): ${String(message).slice(0…
-          · пишет строку в журнал сервера
-        - return;
-          · дальше не идёт, ничего не меняя
-      - пробует
-        - const recent = await prisma.errorLog.findFirst({ where: { source, ...sameKind, ...(scope ? { message: { conta…
-          · читает в базе: errorLog
-        - если recent
-          - return;
-            · дальше не идёт, ничего не меняя
-        - const everSeen = await prisma.errorLog.findFirst({ where: { source, ...sameKind }, select: { id: true }, });
-          · читает в базе: errorLog
-        - await prisma.errorLog.create({ data: { source, message: text, dedupKey: explicitKey, url: context?.url?.slice…
-          · создаёт в базе: errorLog
-        - если !context?.quietPult
-          - requestPultSnapshot();
-            · зовёт requestPultSnapshot()
-        - если !everSeen && !context?.silent
-          - пробует
-          - если сорвалось
-      - если сорвалось
-        - console.error(`[systemError] ${source}: ${String(message).slice(0, 1000)} (запись в журнал не удалась: ${err …
-          · пишет строку в журнал сервера
-  - await autoLinkPropertyById(payload.propertyId);
-    · зовёт autoLinkPropertyById()
-    - пробует
-      - если !(await loadRegistrySettings()).enabled
-        - return null;
-          · дословно из кода
-      - return await autoLinkProperty(propertyId, { actorId, notify: true });
-        · зовёт autoLinkProperty()
-    - если сорвалось
-      - void logSystemError("api", `Реестр строек: автосвязь объекта ${propertyId} не удалась: ${err instanceof Error…
-        · запись в журнал ошибок
-  - return;
-    · дальше не идёт, ничего не меняя
-- const written = await prisma.property.updateMany({ where: { id: payload.propertyId, deletedAt: null, address:…
+- async function stillCurrent() { const now = await prisma.property.findUnique({ where: { id: payload.propertyI…
+  · ошибка Error — «Адрес объекта ${payload.propertyId} сменился во время геокодирования —»
+  · читает в базе: property
+  · читает в базе: agent
   · меняет в базе: property
+  · push-уведомление
+  · запись в журнал ошибок
 - если written.count === 0
-  - const now = await prisma.property.findUnique({ where: { id: payload.propertyId }, select: { address: true, de…
-    · читает в базе: property
-  - если now && !now.deletedAt && now.address !== property.address
-    - throw new Error(`Адрес объекта ${payload.propertyId} сменился во время геокодирования — повтор по новому`);
-      · ошибка Error — «Адрес объекта ${payload.propertyId} сменился во время геокодирования —»
   - return;
     · дальше не идёт, ничего не меняя
 - await autoLinkPropertyById(payload.propertyId);
   · зовёт autoLinkPropertyById()
+  - пробует
+    - если !(await loadRegistrySettings()).enabled
+      - return null;
+        · дословно из кода
+    - return await autoLinkProperty(propertyId, { actorId, notify: true });
+      · зовёт autoLinkProperty()
+  - если сорвалось
+    - void logSystemError("api", `Реестр строек: автосвязь объекта ${propertyId} не удалась: ${err instanceof Error…
+      · запись в журнал ошибок
 - если !property.districtId
   - const district = await districtByPoint(result.lat, result.lng);
     · зовёт districtByPoint()
+    - для каждого: const d of districts
+      - если !d.boundary
+        - continue;
+          · переходит к следующему
+      - если ring && isPointInPolygon(lng, lat, ring)
+        - return { id: d.id, name: d.name, source: "point" };
+          · дословно из кода
   - если district
     - const written = await prisma.property.updateMany({ where: { id: payload.propertyId, districtId: null, address…
       · меняет в базе: property
@@ -33293,7 +33266,7 @@
     - если row?.status === "SENDING" && !started
       - return;
         · дальше не идёт, ничего не меняя
-    - если row?.status === "SENDING"
+    - если started
       - void logSystemError("background-jobs", `Файл клиенту: сбой после начала отправки (задание ${job.id}): ${descr…
         · запись в журнал ошибок
       - return;
