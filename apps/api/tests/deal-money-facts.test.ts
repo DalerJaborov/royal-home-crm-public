@@ -277,7 +277,7 @@ describe("отчёт за закрытый месяц", () => {
     reports.push(id);
     const { metrics } = (await as(director).patch(`/reports/monthly/${id}`, { notes: "сверка" })).body;
     const finance = await month();
-    expect(metrics).toMatchObject({ commission: 2000, expenses: 16608.32, profit: finance.profit, dealsCompleted: 1, agents: people });
+    expect(metrics).toMatchObject({ commission: 2000, expenses: 16608.32, expensesAtClose: 8786.32, profit: finance.profit, dealsCompleted: 1, agents: people });
     expect(finance).toMatchObject({ revenue: 2000, totalExpenses: 16608.32 });
     expect(metrics.changesAfterClose).toBeUndefined();
   });

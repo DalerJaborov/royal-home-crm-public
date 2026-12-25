@@ -129,12 +129,14 @@ export async function liveMonthlyMoney(month: string): Promise<LiveMonthlyMoney 
  *
  * Признак правила лежит в самом снимке: `profit` пишется с 25.12.2026, первый такой отчёт за декабрь 2026.
  * Со снимком без прибыли поступаем как раньше: октябрь 2026 хранит расходы 8 786,32 с. (11 строк внесли 11.11),
- * а на экране, в «Финансах», в PDF и у помощницы 16 608,32 с. Строки поправок у таких отчётов нет.
+ * а на экране, в «Финансах», в PDF и у помощницы 16 608,32 с. Строки поправок у таких отчётов нет,
+ * остаётся прежняя подпись про расходы: сколько было при закрытии (expensesAtClose).
  */
 export function presentMonthlyMoney(metrics: Record<string, unknown>, live: LiveMonthlyMoney | null): Record<string, unknown> {
   if (!live) return metrics;
   if (typeof metrics.profit !== "number") {
-    return { ...metrics, commission: live.commission, expenses: live.expenses, profit: live.profit, dealsWithoutRateNow: live.dealsWithoutRate };
+    const expensesAtClose = typeof metrics.expenses === "number" ? metrics.expenses : null;
+    return { ...metrics, commission: live.commission, expenses: live.expenses, profit: live.profit, expensesAtClose, dealsWithoutRateNow: live.dealsWithoutRate };
   }
   return { ...metrics, changesAfterClose: monthlyChangesAfterClose(metrics, live), dealsWithoutRateNow: live.dealsWithoutRate };
 }

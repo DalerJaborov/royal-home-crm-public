@@ -24,6 +24,8 @@ interface MonthlyMetrics {
   profit?: number | null;
   /** С декабря 2026 числа отчёта после закрытия не меняются, поправки сервер отдаёт этим списком. У прежних его нет. */
   changesAfterClose?: MonthlyChange[] | null;
+  /** Только у отчётов до декабря 2026: расходы, записанные при закрытии месяца. */
+  expensesAtClose?: number | null;
   /** Доллары без курса закрытия: в комиссию не вошли. */
   dealsWithoutRateNow?: DealsWithoutRate | null;
   agents: { agentId: string; fullName: string; leads: number; showings: number | null; deals: number; commission: number | null }[];
@@ -253,6 +255,11 @@ export function ReportBody({ report, canEdit }: { report: MonthlyReport; canEdit
               <Rh2Money value={m.profit} cur="с." />
             </b>
             прибыль за месяц
+          </span>
+        )}
+        {m.expenses !== null && m.expensesAtClose != null && Math.abs(m.expenses - m.expensesAtClose) >= 0.01 && (
+          <span className="quiet">
+            расходы изменились после закрытия месяца: было <Rh2Money value={m.expensesAtClose} cur="с." />
           </span>
         )}
         <span>

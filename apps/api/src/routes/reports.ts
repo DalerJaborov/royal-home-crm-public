@@ -335,6 +335,7 @@ export function withoutMoney(metrics: unknown): unknown {
     profit: null,
     // Поправки после закрытия и сделки без курса тоже про деньги.
     changesAfterClose: null,
+    expensesAtClose: null,
     dealsWithoutRate: null,
     dealsWithoutRateNow: null,
     agents: Array.isArray(m.agents)

@@ -105,6 +105,7 @@ describe("PATCH /reports/monthly/:id", () => {
     expect(res.body.metrics.agents[0].commission).toBeNull();
     // Список «изменилось после закрытия» (25.12.2026) — тоже деньги.
     expect(res.body.metrics.changesAfterClose ?? null).toBeNull();
+    expect(res.body.metrics.expensesAtClose ?? null).toBeNull();
     expect(res.body.metrics.profit ?? null).toBeNull();
     expect(res.body.metrics.dealsCompleted).toBe(2);
   });
