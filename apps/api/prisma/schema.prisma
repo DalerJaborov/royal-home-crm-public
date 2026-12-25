@@ -10152,6 +10152,7 @@ model IncomingCall {
   /// Подбор кроном: «отвеченные звонки, до которых автоматика ещё не дошла».
   @@index([autoLeadAt, answered, startedAt])
 
+  @@index([interactionId])
   @@index([contactProfileId])
 }
 

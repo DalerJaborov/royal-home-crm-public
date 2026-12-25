@@ -294,7 +294,7 @@ export async function findRecording(search: RecordingSearch, config: RecordingFe
 
   const allowedPrefixes = search.direction === "incoming" ? INCOMING_RECORDING_PREFIXES : OUTGOING_RECORDING_PREFIXES;
 
-  const candidates = new Map<string, string>();
+  const candidates = new Map<string, { path: string; distance: number }>();
   const incomingId = search.direction === "incoming" ? search.channelId : undefined;
   const exact = new Set<string>();
   for (const dir of dirs) {
@@ -316,17 +316,22 @@ export async function findRecording(search: RecordingSearch, config: RecordingFe
       if (incomingId && key.endsWith("-" + incomingId)) exact.add(key);
       else if (incomingId && (name.startsWith("in-") ||
         (/^\d+\.\d+$/.test(incomingId) && /-\d+\.\d+$/.test(key)))) continue;
-      candidates.set(key, relative);
+      const known = candidates.get(key);
+      if (!known || distance < known.distance) candidates.set(key, { path: relative, distance });
     }
   }
   if (!candidates.size || exact.size > 1) return null;
-  const paths = [...candidates].filter(([key]) => !exact.size || exact.has(key)).map(([, path]) => path);
+  const ranked = [...candidates].filter(([key]) => !exact.size || exact.has(key)).map(([, file]) => file).sort((a, b) => a.distance - b.distance);
+  const paths = ranked.map((file) => file.path);
   const used = await prisma.interaction.findMany({
     where: { recordingUrl: { in: paths.flatMap(path => [path, ...siblingPaths(path)]) } },
     select: { recordingUrl: true },
   });
   const taken = new Set(used.map(row => recordingKey(row.recordingUrl!)));
   const free = paths.filter(path => !taken.has(recordingKey(path)));
+  // Исходящий: файл с этим агентом и клиентом его собственный; рядом мог остаться набор без ответа, берём ближайший по
+  // времени. Входящий: внутреннего номера в имени нет, при двух свободных файлах ждём, а не угадываем.
+  if (search.direction !== "incoming") return free[0] ?? null;
   return free.length === 1 ? free[0] : null;
 }
 

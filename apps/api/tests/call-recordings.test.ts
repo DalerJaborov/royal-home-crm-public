@@ -285,6 +285,11 @@ describe("Поиск записи в каталоге станции", () => {
     expect(found).toBe(`2026/08/07/${RECORDING_NAME}`);
   });
 
+  it("агент позвонил дважды подряд: рядом лежит набор без ответа, запись разговора берётся по времени", async () => {
+    stubPbx({ listing: ["out-880001007-1004-20260807-181424-1786108464.80.mp3", RECORDING_NAME] });
+    expect(await findRecording(search, { baseUrl: "http://ари", token: "т" })).toBe(`2026/08/07/${RECORDING_NAME}`);
+  });
+
   it("чужой разговор не берёт: другой агент в ту же минуту с тем же клиентом", async () => {
     stubPbx({ listing: ["out-880001007-1009-20260807-181624-1786108584.90.mp3"] });
     const found = await findRecording(search, { baseUrl: "http://ари", token: "т" });
