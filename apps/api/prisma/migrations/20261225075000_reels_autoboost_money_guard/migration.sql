@@ -12,6 +12,10 @@ CREATE TABLE "ReelAutoBoostControl" (
     "spentMonthUsd" DECIMAL(12,2),
     "spendReadAt" TIMESTAMP(3),
     "adSetDailyBudgetUsd" DECIMAL(12,2),
+    "spendByGroup" JSONB,
+    "spendUnreadSince" TIMESTAMP(3),
+    "accountTimezone" VARCHAR(64),
+    "foreignAds" INTEGER NOT NULL DEFAULT 0,
     "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "ReelAutoBoostControl_pkey" PRIMARY KEY ("id")

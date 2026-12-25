@@ -75,10 +75,19 @@ export async function fetchAdSetInfo(c: MetaAdsCredentials, adSetId: string): Pr
   };
 }
 
-/** Валюта кабинета. Стоп-лосс сравнивает расход с порогом «в долларах», поэтому не-USD — отказ. */
-export async function fetchAccountCurrency(c: MetaAdsCredentials, accountId: string): Promise<string | null> {
-  const body = await graphGet<{ currency?: string }>(`${GRAPH}/${accountId}?fields=currency`, c.token);
-  return body.currency ?? null;
+export interface AdAccountInfo {
+  currency: string | null;
+  /** Пояс кабинета (IANA): по нему Meta меняет сутки и месяц. */
+  timezone: string | null;
+}
+
+/** Валюта и пояс кабинета. Стоп-лосс сравнивает расход с порогом «в долларах», поэтому не-USD — отказ. */
+export async function fetchAccountInfo(c: MetaAdsCredentials, accountId: string): Promise<AdAccountInfo> {
+  const body = await graphGet<{ currency?: string; timezone_name?: string }>(
+    `${GRAPH}/${accountId}?fields=currency,timezone_name`,
+    c.token
+  );
+  return { currency: body.currency ?? null, timezone: body.timezone_name ?? null };
 }
 
 /** Аккаунт Instagram, подключённый к кабинету. Первый из списка; null — подключённых нет. */
@@ -167,6 +176,16 @@ export async function createBoostAd(
   return body.id;
 }
 
+/** Имя нашего объявления. По нему сверка узнаёт своё, даже если номер записать не успели. */
+export function boostAdName(objectRef: string | number, mediaId: string): string {
+  return `Reels ${objectRef} ${mediaId}`;
+}
+
+/** Номер публикации из имени нашего объявления; null — имя не наше. */
+export function mediaIdOfBoostAdName(name: string): string | null {
+  return /^Reels \S+ (\S+)$/.exec(name)?.[1] ?? null;
+}
+
 /**
  * Не создали ли мы объявление для этой публикации раньше, но не успели записать его id
  * (обрыв между ответом Meta и записью в базу). Имя объявления содержит media id —
@@ -190,13 +209,35 @@ export async function setAdStatus(c: MetaAdsCredentials, adId: string, status: "
 /** Статусы, при которых само объявление точно не показывается. */
 const STOPPED_STATUSES = new Set(["PAUSED", "DELETED", "ARCHIVED"]);
 
-/**
- * Стоит ли объявление по словам самой Meta. Нужно, когда на «пауза» пришёл отказ или обрыв: ответ мог
- * потеряться по дороге, а удалённое руками в Ads Manager объявление на паузу не ставится, но и не тратит.
- */
-export async function fetchAdIsStopped(c: MetaAdsCredentials, adId: string): Promise<boolean> {
+/** Собственный статус объявления (не группы и не кампании). null — Meta его не назвала. */
+export async function fetchAdStatus(c: MetaAdsCredentials, adId: string): Promise<string | null> {
   const body = await graphGet<{ status?: string }>(`${GRAPH}/${adId}?fields=status`, c.token);
-  return STOPPED_STATUSES.has(body.status ?? "");
+  return body.status ?? null;
+}
+
+/** Удалённое или стоящее на паузе объявление не тратит; неизвестный статус остановкой не считаем. */
+export const isStoppedStatus = (status: string | null): boolean => status !== null && STOPPED_STATUSES.has(status);
+
+export interface AdSetAd {
+  id: string;
+  name: string;
+  status: string;
+}
+
+/** Все неудалённые объявления группы со статусами. Недочитанный список бросает ошибку: по части сверять нельзя. */
+export async function fetchAdSetAds(c: MetaAdsCredentials, adSetId: string): Promise<AdSetAd[]> {
+  const label = `объявления группы ${adSetId}`;
+  const rows = await graphPaged<{ id?: string; name?: string; status?: string }>(
+    `${GRAPH}/${adSetId}/ads?fields=id,name,status&limit=200`,
+    c.token,
+    10,
+    label,
+    { complete: true }
+  );
+  return rows.map((r) => {
+    if (!r.id || !r.status) throw new Error(`Meta не вернула номер или статус: ${label}`);
+    return { id: r.id, name: r.name ?? "", status: r.status };
+  });
 }
 
 export interface AdStat {
@@ -236,6 +277,9 @@ export async function fetchAdSetAdStats(c: MetaAdsCredentials, adSetId: string):
 export interface AdSetSpend {
   today: number;
   month: number;
+  /** Первый день периода по словам Meta (YYYY-MM-DD). Нет, если трат за период не было. */
+  todayStart?: string;
+  monthStart?: string;
 }
 
 /**
@@ -253,10 +297,10 @@ export async function fetchAdSetSpend(c: MetaAdsCredentials, adSetId: string): P
       label,
       { complete: true }
     );
-    return rows.reduce((sum, r) => sum + spendOf(r, label), 0);
+    return { sum: rows.reduce((sum, r) => sum + spendOf(r, label), 0), start: rows[0]?.date_start };
   };
   const today = await read("today");
   const month = await read("this_month");
   // Месяц не бывает меньше своего последнего дня: берём большее, если цифры Meta разошлись.
-  return { today, month: Math.max(today, month) };
+  return { today: today.sum, month: Math.max(today.sum, month.sum), todayStart: today.start, monthStart: month.start };
 }

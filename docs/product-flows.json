@@ -1,8 +1,8 @@
 {
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
-  "endpoints": 831,
-  "forks": 4806,
+  "endpoints": 832,
+  "forks": 4808,
   "mounts": 93,
   "cron": 176,
   "jobs": 40,
@@ -52627,7 +52627,7 @@
      "c": [
       {
        "k": "do",
-       "t": "return res.status(409).json({ error: adStillLive });",
+       "t": "return res.status(409).json({ error: adStillLive, code: REEL_AD_LIVE_CODE });",
        "a": [
         "ответ 409"
        ],
@@ -52811,7 +52811,7 @@
      "c": [
       {
        "k": "do",
-       "t": "return res.status(409).json({ error: REEL_AD_STILL_LIVE });",
+       "t": "return res.status(409).json({ error: REEL_AD_STILL_LIVE, code: REEL_AD_LIVE_CODE });",
        "a": [
         "ответ 409"
        ],
@@ -55254,6 +55254,95 @@
       "зовёт logAudit()"
      ],
      "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.json({ ok: true });",
+     "a": [
+      "ответ 200"
+     ],
+     "c": []
+    }
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/:id/reel-ad-stopped",
+   "mount": "/api/v1/properties",
+   "full": "/api/v1/properties/:id/reel-ad-stopped",
+   "file": "apps/api/src/routes/properties/crud.ts",
+   "router": "crudRouter",
+   "top": "apps/api/src/routes/properties/index.ts::propertiesRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен",
+    "есть право: properties.purge"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "if",
+     "t": "req.agent!.role !== \"DIRECTOR\" && req.agent!.role !== \"ADMIN\"",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(403).json({ error: \"Подтвердить остановку рекламы может только директор\" });",
+       "a": [
+        "ответ 403 — «Подтвердить остановку рекламы может только директор»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "const property = await prisma.property.findUnique({ where: { id: req.params.id }, select: { id: true, shortId…",
+     "a": [
+      "читает в базе: property"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "!property?.deletedAt",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(404).json({ error: \"Объект не найден в корзине\" });",
+       "a": [
+        "ответ 404 — «Объект не найден в корзине»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "const metaAdIds = await confirmReelAdsStoppedByHand(property.id);",
+     "a": [
+      "зовёт confirmReelAdsStoppedByHand()"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "metaAdIds.length > 0",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "logAudit(req, \"REEL_AD_STOPPED_BY_HAND\", \"Property\", property.id, { shortId: property.shortId, metaAdIds });",
+       "a": [
+        "зовёт logAudit()"
+       ],
+       "c": []
+      }
+     ]
     },
     {
      "k": "do",
@@ -91996,29 +92085,14 @@
     },
     {
      "k": "if",
-     "t": "touchesLive && !req.agent?.permissions.has(\"finance.manage\")",
+     "t": "weakensReelsAutoBoostGuard(current, patch) && !isDirector",
      "a": [],
      "c": [
       {
        "k": "do",
-       "t": "return res.status(403).json({ error: \"Боевой режим автопродвижения включает только директор\" });",
+       "t": "return res.status(403).json({ error: \"Включить боевой режим, сменить группу или ослабить защиту трат может то…",
        "a": [
-        "ответ 403 — «Боевой режим автопродвижения включает только директор»"
-       ],
-       "c": []
-      }
-     ]
-    },
-    {
-     "k": "if",
-     "t": "raisesLimit && !req.agent?.permissions.has(\"finance.manage\")",
-     "a": [],
-     "c": [
-      {
-       "k": "do",
-       "t": "return res.status(403).json({ error: \"Поднять потолок трат на рекламу роликов может только директор\" });",
-       "a": [
-        "ответ 403 — «Поднять потолок трат на рекламу роликов может только директор»"
+        "ответ 403 — «Включить боевой режим, сменить группу или ослабить защиту трат может…»"
        ],
        "c": []
       }
@@ -92067,6 +92141,14 @@
      "t": "logAudit(req, \"SETTINGS_UPDATE\", \"Settings\", \"singleton\", { reelsAutoBoost: patch });",
      "a": [
       "зовёт logAudit()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "await forgetCapPauses(next);",
+     "a": [
+      "зовёт forgetCapPauses()"
      ],
      "c": []
     },

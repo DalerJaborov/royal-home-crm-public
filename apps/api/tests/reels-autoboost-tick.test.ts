@@ -16,7 +16,7 @@ import request from "supertest";
 const meta = vi.hoisted(() => ({
   creds: { enabled: true, token: "test-token" as string | null, adAccountIds: ["act_1"] },
   fetchAdSetInfo: vi.fn(async () => ({ accountId: "act_1", effectiveStatus: "ACTIVE" as string | null, dailyBudget: 10 as number | null })),
-  fetchAccountCurrency: vi.fn(async () => "USD" as string | null),
+  fetchAccountInfo: vi.fn(async () => ({ currency: "USD" as string | null, timezone: "Asia/Dushanbe" as string | null })),
   fetchConnectedInstagramUserId: vi.fn(async () => "ig-user-1" as string | null),
   fetchBoostEligibility: vi.fn(async () => ({ eligible: true as boolean | null, reason: null as string | null })),
   createBoostCreative: vi.fn(async (_c: unknown, p: { mediaId: string }) => `creative-${p.mediaId}`),
@@ -25,7 +25,8 @@ const meta = vi.hoisted(() => ({
   setAdStatus: vi.fn(async () => undefined),
   fetchAdSetAdStats: vi.fn(async () => new Map<string, { spend: number; conversations: number }>()),
   fetchAdSetSpend: vi.fn(async () => ({ today: 0, month: 0 })),
-  fetchAdIsStopped: vi.fn(async () => false),
+  fetchAdStatus: vi.fn(async () => "ACTIVE" as string | null),
+  fetchAdSetAds: vi.fn(async () => [] as Array<{ id: string; name: string; status: string }>),
 }));
 
 vi.mock("../src/lib/ads/metaAdsApi.js", async (importOriginal) => ({
@@ -35,7 +36,7 @@ vi.mock("../src/lib/ads/metaAdsApi.js", async (importOriginal) => ({
 vi.mock("../src/lib/ads/reelsAutoBoostMeta.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/lib/ads/reelsAutoBoostMeta.js")>()),
   fetchAdSetInfo: meta.fetchAdSetInfo,
-  fetchAccountCurrency: meta.fetchAccountCurrency,
+  fetchAccountInfo: meta.fetchAccountInfo,
   fetchConnectedInstagramUserId: meta.fetchConnectedInstagramUserId,
   fetchBoostEligibility: meta.fetchBoostEligibility,
   createBoostCreative: meta.createBoostCreative,
@@ -44,7 +45,8 @@ vi.mock("../src/lib/ads/reelsAutoBoostMeta.js", async (importOriginal) => ({
   setAdStatus: meta.setAdStatus,
   fetchAdSetAdStats: meta.fetchAdSetAdStats,
   fetchAdSetSpend: meta.fetchAdSetSpend,
-  fetchAdIsStopped: meta.fetchAdIsStopped,
+  fetchAdStatus: meta.fetchAdStatus,
+  fetchAdSetAds: meta.fetchAdSetAds,
 }));
 
 const { app } = await import("../src/app.js");
@@ -156,7 +158,7 @@ beforeEach(async () => {
   await prisma.property.deleteMany({ where: { id: { in: propertyIds.splice(0) } } });
   vi.clearAllMocks();
   meta.creds = { enabled: true, token: "test-token", adAccountIds: ["act_1"] };
-  meta.fetchAccountCurrency.mockResolvedValue("USD");
+  meta.fetchAccountInfo.mockResolvedValue({ currency: "USD", timezone: "Asia/Dushanbe" });
   meta.fetchConnectedInstagramUserId.mockResolvedValue("ig-user-1");
   meta.fetchBoostEligibility.mockResolvedValue({ eligible: true, reason: null });
   meta.createBoostCreative.mockImplementation(async (_c, p) => `creative-${p.mediaId}`);
@@ -316,7 +318,7 @@ describe("боевой режим", () => {
 
   it("кабинет не в долларах → боевой режим не включается", async () => {
     await configure({ reelsAutoBoostDryRun: false });
-    meta.fetchAccountCurrency.mockResolvedValue("TJS");
+    meta.fetchAccountInfo.mockResolvedValue({ currency: "TJS", timezone: "Asia/Dushanbe" });
     const res = await runReelsAutoBoostTick();
     expect(res.ran).toBe(false);
     expect(res.note).toMatch(/TJS/);
@@ -355,9 +357,9 @@ describe("роуты /ads/reels-autoboost", () => {
     const patched = await request(app)
       .patch("/api/v1/ads/reels-autoboost")
       .set(auth(marketingToken))
-      .send({ maxActive: 12, stopLossSpendUsd: 2.5, adSetId: " 120000000000009 ".trim(), ctaType: "INSTAGRAM_DIRECT" });
+      .send({ maxActive: 12, stopLossSpendUsd: 2.5, ctaType: "INSTAGRAM_DIRECT" });
     expect(patched.status).toBe(200);
-    expect(patched.body.settings).toMatchObject({ maxActive: 12, stopLossSpendUsd: 2.5, adSetId: "120000000000009", ctaType: "INSTAGRAM_DIRECT" });
+    expect(patched.body.settings).toMatchObject({ maxActive: 12, stopLossSpendUsd: 2.5, ctaType: "INSTAGRAM_DIRECT" });
   });
 
   it("мусор в настройках → 400", async () => {

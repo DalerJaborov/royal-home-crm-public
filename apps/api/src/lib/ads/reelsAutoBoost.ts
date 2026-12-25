@@ -1,12 +1,14 @@
 import type { ReelsAutoBoostSettings, ReelsAutoBoostStatus } from "@royal-home/shared";
 import { prisma } from "../../db.js";
+import type { Prisma } from "../../generated/prisma/client.js";
 import { describeError } from "../describeError.js";
 import { logSystemAudit } from "../audit.js";
 import { logSystemError } from "../systemError.js";
 import { RAW_VIDEO_PUBLISHED_AT } from "../publishedRawVideoRetention.js";
 import { MetaAdsTokenError, MetaRateLimitError, type MetaAdsCredentials } from "./metaAdsApi.js";
-import { isLiveMode, loadReelsAutoBoostSettings, saveControl, TICK_BUDGET_MS, withReelAdsLock } from "./reelsAutoBoostControl.js";
+import { isLiveMode, loadControl, loadReelsAutoBoostSettings, saveControl, TICK_BUDGET_MS, withReelAdsLock } from "./reelsAutoBoostControl.js";
 import {
+  capPauseOver,
   capReason,
   decideReelsAutoBoost,
   unfitReason,
@@ -16,22 +18,27 @@ import {
   type ReelsAutoBoostSpend,
 } from "./reelsAutoBoostDecide.js";
 import {
+  boostAdName,
   createBoostAd,
   createBoostCreative,
-  fetchAccountCurrency,
+  fetchAccountInfo,
   fetchAdSetAdStats,
   fetchAdSetInfo,
-  fetchAdSetSpend,
   fetchBoostEligibility,
   fetchConnectedInstagramUserId,
   findAdByMediaId,
   setAdStatus,
 } from "./reelsAutoBoostMeta.js";
+import { reconcileReelAds } from "./reelsAutoBoostReconcile.js";
+import { readReelAdsSpend, reelAdGroups, SPEND_BLIND_LIMIT_MS, type SpendMemory } from "./reelsAutoBoostSpend.js";
 import {
+  closeIfStoppedInMeta,
   loadAdsCredentialsSafe,
   raiseReelAdsAlarm,
+  rowSnapshot,
   stopReelAds,
   stopReelAdsNotAllowed,
+  stopStrayAd,
   trimReason,
   type StopOutcome,
   type StopRequest,
@@ -47,12 +54,15 @@ import {
  *  1. Настройки запрещают (выключено, пробный режим, другая группа) — идущие на паузу.
  *  2. Расход по объявлениям и паузы: продан, в Корзине, устарел, стоп-лосс. Нужен только
  *     маркер, поэтому отказ любой подготовки ниже этому шагу не мешает.
- *  3. Подготовка к созданию: кабинет, Instagram, бюджет группы, траты дня и месяца.
- *     Потолок достигнут — на паузу все; чего-то не прочитали — новых не создаём.
- *  4. Новые объявления, не больше maxNewPerRun за проход.
+ *  3. Сверка с Meta: включено наше, о котором CRM не знает, — на паузу; чужое — директору.
+ *  4. Подготовка к созданию: кабинет, Instagram, бюджет группы, траты дня и месяца.
+ *     Потолок достигнут — на паузу все; чего-то не прочитали — новых не создаём, а не
+ *     читаем траты два часа подряд — идущие на временную паузу.
+ *     Затем новые объявления, не больше maxNewPerRun за проход; старое не удалось
+ *     вытеснить — новых нет.
  *  5. Настройки могли поменяться, пока шёл проход: шаг 1 ещё раз.
  *
- *  - выключено и активных нет — не делает НИЧЕГО;
+ *  - выключено и объявлений у нас не было — не делает НИЧЕГО; были — только сверка (шаг 3);
  *  - пробный режим (dryRun, по умолчанию) — считает решения, пишет их в журнал
  *    (строки PLANNED/PAUSED + сводка в историю действий), в Meta ходит только за паузой.
  *
@@ -65,8 +75,6 @@ const TICK_ACTIONS_IN_AUDIT = 30;
 const FACT_LOOKBACK_EXTRA_DAYS = 1;
 const FACT_QUERY_LIMIT = 300;
 const DAY_MS = 86_400_000;
-/** Группы, где наши объявления жили за последний месяц с запасом: их траты входят в потолок месяца. */
-const SPEND_GROUPS_LOOKBACK_MS = 32 * DAY_MS;
 
 /** Публикация Reels в Instagram из карточки объекта → факт для решения (null — ролика в Instagram нет). */
 export function reelFactOf(p: {
@@ -129,6 +137,7 @@ interface LiveContext {
   instagramUserId: string;
   adSetStatus: string | null;
   dailyBudgetUsd: number | null;
+  timezone: string | null;
 }
 
 /** Подготовка к СОЗДАНИЮ. Строка — причина отказа простыми словами: её же видит экран. */
@@ -139,7 +148,7 @@ async function openLiveContext(settings: ReelsAutoBoostSettings, creds: MetaAdsC
   const pageId = s?.metaPageId?.trim() || process.env.META_PAGE_ID || "";
   if (!pageId) return "Не указан номер Страницы Facebook (Настройки → Каналы)";
   const adSet = await fetchAdSetInfo(creds, settings.adSetId);
-  const currency = await fetchAccountCurrency(creds, adSet.accountId);
+  const { currency, timezone } = await fetchAccountInfo(creds, adSet.accountId);
   if (currency !== "USD") {
     return `Рекламный кабинет в валюте ${currency ?? "неизвестной"}, а потолки заданы в долларах`;
   }
@@ -153,6 +162,7 @@ async function openLiveContext(settings: ReelsAutoBoostSettings, creds: MetaAdsC
     instagramUserId,
     adSetStatus: adSet.effectiveStatus,
     dailyBudgetUsd: adSet.dailyBudget,
+    timezone,
   };
 }
 
@@ -208,76 +218,52 @@ export async function stopReelAdsAfterSettingsChange(now = new Date()): Promise<
 
 const activeRows = (rows: DbRecord[]) => rows.filter((r) => r.status === "ACTIVE");
 
-/** Свежие расход и переписки активных объявлений. Возвращает число тех, чей расход прочитать не вышло. */
-async function refreshAdStats(creds: MetaAdsCredentials | null, settings: ReelsAutoBoostSettings, rows: DbRecord[], now: Date): Promise<number> {
+/** Свежие расход и переписки активных объявлений. unread — строки, чей расход прочитать не вышло. */
+async function refreshAdStats(
+  creds: MetaAdsCredentials | null,
+  settings: ReelsAutoBoostSettings,
+  rows: DbRecord[],
+  now: Date
+): Promise<{ unread: Set<string>; closed: number }> {
   const groups = new Map<string | null, DbRecord[]>();
   for (const r of activeRows(rows)) {
     if (!r.metaAdId) continue;
     const key = r.metaAdSetId ?? settings.adSetId;
     groups.set(key, [...(groups.get(key) ?? []), r]);
   }
-  let unread = 0;
+  const unread = new Set<string>();
+  let closed = 0;
   for (const [adSetId, group] of groups) {
     if (!creds || !adSetId) {
-      unread += group.length;
+      for (const r of group) unread.add(r.id);
       continue;
     }
     try {
       const stats = await fetchAdSetAdStats(creds, adSetId);
       for (const r of group) {
         const st = stats.get(r.metaAdId!);
-        // Без показов Meta объявление не перечисляет, это ноль. Но если расход уже был,
-        // его пропажа — недочитанный ответ: прежнюю цифру нулём не затираем.
+        // Без показов Meta объявление не перечисляет, это ноль. Но если расход уже был, его пропажа —
+        // либо объявление остановили и удалили в Ads Manager (спрашиваем его статус), либо недочитанный
+        // ответ: прежнюю цифру нулём не затираем.
         if (!st && Number(r.spendUsd ?? 0) > 0) {
-          unread++;
+          if (await closeIfStoppedInMeta(creds, r, now).catch(() => false)) closed++;
+          else unread.add(r.id);
           continue;
         }
-        await prisma.reelAutoBoostAd.update({
-          where: { id: r.id },
+        await prisma.reelAutoBoostAd.updateMany({
+          where: { id: r.id, metaAdId: r.metaAdId },
           data: { spendUsd: st?.spend ?? 0, conversations: st?.conversations ?? 0, lastCheckedAt: now },
         });
       }
     } catch (err) {
-      unread += group.length;
+      for (const r of group) unread.add(r.id);
       await logSystemError("ads", `Автопродвижение роликов: расход не прочитан — ${describeError(err)}`, {
         dedupKey: "reels-autoboost-stats",
         dedupWindowMs: DAY_MS,
       });
     }
   }
-  return unread;
-}
-
-/** Траты всего автопродвижения: текущая группа и те, где наши объявления жили в этом месяце. null — не прочитали. */
-async function readSpend(
-  creds: MetaAdsCredentials | null,
-  settings: ReelsAutoBoostSettings,
-  rows: DbRecord[],
-  now: Date
-): Promise<ReelsAutoBoostSpend | null> {
-  if (!creds) return null;
-  const groups = new Set<string>();
-  if (settings.adSetId) groups.add(settings.adSetId);
-  for (const r of rows) {
-    if (!r.metaAdSetId || !r.metaAdId) continue;
-    if (r.status === "ACTIVE" || now.getTime() - r.updatedAt.getTime() < SPEND_GROUPS_LOOKBACK_MS) groups.add(r.metaAdSetId);
-  }
-  if (groups.size === 0) return null;
-  try {
-    const total: ReelsAutoBoostSpend = { spentTodayUsd: 0, spentMonthUsd: 0 };
-    for (const id of groups) {
-      const spent = await fetchAdSetSpend(creds, id);
-      total.spentTodayUsd += spent.today;
-      total.spentMonthUsd += spent.month;
-    }
-    return total;
-  } catch (err) {
-    await logSystemError("ads", `Автопродвижение роликов: траты дня и месяца не прочитаны — ${describeError(err)}`, {
-      dedupKey: "reels-autoboost-spend",
-      dedupWindowMs: DAY_MS,
-    });
-    return null;
-  }
+  return { unread, closed };
 }
 
 type FactProperty = Parameters<typeof reelFactOf>[0] & { shortId: number };
@@ -324,6 +310,7 @@ export async function runReelsAutoBoostTick(now = new Date()): Promise<ReelsAuto
 
   try {
     countStops(await stopReelAdsNotAllowed(settings, now, deadline));
+    if (!isLiveMode(settings)) await idlePass(now, deadline, countStops);
     if (!settings.enabled) {
       result.ran = false;
       result.note = "выключено";
@@ -357,6 +344,19 @@ export async function runReelsAutoBoostTick(now = new Date()): Promise<ReelsAuto
 
 type TickLog = Array<{ kind: string; propertyId: string; mediaId: string; reason: string; ok: boolean }>;
 
+/** Автопродвижение не в боевом режиме: за бывшими объявлениями всё равно присматриваем. */
+async function idlePass(now: Date, deadline: number, countStops: (out: StopOutcome) => void): Promise<void> {
+  // Отсчёт «траты не читаются два часа» относится только к боевому режиму.
+  await prisma.reelAutoBoostControl.updateMany({ where: { spendUnreadSince: { not: null } }, data: { spendUnreadSince: null } });
+  const rows = await prisma.reelAutoBoostAd.findMany({ where: { metaAdId: { not: null } } });
+  const groups = reelAdGroups({ adSetId: null }, rows, now);
+  if (groups.size === 0) return;
+  // Идущие только что останавливали: неудача уже в тревоге, второй раз за проход их не трогаем.
+  const skip = new Set(activeRows(rows).flatMap((r) => r.metaAdId ?? []));
+  const seen = await reconcileReelAds({ creds: await loadAdsCredentialsSafe(), groups, currentGroup: null, skip, now, deadline });
+  countStops({ stopped: Array(seen.stopped).fill(""), failed: Array(seen.failed).fill("") });
+}
+
 /** Пробный режим: решения только в журнал. */
 async function dryPass(settings: ReelsAutoBoostSettings, now: Date, result: ReelsAutoBoostTickResult, log: TickLog): Promise<void> {
   const rows = await prisma.reelAutoBoostAd.findMany();
@@ -380,8 +380,8 @@ async function dryPass(settings: ReelsAutoBoostSettings, now: Date, result: Reel
       await planCreate(action, now);
       result.created++;
     } else if (rec) {
-      await prisma.reelAutoBoostAd.update({
-        where: { id: rec.id },
+      await prisma.reelAutoBoostAd.updateMany({
+        where: { id: rec.id, status: rec.status },
         data: { status: "PAUSED", reason: trimReason(`[пробный режим] ${action.reason}`), lastCheckedAt: now },
       });
       result.paused++;
@@ -442,12 +442,32 @@ async function livePass(
       .map((row) => ({ row, reason: "Meta не подтвердила включение, попробуем позже", finalStatus: "FAILED" as const }))
   );
 
-  const unread = await refreshAdStats(creds, settings, rows.filter((r) => !attempted.has(r.instagramMediaId)), now);
+  const { unread, closed } = await refreshAdStats(creds, settings, rows.filter((r) => !attempted.has(r.instagramMediaId)), now);
+  result.paused += closed;
   ({ rows, byMedia } = await readRows());
   const { props, facts } = await loadFacts(rows, settings.maxAgeDays, now);
+  // Продан, в брони, снят, в Корзине: пауза по потолку становится окончательной, даже если объект потом вернут.
+  const factByMedia = new Map(facts.map((f) => [f.mediaId, f]));
+  const over = rows.filter((r) => r.pausedByCap && capPauseOver(factByMedia.get(r.instagramMediaId)));
+  if (over.length > 0) {
+    await prisma.reelAutoBoostAd.updateMany({ where: { id: { in: over.map((r) => r.id) } }, data: { pausedByCap: false } });
+    ({ rows, byMedia } = await readRows());
+  }
   const decide = (capReached: string | null, starts: number) =>
     decideReelsAutoBoost({ facts, records: rows.map(toReelRecord) }, now, { ...settings, capReached, starts });
   await stopDecided(decide(null, 0), byMedia);
+
+  const groups = reelAdGroups(settings, rows, now);
+  const seen = await reconcileReelAds({
+    creds,
+    groups,
+    currentGroup: settings.adSetId,
+    skip: new Set(rows.flatMap((r) => (r.metaAdId && attempted.has(r.instagramMediaId) ? [r.metaAdId] : []))),
+    now,
+    deadline,
+  });
+  result.paused += seen.stopped;
+  result.failed += seen.failed;
 
   // Дальше — подготовка: её отказ паузам выше уже не мешает.
   let ctx: LiveContext | null = null;
@@ -464,21 +484,56 @@ async function livePass(
   }
   if (!ctx) result.ran = false;
 
-  const spend = await readSpend(creds, settings, rows, now);
+  const control = await loadControl();
+  const reading = await readReelAdsSpend({
+    creds,
+    groups,
+    memory: (control?.spendByGroup ?? {}) as unknown as SpendMemory,
+    timezone: ctx?.timezone ?? control?.accountTimezone ?? null,
+    now,
+  });
+  const spend = reading?.total ?? null;
+  const spendBlind = !reading || reading.dropped;
+  // Траты не видны: сначала тревога, а через SPEND_BLIND_LIMIT_MS подряд — временная пауза (ниже).
+  const unreadSince = spendBlind || unread.size > 0 ? (control?.spendUnreadSince ?? now) : null;
   await saveControl({
     adSetDailyBudgetUsd: ctx?.dailyBudgetUsd ?? null,
-    ...(spend && { spentTodayUsd: spend.spentTodayUsd, spentMonthUsd: spend.spentMonthUsd, spendReadAt: now }),
+    spendUnreadSince: unreadSince,
+    ...(ctx?.timezone && { accountTimezone: ctx.timezone }),
+    ...(seen.foreign !== null && { foreignAds: seen.foreign }),
+    ...(reading && {
+      spentTodayUsd: reading.total.spentTodayUsd,
+      spentMonthUsd: reading.total.spentMonthUsd,
+      spendByGroup: reading.memory as unknown as Prisma.InputJsonObject,
+    }),
+    ...(reading && !reading.dropped && { spendReadAt: now }),
   });
   const capReached = spend && capReason(spend, settings);
   if (capReached) {
     ({ rows, byMedia } = await readRows());
     await stopDecided(decide(capReached, 0), byMedia);
   }
+  if (unreadSince && now.getTime() - unreadSince.getTime() >= SPEND_BLIND_LIMIT_MS) {
+    ({ rows, byMedia } = await readRows());
+    await stop(
+      activeRows(rows)
+        .filter((r) => !attempted.has(r.instagramMediaId) && (spendBlind || unread.has(r.id)))
+        .map((row) => ({ row, reason: "траты не читаются в Meta больше двух часов, включу снова, когда прочитаю", byCap: true }))
+    );
+  }
 
+  if (!block && !seen.read) block = "Не удалось прочитать список объявлений группы в Meta";
   if (!block && !spend) block = "Не удалось прочитать траты в Meta";
-  if (!block && unread > 0) block = "Не удалось прочитать расход идущих объявлений";
-  if (!block && stopFailed.size > 0) block = "Meta не ставит на паузу идущие объявления";
+  if (!block && reading?.dropped) block = "Meta отдала траты меньше прежних, считаю их недочитанными";
+  if (!block && unread.size > 0) block = "Не удалось прочитать расход идущих объявлений";
+  if (!block && stopFailed.size + seen.failed > 0) block = "Meta не ставит на паузу идущие объявления";
   if (!block && capReached) block = `Достигнут ${capReached}`;
+
+  // Паузы «вышли за лимит» — до создания: не встало на паузу старое, новому места нет.
+  ({ rows, byMedia } = await readRows());
+  const actions = decide(capReached, block ? 0 : settings.maxNewPerRun);
+  await stopDecided(actions, byMedia);
+  if (!block && stopFailed.size > 0) block = "Meta не ставит на паузу идущие объявления";
   result.note = block;
   if (block && !capReached) {
     await logSystemError("ads", `Автопродвижение роликов: новых не создаю. ${block}`, {
@@ -487,12 +542,8 @@ async function livePass(
     });
   }
 
-  ({ rows, byMedia } = await readRows());
-  const actions = decide(capReached, block ? 0 : settings.maxNewPerRun);
-  await stopDecided(actions, byMedia);
-
   for (const action of actions) {
-    if (action.kind !== "create" || !ctx || !spend || Date.now() >= deadline) continue;
+    if (action.kind !== "create" || block || !ctx || !spend || Date.now() >= deadline) continue;
     try {
       const outcome = await liveCreate(action, ctx, spend, byMedia.get(action.mediaId) ?? null, props.get(action.propertyId)?.shortId ?? null, now, deadline);
       if (outcome === "created") result.created++;
@@ -515,26 +566,23 @@ async function livePass(
     result
   );
 
-  // Паузы не просили, но расход не виден: стоп-лосс слеп, пока объявления тратят.
-  if (unread > 0 && stopFailed.size === 0) {
+  // Паузы не просили, но расход не виден: стоп-лосс и потолок слепы, пока объявления тратят.
+  if (unreadSince && stopFailed.size === 0) {
     const live = await prisma.reelAutoBoostAd.count({ where: { status: "ACTIVE" } });
-    if (live > 0) await raiseReelAdsAlarm(`Не удаётся прочитать расход, стоп-лосс не работает. Активных объявлений: ${live}.`);
+    const blind = spendBlind ? "траты дня и месяца, потолок не работает" : "расход объявлений, стоп-лосс не работает";
+    if (live > 0) await raiseReelAdsAlarm(`Не удаётся прочитать ${blind}. Активных объявлений: ${live}.`);
   }
 }
 
 /** Пробный режим: записать «создал бы». В Meta не ходит. */
 async function planCreate(action: ReelsAutoBoostAction, now: Date): Promise<"created"> {
-  await prisma.reelAutoBoostAd.upsert({
-    where: { instagramMediaId: action.mediaId },
-    create: {
-      propertyId: action.propertyId,
-      instagramMediaId: action.mediaId,
-      status: "PLANNED",
-      reason: trimReason(`[пробный режим] создал бы объявление: ${action.reason}`),
-      lastCheckedAt: now,
-    },
-    update: { status: "PLANNED", reason: trimReason(`[пробный режим] создал бы объявление: ${action.reason}`), lastCheckedAt: now },
+  const data = { status: "PLANNED" as const, reason: trimReason(`[пробный режим] создал бы объявление: ${action.reason}`), lastCheckedAt: now };
+  const added = await prisma.reelAutoBoostAd.createMany({
+    data: [{ propertyId: action.propertyId, instagramMediaId: action.mediaId, ...data }],
+    skipDuplicates: true,
   });
+  // Идущее объявление пробной записью не затираем: оно может тратить деньги.
+  if (added.count === 0) await prisma.reelAutoBoostAd.updateMany({ where: { instagramMediaId: action.mediaId, status: { not: "ACTIVE" } }, data });
   return "created";
 }
 
@@ -591,43 +639,50 @@ async function liveCreate(
 ): Promise<"created" | "failed" | "skipped"> {
   const row = await claimRow(action, existing);
   if (!row) return "skipped";
-  const failWith = async (why: string) => {
-    await prisma.reelAutoBoostAd.update({
-      where: { id: row.id },
-      data: { status: "FAILED", reason: trimReason(`Meta отказала: ${why}`), lastCheckedAt: now },
-    });
-    await logSystemError("ads", `Автопродвижение роликов: объявление для ${action.mediaId} не создано — ${why}`, {
-      dedupKey: "reels-autoboost-create",
-      dedupWindowMs: 6 * 60 * 60 * 1000,
-    });
-    return "failed" as const;
-  };
-  /** Маркер умер или лимит запросов: Meta точно ничего не сделала, попытку не засчитываем. */
-  const isRefusal = (err: unknown) => err instanceof MetaAdsTokenError || err instanceof MetaRateLimitError;
-  const giveBackAttempt = () =>
-    row.attempts > (existing?.attempts ?? 0)
-      ? prisma.reelAutoBoostAd.update({ where: { id: row.id }, data: { attempts: { decrement: 1 } } }).catch(() => null)
-      : null;
-
   // Готовое объявление этой же группы (прошлая попытка или пауза по потолку) включаем, а не создаём заново.
   let adId = row.metaAdId && row.metaAdSetId === ctx.adSetId ? row.metaAdId : null;
   // Найденное по имени могли включить руками в Ads Manager: до подтверждённой паузы считаем его идущим.
   let foundInMeta = false;
+
+  /**
+   * Пишем, только пока строка наша: другой проход (замок потерян), занявший её после нас, поднял бы attempts.
+   * false — строка чужая: её не затираем, и своё объявление не включаем.
+   */
+  const mine = { id: row.id, status: row.status, attempts: row.attempts, metaAdId: row.metaAdId };
+  const writeMine = async (data: Prisma.ReelAutoBoostAdUncheckedUpdateManyInput) =>
+    (await prisma.reelAutoBoostAd.updateMany({ where: mine, data })).count > 0;
+  /** Маркер умер или лимит запросов: Meta точно ничего не сделала, попытку не засчитываем. */
+  const isRefusal = (err: unknown) => err instanceof MetaAdsTokenError || err instanceof MetaRateLimitError;
+  const giveBackAttempt = row.attempts > (existing?.attempts ?? 0) ? { attempts: { decrement: 1 } } : {};
+  /** Строку забрал другой проход. Найденное в Meta могло быть включено: если новая запись не про него — на паузу. */
+  const yieldRow = async () => {
+    if (foundInMeta && adId) {
+      const current = await prisma.reelAutoBoostAd.findUnique({ where: { id: row.id } });
+      if (current?.metaAdId !== adId || current.status !== "ACTIVE") await stopStrayAd(ctx.creds, adId);
+    }
+    return "skipped" as const;
+  };
+  const failWith = async (why: string) => {
+    await logSystemError("ads", `Автопродвижение роликов: объявление для ${action.mediaId} не создано — ${why}`, {
+      dedupKey: "reels-autoboost-create",
+      dedupWindowMs: 6 * 60 * 60 * 1000,
+    });
+    const written = await writeMine({ status: "FAILED", reason: trimReason(`Meta отказала: ${why}`), lastCheckedAt: now });
+    return written ? ("failed" as const) : yieldRow();
+  };
+
   if (!adId) {
     const eligibility = await fetchBoostEligibility(ctx.creds, action.mediaId);
     if (eligibility.eligible === false) {
-      await prisma.reelAutoBoostAd.update({
-        where: { id: row.id },
-        data: {
-          status: "SKIPPED",
-          reason: trimReason(`Meta не разрешает продвигать эту публикацию${eligibility.reason ? `: ${eligibility.reason}` : ""}`),
-          lastCheckedAt: now,
-        },
+      await writeMine({
+        status: "SKIPPED",
+        reason: trimReason(`Meta не разрешает продвигать эту публикацию${eligibility.reason ? `: ${eligibility.reason}` : ""}`),
+        lastCheckedAt: now,
       });
       return "skipped";
     }
     try {
-      const name = `Reels ${shortId ?? action.propertyId} ${action.mediaId}`;
+      const name = boostAdName(shortId ?? action.propertyId, action.mediaId);
       // Строка уже была — прошлая попытка могла создать объявление и не успеть записать номер.
       if (existing) adId = await findAdByMediaId(ctx.creds, ctx.adSetId, action.mediaId);
       foundInMeta = adId !== null;
@@ -643,28 +698,25 @@ async function liveCreate(
             cta: settings.ctaType,
             name,
           });
-          await prisma.reelAutoBoostAd.update({ where: { id: row.id }, data: { metaCreativeId: creativeId } });
+          await writeMine({ metaCreativeId: creativeId });
         }
         adId = await createBoostAd(ctx.creds, { accountId: ctx.accountId, adSetId: ctx.adSetId, creativeId, name });
       }
-      const recorded = await prisma.reelAutoBoostAd.updateMany({
-        // Только пока строка наша: другой проход, занявший её после нас, поднял бы attempts. Тогда наше
-        // объявление остаётся на паузе и никогда не включается, номер того прохода не затираем.
-        where: { id: row.id, status: row.status, attempts: row.attempts, metaAdId: row.metaAdId },
+      const recorded = await writeMine({
+        metaAdId: adId,
+        metaAdSetId: ctx.adSetId,
         // Цифры прежнего объявления (другой группы) к новому не относятся.
-        data: {
-          metaAdId: adId,
-          metaAdSetId: ctx.adSetId,
-          spendUsd: null,
-          conversations: null,
-          lastCheckedAt: now,
-          ...(foundInMeta && { status: "ACTIVE" as const, activationPending: true }),
-        },
+        spendUsd: null,
+        conversations: null,
+        lastCheckedAt: now,
+        ...(foundInMeta && { status: "ACTIVE" as const, activationPending: true }),
       });
-      if (recorded.count === 0) return "skipped";
+      if (!recorded) return yieldRow();
+      mine.metaAdId = adId;
+      if (foundInMeta) mine.status = "ACTIVE";
     } catch (err) {
       if (isRefusal(err)) {
-        await giveBackAttempt();
+        await writeMine(giveBackAttempt);
         throw err;
       }
       return failWith(describeError(err));
@@ -673,59 +725,57 @@ async function liveCreate(
 
   const forbidden = await startForbiddenReason(action, ctx, spend);
   if (forbidden) {
-    await giveBackAttempt();
-    const current = await prisma.reelAutoBoostAd.update({
-      where: { id: row.id },
-      data: { reason: trimReason(`не включаю: ${forbidden}`), lastCheckedAt: now },
-    });
-    if (foundInMeta) await stopReelAds([{ row: current, reason: forbidden }], { creds: ctx.creds, now, deadline });
+    const written = await writeMine({ reason: trimReason(`не включаю: ${forbidden}`), lastCheckedAt: now, ...giveBackAttempt });
+    if (!written) return yieldRow();
+    const current = foundInMeta ? await prisma.reelAutoBoostAd.findUnique({ where: { id: row.id } }) : null;
+    if (current) await stopReelAds([{ row: current, reason: forbidden }], { creds: ctx.creds, now, deadline });
     return "skipped";
   }
 
   // С этой записи объявление считается тратящим деньги, пока Meta не подтвердит паузу.
-  const marked = await prisma.reelAutoBoostAd.updateMany({
-    where: { id: row.id, status: foundInMeta ? "ACTIVE" : row.status, attempts: row.attempts, metaAdId: adId },
-    data: {
-      status: "ACTIVE",
-      activationPending: true,
-      pausedByCap: false,
-      stopRequestedAt: null,
-      reason: trimReason(`продвигается: ${action.reason}`),
-      lastCheckedAt: now,
-    },
+  const marked = await writeMine({
+    status: "ACTIVE",
+    activationPending: true,
+    pausedByCap: false,
+    stopRequestedAt: null,
+    reason: trimReason(`продвигается: ${action.reason}`),
+    lastCheckedAt: now,
   });
-  if (marked.count === 0) return "skipped";
-  const live = await prisma.reelAutoBoostAd.findUniqueOrThrow({ where: { id: row.id } });
+  if (!marked) return yieldRow();
+  mine.status = "ACTIVE";
+  let unconfirmed: string;
   try {
     await setAdStatus(ctx.creds, adId, "ACTIVE");
+    const confirmed = await prisma.reelAutoBoostAd.updateMany({ where: { ...mine, activationPending: true }, data: { activationPending: false } });
+    if (confirmed.count > 0) return "created";
+    unconfirmed = "объявление остановил другой проход";
   } catch (err) {
     if (isRefusal(err)) {
       // Найденное в Meta остаётся ACTIVE + activationPending: следующий проход поставит его на паузу.
-      if (!foundInMeta) {
-        await prisma.reelAutoBoostAd.update({
-          where: { id: row.id },
-          data: { status: row.status, pausedByCap: row.pausedByCap, activationPending: false, reason: trimReason(`не включено: ${describeError(err)}`) },
-        });
-      }
-      await giveBackAttempt();
+      await writeMine({
+        ...giveBackAttempt,
+        ...(!foundInMeta && {
+          status: row.status,
+          pausedByCap: row.pausedByCap,
+          activationPending: false,
+          reason: trimReason(`не включено: ${describeError(err)}`),
+        }),
+      });
       throw err;
     }
     // Обрыв ответа: объявление могло включиться. Не верим и ставим на паузу той же дверью.
-    await stopReelAds([{ row: live, reason: `Meta не подтвердила включение: ${describeError(err)}`, finalStatus: "FAILED" }], {
-      creds: ctx.creds,
-      now,
-      deadline,
-    });
-    return "failed";
+    unconfirmed = `Meta не подтвердила включение: ${describeError(err)}`;
   }
-  const confirmed = await prisma.reelAutoBoostAd.updateMany({
-    where: { id: row.id, status: "ACTIVE", activationPending: true },
-    data: { activationPending: false },
-  });
-  if (confirmed.count > 0) return "created";
-  // Замок потерян, и другой проход успел остановить строку до нашего включения: возвращаем правду
-  // («может идти») и останавливаем. Иначе в Meta осталось бы включённое, а в CRM — «остановлено».
-  const current = await prisma.reelAutoBoostAd.update({ where: { id: row.id }, data: { status: "ACTIVE", activationPending: true } });
-  await stopReelAds([{ row: current, reason: "объявление остановил другой проход", finalStatus: "FAILED" }], { creds: ctx.creds, now, deadline });
+
+  // Включение не подтверждено или замок потерян, и строку успели закрыть до нашего включения. Возвращаем в неё
+  // правду («может идти») и останавливаем; строка уже про другое объявление — её не трогаем, своё на паузу.
+  const current = await prisma.reelAutoBoostAd.findUnique({ where: { id: row.id } });
+  const reopened =
+    current?.metaAdId === adId
+      ? await prisma.reelAutoBoostAd.updateMany({ where: rowSnapshot(current), data: { status: "ACTIVE", activationPending: true } })
+      : null;
+  const target = reopened?.count ? await prisma.reelAutoBoostAd.findUnique({ where: { id: row.id } }) : null;
+  if (target) await stopReelAds([{ row: target, reason: unconfirmed, finalStatus: "FAILED" }], { creds: ctx.creds, now, deadline });
+  else await stopStrayAd(ctx.creds, adId);
   return "failed";
 }

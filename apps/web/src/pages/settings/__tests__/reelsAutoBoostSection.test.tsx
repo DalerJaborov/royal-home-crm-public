@@ -32,7 +32,7 @@ function show(settings: Partial<ReelsAutoBoostSettings>, health: Partial<ReelsAu
       dailyCapUsd: 10, monthlyCapUsd: 100, maxNewPerRun: 2, maxCostPerConversationUsd: 4, ...settings,
     },
     health: {
-      lastRunAt: "2026-12-25T07:00:00.000Z", problem: null, spentTodayUsd: 1.5, spentMonthUsd: 12, spendReadAt: null, adSetDailyBudgetUsd: 8, stopping: 0, ...health,
+      lastRunAt: "2026-12-25T07:00:00.000Z", problem: null, spentTodayUsd: 1.5, spentMonthUsd: 12, spendReadAt: null, adSetDailyBudgetUsd: 5, stopping: 0, foreignAds: 0, ...health,
     },
     counts: { PLANNED: 22, ACTIVE: active, PAUSED: 0, FAILED: 0, SKIPPED: 0 },
     rows: [],
@@ -64,6 +64,17 @@ describe("Автопродвижение роликов", () => {
 
   it("траты ещё не прочитаны → «нет данных», а не ноль", () => {
     expect(show({}, { spentTodayUsd: null, spentMonthUsd: null })).toContain("Потрачено сегодня нет данных");
+  });
+
+  it("бюджет группы близок к потолку → мягкое предупреждение; ниже 57 % или выше потолка — нет", () => {
+    for (const [budget, warns] of [[5.7, false], [5.8, true], [10, true], [12, false], [null, false]] as const) {
+      expect(show({}, { adSetDailyBudgetUsd: budget }).includes("Бюджет группы близок к потолку"), String(budget)).toBe(warns);
+      cleanup();
+    }
+  });
+
+  it("в группе есть чужие объявления → строка с числом", () => {
+    expect(show({}, { foreignAds: 2 })).toContain("В группе есть объявления, созданные не CRM: 2.");
   });
 
   it("потолок сохраняется при уходе из поля; пустое и вне границ — нет", () => {

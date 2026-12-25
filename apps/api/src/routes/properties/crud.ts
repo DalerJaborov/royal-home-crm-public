@@ -21,6 +21,7 @@ import {
   propertyFieldShown,
   MIN_PROPERTY_PHOTOS,
   isInstagramLink,
+  REEL_AD_LIVE_CODE,
 } from "@royal-home/shared";
 import { prisma, type PropertyRecord } from "../../db.js";
 import { can, canBindClient, requireAuth, requirePermission } from "../../auth/middleware.js";
@@ -41,7 +42,7 @@ import { logSystemError } from "../../lib/systemError.js";
 import { detachPurgedPropertyFromAutoMatch } from "../../lib/autoMatchHistory.js";
 import { logAgentAudit, logAudit } from "../../lib/audit.js";
 import { detachPropertyFromAds } from "../../lib/ads/adAllocation.js";
-import { countLiveReelAds, REEL_AD_STILL_LIVE, stopReelAdsBeforePurge } from "../../lib/ads/reelsAutoBoostStop.js";
+import { confirmReelAdsStoppedByHand, countLiveReelAds, REEL_AD_STILL_LIVE, stopReelAdsBeforePurge } from "../../lib/ads/reelsAutoBoostStop.js";
 import { applySellerPhoneFix, planOwnerPhoneChange, type OwnerPhonePlan } from "../../lib/propertyOwnerRelink.js";
 import { removeMessagePhoto } from "../../lib/messagePhoto.js";
 import { addFreeExtraPhones, findPhoneOwners, phoneTail } from "../../lib/clientPhones.js";
@@ -1756,6 +1757,24 @@ crudRouter.post("/:id/restore", requireAuth, async (req, res) => {
   res.status(204).send();
 });
 
+/**
+ * «Я остановил рекламу в Ads Manager» (25.12.2026): Meta недоступна, пауза не ставится, а объект надо удалить
+ * навсегда. Только директор и только для объекта в Корзине; номера объявлений остаются в истории действий.
+ * Если объявление всё-таки идёт, его поставит на паузу сверка с Meta (lib/ads/reelsAutoBoostReconcile.ts).
+ */
+crudRouter.post("/:id/reel-ad-stopped", requireAuth, requirePermission("properties.purge"), async (req, res) => {
+  if (req.agent!.role !== "DIRECTOR" && req.agent!.role !== "ADMIN") {
+    return res.status(403).json({ error: "Подтвердить остановку рекламы может только директор" });
+  }
+  const property = await prisma.property.findUnique({ where: { id: req.params.id }, select: { id: true, shortId: true, deletedAt: true } });
+  if (!property?.deletedAt) return res.status(404).json({ error: "Объект не найден в корзине" });
+  const metaAdIds = await confirmReelAdsStoppedByHand(property.id);
+  if (metaAdIds.length > 0) {
+    logAudit(req, "REEL_AD_STOPPED_BY_HAND", "Property", property.id, { shortId: property.shortId, metaAdIds });
+  }
+  res.json({ ok: true });
+});
+
 /** Безвозвратное удаление — только из Корзины (объект уже должен быть в deletedAt),
  * только ADMIN. Стирает запись, фото на диске и отвязывает взаимодействия — именно
  * этим шагом раньше был обычный DELETE, теперь он доступен только как вторая,
@@ -1780,7 +1799,7 @@ crudRouter.delete("/:id/permanent", requireAuth, requirePermission("properties.p
 
   // Реклама ролика (25.12.2026): строка объявления уходит каскадом, поэтому сначала пауза в Meta.
   const adStillLive = await stopReelAdsBeforePurge(property.id);
-  if (adStillLive) return res.status(409).json({ error: adStillLive });
+  if (adStillLive) return res.status(409).json({ error: adStillLive, code: REEL_AD_LIVE_CODE });
 
   /**
    * ЗАДАЧА С ПОКАЗОМ ПО УДАЛЁННОМУ ОБЪЕКТУ (07.09.2026, разведка «осиротевшие
@@ -1856,7 +1875,7 @@ crudRouter.delete("/:id/permanent", requireAuth, requirePermission("properties.p
     await tx.property.delete({ where: { id: property.id } });
     return { detached, narrationIds: narration.map(version => version.id) };
   });
-  if (purge && "liveAd" in purge) return res.status(409).json({ error: REEL_AD_STILL_LIVE });
+  if (purge && "liveAd" in purge) return res.status(409).json({ error: REEL_AD_STILL_LIVE, code: REEL_AD_LIVE_CODE });
   if (!purge) return res.status(409).json({ error: "Объект изменился или озвучка ещё генерируется. Обновите карточку перед удалением." });
   await removePurgedNarrationAudio(property.id, purge.narrationIds);
   // Ролик без голоса (11.11.2026) — в том же закрытом хранилище, ссылка уходит вместе с объектом.

@@ -38,6 +38,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   RESTORE: "Восстановление",
   TRASH: "Удаление (в корзину)",
   PERMANENT_DELETE: "Удаление навсегда",
+  REEL_AD_STOPPED_BY_HAND: "Подтвердил, что остановил рекламу ролика в Ads Manager",
   PUBLISH: "Публикация",
   UNPUBLISH: "Снятие с публикации",
   SYNC: "Синхронизация",

@@ -3,6 +3,7 @@ import {
   REELS_AUTOBOOST_MONEY_LIMITS,
   REELS_AUTOBOOST_STATUSES,
   reelsAutoBoostSettingsPatchSchema,
+  weakensReelsAutoBoostGuard,
   type ReelsAutoBoostOverview,
   type ReelsAutoBoostStatus,
 } from "@royal-home/shared";
@@ -14,7 +15,7 @@ import { describeError } from "../lib/describeError.js";
 import { logSystemError } from "../lib/systemError.js";
 import { runReelsAutoBoostGuarded, stopReelAdsAfterSettingsChange } from "../lib/ads/reelsAutoBoost.js";
 import { isLiveMode, loadControl, loadReelsAutoBoostSettings, saveControl } from "../lib/ads/reelsAutoBoostControl.js";
-import { countStoppingReelAds } from "../lib/ads/reelsAutoBoostStop.js";
+import { countStoppingReelAds, forgetCapPauses } from "../lib/ads/reelsAutoBoostStop.js";
 
 /**
  * Автопродвижение роликов: статус, настройки, «проверить сейчас».
@@ -52,6 +53,7 @@ async function buildOverview(canViewOwners: boolean): Promise<ReelsAutoBoostOver
       spendReadAt: control?.spendReadAt?.toISOString() ?? null,
       adSetDailyBudgetUsd: usd(control?.adSetDailyBudgetUsd),
       stopping: await countStoppingReelAds(settings),
+      foreignAds: control?.foreignAds ?? 0,
     },
     counts,
     rows: rows.map((r) => ({
@@ -90,27 +92,19 @@ export function createReelsAutoBoostRouter(guards: { read: Guard; write: Guard }
     const patch = parsed.data;
     const current = await loadReelsAutoBoostSettings();
     const next = { ...current, ...patch };
-    // Боевой режим тратит реальные деньги Meta: включить его, сменить группу
-    // объявлений или поднять потолки может только директор (аудит прав М4,
-    // 16.11.2026). Пробный режим и «выключить» маркетологу остаются.
-    const touchesLive =
-      (next.enabled && !next.dryRun) &&
-      (patch.enabled !== undefined || patch.dryRun !== undefined || patch.adSetId !== undefined ||
-        patch.maxActive !== undefined || patch.stopLossSpendUsd !== undefined);
     // Боевой режим без группы объявлений ничего не сделает, а владелец решит, что всё работает.
     if (next.enabled && !next.dryRun && !next.adSetId) {
       return res.status(400).json({
         error: "Для боевого режима укажите номер группы объявлений постоянной кампании (создаётся в Ads Manager)",
       });
     }
-    if (touchesLive && !req.agent?.permissions.has("finance.manage")) {
-      return res.status(403).json({ error: "Боевой режим автопродвижения включает только директор" });
-    }
-    // Потолки трат поднимает только директор, и в пробном режиме тоже: иначе потолок
-    // подняли бы заранее, а боевой режим включили бы уже с ним (25.12.2026).
-    const raisesLimit = REELS_AUTOBOOST_MONEY_LIMITS.some((key) => patch[key] !== undefined && patch[key]! > current[key]);
-    if (raisesLimit && !req.agent?.permissions.has("finance.manage")) {
-      return res.status(403).json({ error: "Поднять потолок трат на рекламу роликов может только директор" });
+    // Реклама тратит настоящие деньги: включить боевой режим, сменить группу или ослабить любой предел может
+    // только директор (аудит прав М4, 16.11.2026; ревью 25.12.2026). Выключить и ужесточить — и маркетолог.
+    const isDirector = req.agent?.role === "DIRECTOR" || req.agent?.role === "ADMIN";
+    if (weakensReelsAutoBoostGuard(current, patch) && !isDirector) {
+      return res.status(403).json({
+        error: "Включить боевой режим, сменить группу или ослабить защиту трат может только директор",
+      });
     }
     const controlPatch = Object.fromEntries(
       REELS_AUTOBOOST_MONEY_LIMITS.filter((key) => patch[key] !== undefined).map((key) => [key, patch[key]])
@@ -136,6 +130,7 @@ export function createReelsAutoBoostRouter(guards: { read: Guard; write: Guard }
       },
     });
     logAudit(req, "SETTINGS_UPDATE", "Settings", "singleton", { reelsAutoBoost: patch });
+    await forgetCapPauses(next);
     // Выключили, вернули пробный режим или сменили группу: идущие объявления на паузу сразу.
     // Не вышло — настройка уже сохранена, экран покажет «останавливаю N», добьёт следующий проход.
     try {

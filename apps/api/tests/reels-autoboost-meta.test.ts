@@ -1,10 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createBoostAd,
-  fetchAdIsStopped,
+  fetchAdSetAds,
+  fetchAdStatus,
   fetchAdSetAdStats,
   fetchAdSetInfo,
   fetchAdSetSpend,
+  isStoppedStatus,
+  mediaIdOfBoostAdName,
+  boostAdName,
   setAdStatus,
 } from "../src/lib/ads/reelsAutoBoostMeta.js";
 
@@ -42,7 +46,7 @@ describe("запись", () => {
     "статус %s → остановлено: %s",
     async (status, stopped) => {
       fetchMock.mockImplementation(async () => reply({ status }));
-      expect(await fetchAdIsStopped(creds, "ad-1")).toBe(stopped);
+      expect(isStoppedStatus(await fetchAdStatus(creds, "ad-1"))).toBe(stopped);
     }
   );
 });
@@ -87,5 +91,28 @@ describe("траты", () => {
   it("расход по объявлениям, обрезанный на пределе страниц, — ошибка, а не часть цифр", async () => {
     fetchMock.mockImplementation(async () => reply({ data: [{ ad_id: "a", spend: "1" }], paging: { next: "https://graph.facebook.com/next?access_token=x" } }));
     await expect(fetchAdSetAdStats(creds, "s1")).rejects.toThrow(/не дочитана/);
+  });
+});
+
+describe("сверка с группой", () => {
+  it("список объявлений с именами и статусами; строка без статуса или обрезанный список — ошибка", async () => {
+    fetchMock.mockImplementation(async () => reply({ data: [{ id: "1", name: "Reels 7 178", status: "ACTIVE" }] }));
+    expect(await fetchAdSetAds(creds, "s1")).toEqual([{ id: "1", name: "Reels 7 178", status: "ACTIVE" }]);
+    fetchMock.mockImplementation(async () => reply({ data: [{ id: "1", name: "Reels 7 178" }] }));
+    await expect(fetchAdSetAds(creds, "s1")).rejects.toThrow(/статус/);
+    fetchMock.mockImplementation(async () => reply({ data: [], paging: { next: "https://graph.facebook.com/next?access_token=x" } }));
+    await expect(fetchAdSetAds(creds, "s1")).rejects.toThrow(/не дочитана/);
+  });
+
+  it("своё имя узнаём, чужое и копию — нет", () => {
+    expect(mediaIdOfBoostAdName(boostAdName(17, "178000"))).toBe("178000");
+    for (const name of ["Reels 17 178000 — копия", "Реклама новостройки", ""]) expect(mediaIdOfBoostAdName(name)).toBeNull();
+  });
+
+  it("первый день периода называет Meta", async () => {
+    fetchMock.mockImplementation(async (url) =>
+      reply({ data: [{ spend: "1", date_start: url.includes("date_preset=today") ? "2026-12-25" : "2026-12-01" }] })
+    );
+    expect(await fetchAdSetSpend(creds, "s1")).toEqual({ today: 1, month: 1, todayStart: "2026-12-25", monthStart: "2026-12-01" });
   });
 });

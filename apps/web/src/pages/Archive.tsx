@@ -8,6 +8,7 @@ import {
   useProperties,
   usePropertyTrash,
   useRestoreProperty,
+  useConfirmReelAdStopped,
   usePermanentDeleteProperty,
 } from "../hooks/useProperties";
 import {
@@ -27,7 +28,10 @@ import {
 } from "../hooks/useDeleteRequests";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Rh2Sheet } from "../components/rh2/Rh2Sheet";
-import { EXPENSE_CATEGORY_LABELS } from "@royal-home/shared";
+import { EXPENSE_CATEGORY_LABELS, REEL_AD_LIVE_CODE } from "@royal-home/shared";
+import { ApiError } from "../lib/apiError";
+import { useAuthStore } from "../store/auth";
+import { toast } from "../store/toast";
 import { formatMoney, relativeTime } from "../lib/format";
 // Подписи и разбор записей аудита живут в lib/audit.ts.
 import { AUDIT_ACTION_LABELS, AUDIT_ENTITY_LABELS, auditEntityLink, auditEntityName } from "../lib/audit";
@@ -507,6 +511,8 @@ function ArchiveScreen() {
   const propertyTrashTotal = propertyTrashPage?.total ?? 0;
   const restoreProperty = useRestoreProperty();
   const permanentDeleteProperty = usePermanentDeleteProperty();
+  const confirmReelAdStopped = useConfirmReelAdStopped();
+  const role = useAuthStore((st) => st.agent?.role);
 
   const {
     data: clientTrashPage,
@@ -529,6 +535,36 @@ function ArchiveScreen() {
 
   const [confirmPurge, setConfirmPurge] = useState<{ kind: "property" | "client"; id: string; name: string } | null>(null);
   const [purgeError, setPurgeError] = useState<string | null>(null);
+  /** Сервер не удалил: ролик объекта ещё в рекламе. Директор может подтвердить, что остановил её сам. */
+  const [liveAd, setLiveAd] = useState<{ id: string; name: string; error: string } | null>(null);
+  const [adChecked, setAdChecked] = useState(false);
+  const purging = permanentDeleteProperty.isPending || permanentDeleteClient.isPending || confirmReelAdStopped.isPending;
+
+  function closeLiveAd() {
+    setLiveAd(null);
+    setAdChecked(false);
+  }
+
+  /** Строка сверху остаётся, а всплывающее сообщение видно и тем, кто стёр объект внизу длинного списка. */
+  function failPurge(err: unknown) {
+    const message = err instanceof Error ? err.message : "Не удалось удалить навсегда";
+    setPurgeError(message);
+    toast.error(message);
+  }
+
+  async function handleAdStoppedConfirm() {
+    if (!liveAd) return;
+    setPurgeError(null);
+    try {
+      await confirmReelAdStopped.mutateAsync(liveAd.id);
+      await permanentDeleteProperty.mutateAsync(liveAd.id);
+      markGone(liveAd.id);
+      toast.success("Удалено навсегда");
+    } catch (err) {
+      failPurge(err);
+    }
+    closeLiveAd();
+  }
 
   async function handlePurgeConfirm() {
     if (!confirmPurge) return;
@@ -537,9 +573,15 @@ function ArchiveScreen() {
       if (confirmPurge.kind === "property") await permanentDeleteProperty.mutateAsync(confirmPurge.id);
       else await permanentDeleteClient.mutateAsync(confirmPurge.id);
       markGone(confirmPurge.id);
+      toast.success("Удалено навсегда");
       setConfirmPurge(null);
     } catch (err) {
-      setPurgeError(err instanceof Error ? err.message : "Не удалось удалить навсегда");
+      const code = err instanceof ApiError ? (err.data as { code?: string } | null)?.code : undefined;
+      if (code === REEL_AD_LIVE_CODE && (role === "DIRECTOR" || role === "ADMIN")) {
+        setLiveAd({ id: confirmPurge.id, name: confirmPurge.name, error: (err as ApiError).message });
+      } else {
+        failPurge(err);
+      }
       setConfirmPurge(null);
     }
   }
@@ -1127,11 +1169,34 @@ function ArchiveScreen() {
         <ConfirmDialog
           title="Удалить навсегда?"
           description={`«${confirmPurge.name}» будет стёрт из базы без возможности восстановления. Фото и файлы тоже удалятся. Отменить нельзя.`}
-          confirmLabel="Удалить навсегда"
+          confirmLabel={purging ? "Удаляю…" : "Удалить навсегда"}
+          confirmDisabled={purging}
+          confirmHint={purging ? "Идёт удаление" : undefined}
+          dismissible={!purging}
           danger
           onConfirm={handlePurgeConfirm}
           onCancel={() => setConfirmPurge(null)}
         />
+      )}
+      {liveAd && (
+        <ConfirmDialog
+          title="Ролик ещё в рекламе"
+          description={`«${liveAd.name}» не удалён. ${liveAd.error}`}
+          confirmLabel="Я остановил рекламу в Ads Manager"
+          cancelLabel="Закрыть"
+          confirmDisabled={!adChecked || purging}
+          confirmHint={purging ? "Идёт удаление" : adChecked ? undefined : "Сначала отметьте, что проверили"}
+          dismissible={!purging}
+          danger
+          onConfirm={handleAdStoppedConfirm}
+          onCancel={closeLiveAd}
+        >
+          <label style={{ display: "flex", alignItems: "center", gap: 10, minHeight: 44 }}>
+            <input type="checkbox" style={{ flexShrink: 0 }} checked={adChecked} disabled={purging} onChange={(e) => setAdChecked(e.target.checked)} />
+            <span>Проверил в Ads Manager: объявление этого ролика на паузе</span>
+          </label>
+          <p className="state">После подтверждения объект удалится навсегда, а в истории останется, кто это подтвердил.</p>
+        </ConfirmDialog>
       )}
     </div>
   );

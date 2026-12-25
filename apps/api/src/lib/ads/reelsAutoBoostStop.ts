@@ -5,8 +5,8 @@ import { raiseCriticalAlarm } from "../channelKeyAlarm.js";
 import { describeError } from "../describeError.js";
 import { logSystemError } from "../systemError.js";
 import { loadMetaAdsCredentials, MetaAdsTokenError, MetaRateLimitError, type MetaAdsCredentials } from "./metaAdsApi.js";
-import { isLiveMode, TICK_BUDGET_MS, withReelAdsLock } from "./reelsAutoBoostControl.js";
-import { fetchAdIsStopped, setAdStatus } from "./reelsAutoBoostMeta.js";
+import { isLiveMode, withReelAdsLock } from "./reelsAutoBoostControl.js";
+import { fetchAdStatus, isStoppedStatus, setAdStatus } from "./reelsAutoBoostMeta.js";
 
 /**
  * ОДНА ДВЕРЬ ОСТАНОВКИ РЕКЛАМЫ РОЛИКОВ (25.12.2026).
@@ -65,12 +65,30 @@ async function pauseInMeta(creds: MetaAdsCredentials, adId: string): Promise<voi
   } catch (err) {
     if (err instanceof MetaAdsTokenError || err instanceof MetaRateLimitError) throw err;
     // Ответ мог потеряться, а объявление могли удалить руками: спрашиваем саму Meta.
-    if (await fetchAdIsStopped(creds, adId).catch(() => false)) return;
+    if (isStoppedStatus(await fetchAdStatus(creds, adId).catch(() => null))) return;
     throw err;
   }
 }
 
-/** Поставить на паузу. Не бросает: каждая неудача остаётся в строке и уходит срочной тревогой. */
+/** Строка ровно в том виде, в каком мы её прочитали. Любая чужая запись меняет updatedAt, и условие не сходится. */
+export const rowSnapshot = (row: ReelAutoBoostAd) => ({
+  id: row.id,
+  status: row.status,
+  attempts: row.attempts,
+  metaAdId: row.metaAdId,
+  activationPending: row.activationPending,
+  updatedAt: row.updatedAt,
+});
+
+/** Сколько раз повторяем паузу, если строку тем временем меняет другой проход. */
+const STOP_WRITE_TRIES = 3;
+
+/**
+ * Поставить на паузу. Не бросает: каждая неудача остаётся в строке и уходит срочной тревогой.
+ *
+ * Запись условная: замок мог потеряться, и пока мы ставили паузу, другой проход включил объявление снова.
+ * Строка изменилась — перечитываем и ставим на паузу ещё раз; чужую запись не затираем.
+ */
 export async function stopReelAds(
   requests: StopRequest[],
   { creds, now, deadline }: { creds: MetaAdsCredentials | null; now: Date; deadline: number }
@@ -79,37 +97,62 @@ export async function stopReelAds(
   let blocked: string | null = creds ? null : "не подключён маркер рекламы Meta";
   let firstError: string | null = null;
 
+  const pause = async (adId: string | null) => {
+    if (!adId) return;
+    if (blocked) throw new Error(blocked);
+    if (Date.now() >= deadline) throw new Error("не хватило времени прохода");
+    await pauseInMeta(creds!, adId);
+  };
+
+  /** Пауза «до завтра» — только если до неё объявление точно шло: стоящее остановил человек, неизвестное не включаем. */
+  const wasRunning = async (adId: string | null) =>
+    !!adId && !blocked && Date.now() < deadline && (await fetchAdStatus(creds!, adId).catch(() => null)) === "ACTIVE";
+
   const stopOne = async ({ row, reason, byCap, finalStatus }: StopRequest): Promise<void> => {
+    const adId = row.metaAdId;
     try {
-      if (row.metaAdId) {
-        if (blocked) throw new Error(blocked);
-        if (Date.now() >= deadline) throw new Error("не хватило времени прохода");
-        await pauseInMeta(creds!, row.metaAdId);
+      const pausedByCap = byCap === true && (await wasRunning(adId));
+      let current = row;
+      for (let attempt = 0; attempt < STOP_WRITE_TRIES; attempt++) {
+        await pause(adId);
+        const written = await prisma.reelAutoBoostAd.updateMany({
+          where: rowSnapshot(current),
+          data: {
+            status: finalStatus ?? "PAUSED",
+            reason: trimReason(`пауза: ${reason}`),
+            activationPending: false,
+            stopRequestedAt: null,
+            pausedByCap,
+            lastCheckedAt: now,
+          },
+        });
+        const fresh = written.count > 0 ? null : await prisma.reelAutoBoostAd.findUnique({ where: { id: row.id } });
+        if (written.count > 0 || !fresh || fresh.metaAdId !== adId || fresh.status !== "ACTIVE") {
+          // Запись чужая или уже закрыта: её не трогаем, но своё объявление могли включить после нашей паузы.
+          if (written.count === 0) await pause(adId);
+          outcome.stopped.push(row.id);
+          return;
+        }
+        current = fresh;
       }
-      await prisma.reelAutoBoostAd.update({
-        where: { id: row.id },
-        data: {
-          status: finalStatus ?? "PAUSED",
-          reason: trimReason(`пауза: ${reason}`),
-          activationPending: false,
-          stopRequestedAt: null,
-          pausedByCap: byCap === true,
-          lastCheckedAt: now,
-        },
-      });
-      outcome.stopped.push(row.id);
+      throw new Error("запись об объявлении всё время меняет другой проход");
     } catch (err) {
       const why = describeError(err);
       // Маркер умер или лимит запросов: остальные получат тот же отказ, не долбим.
       if (err instanceof MetaAdsTokenError || err instanceof MetaRateLimitError) blocked = why;
-      firstError ??= why;
-      outcome.failed.push(row.id);
-      await prisma.reelAutoBoostAd
-        .update({
-          where: { id: row.id },
+      const kept = await prisma.reelAutoBoostAd
+        .updateMany({
+          where: { id: row.id, status: "ACTIVE", metaAdId: adId },
           data: { stopRequestedAt: row.stopRequestedAt ?? now, reason: trimReason(`не удалось остановить (${reason}): ${why}`) },
         })
         .catch(() => null);
+      if (kept?.count === 0) {
+        // Строку уже закрыли без нас (директор подтвердил остановку в Ads Manager) или удалили с объектом: тревожить не о чем.
+        const fresh = await prisma.reelAutoBoostAd.findUnique({ where: { id: row.id } }).catch(() => undefined);
+        if (fresh === null || (fresh && fresh.metaAdId === adId)) return;
+      }
+      firstError ??= why;
+      outcome.failed.push(row.id);
     }
   };
 
@@ -120,6 +163,33 @@ export async function stopReelAds(
     await raiseReelAdsAlarm(`Не удалось поставить на паузу объявлений: ${outcome.failed.length}. Причина: ${firstError}.`);
   }
   return outcome;
+}
+
+/** Включённое в Meta объявление, за которым в CRM нет своей строки: только пауза, записывать некуда. */
+export async function stopStrayAd(creds: MetaAdsCredentials, adId: string): Promise<boolean> {
+  try {
+    await pauseInMeta(creds, adId);
+    return true;
+  } catch (err) {
+    await raiseReelAdsAlarm(`Не удалось поставить на паузу объявление ${adId}. Причина: ${describeError(err)}.`);
+    return false;
+  }
+}
+
+/** Идущее по CRM объявление в Meta уже стоит или удалено (остановил человек): закрыть строку. Бросает, если статус не прочитан. */
+export async function closeIfStoppedInMeta(creds: MetaAdsCredentials, row: ReelAutoBoostAd, now: Date): Promise<boolean> {
+  if (!row.metaAdId || !isStoppedStatus(await fetchAdStatus(creds, row.metaAdId))) return false;
+  const closed = await prisma.reelAutoBoostAd.updateMany({
+    where: rowSnapshot(row),
+    data: {
+      status: "PAUSED",
+      reason: "пауза: объявление остановлено или удалено в Ads Manager",
+      stopRequestedAt: null,
+      pausedByCap: false,
+      lastCheckedAt: now,
+    },
+  });
+  return closed.count > 0;
 }
 
 /** Срочная тревога директору: реклама роликов тратит деньги, а CRM ею не управляет. */
@@ -152,6 +222,7 @@ export async function stopReelAdsNotAllowed(
   now: Date,
   deadline: number
 ): Promise<StopOutcome> {
+  await forgetCapPauses(settings);
   const rows = await prisma.reelAutoBoostAd.findMany({ where: { status: "ACTIVE" } });
   const requests = rows.flatMap((row) => {
     const reason = notAllowedReason(row, settings);
@@ -161,35 +232,91 @@ export async function stopReelAdsNotAllowed(
   return stopReelAds(requests, { creds: await loadAdsCredentialsSafe(), now, deadline });
 }
 
+/**
+ * Забыть «включить снова, когда появится запас». Выключили, вернули пробный режим или сменили группу — реклама
+ * сама обратно не включается, даже если настройку потом вернут.
+ */
+export async function forgetCapPauses(settings: ReelsAutoBoostSettings): Promise<void> {
+  await prisma.reelAutoBoostAd.updateMany({
+    where: {
+      pausedByCap: true,
+      ...(isLiveMode(settings) && settings.adSetId && { OR: [{ metaAdSetId: null }, { metaAdSetId: { not: settings.adSetId } }] }),
+    },
+    data: { pausedByCap: false },
+  });
+}
+
 /** Сколько объявлений ещё останавливаем — для экрана. */
 export async function countStoppingReelAds(settings: ReelsAutoBoostSettings): Promise<number> {
   const rows = await prisma.reelAutoBoostAd.findMany({ where: { status: "ACTIVE" } });
   return rows.filter((row) => row.stopRequestedAt !== null || notAllowedReason(row, settings) !== null).length;
 }
 
-const PURGE_LOCK_WAIT_MS = 15_000;
+const PURGE_LOCK_WAIT_MS = 8_000;
+/** Человек ждёт ответа не дольше 25 с: на паузу и замок отдаём 20, остальное — запас самому удалению. */
+const PURGE_ANSWER_MS = 20_000;
+
+export const REEL_AD_STILL_LIVE =
+  "Ролик этого объекта ещё в рекламе, и поставить её на паузу не получилось. Остановите объявление в Ads Manager и попробуйте снова.";
+const REEL_AD_META_SILENT = "Meta не отвечает, попробуйте позже. Ролик этого объекта ещё в рекламе, поэтому объект не удалён.";
 
 /**
  * Перед «удалить навсегда»: строка журнала уйдёт каскадом вместе с объектом, и включённое объявление
  * осталось бы без номера в CRM. null — можно удалять; текст — почему пока нельзя.
+ *
+ * Не успели за PURGE_ANSWER_MS — отвечаем отказом, а начатая пауза доводится до конца в фоне.
  */
 export async function stopReelAdsBeforePurge(propertyId: string): Promise<string | null> {
   if ((await countLiveReelAds(prisma, propertyId)) === 0) return null;
+  const work = stopForPurge(propertyId).catch(async (err) => {
+    await logSystemError("ads", `Автопродвижение роликов: пауза перед удалением объекта прервалась — ${describeError(err)}`, {
+      dedupKey: "reels-autoboost-purge",
+    });
+    return REEL_AD_STILL_LIVE;
+  });
+  let timer: NodeJS.Timeout | undefined;
+  const silence = new Promise<string>((resolve) => {
+    timer = setTimeout(() => resolve(REEL_AD_META_SILENT), PURGE_ANSWER_MS);
+  });
+  try {
+    return await Promise.race([work, silence]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function stopForPurge(propertyId: string): Promise<string | null> {
   const got = await withReelAdsLock(async () => {
     const rows = await prisma.reelAutoBoostAd.findMany({ where: { propertyId, status: "ACTIVE" } });
     const now = new Date();
     return stopReelAds(
       rows.map((row) => ({ row, reason: "объект удаляют навсегда" })),
-      { creds: await loadAdsCredentialsSafe(), now, deadline: now.getTime() + TICK_BUDGET_MS }
+      { creds: await loadAdsCredentialsSafe(), now, deadline: now.getTime() + PURGE_ANSWER_MS }
     );
   }, PURGE_LOCK_WAIT_MS);
   if (!got) return "Сейчас идёт проверка рекламы роликов. Подождите минуту и нажмите «Удалить навсегда» ещё раз.";
-  if (got.value.failed.length > 0) return REEL_AD_STILL_LIVE;
-  return null;
+  return got.value.failed.length > 0 ? REEL_AD_STILL_LIVE : null;
 }
 
-export const REEL_AD_STILL_LIVE =
-  "Ролик этого объекта ещё в рекламе, и поставить её на паузу не получилось. Остановите объявление в Ads Manager и попробуйте снова.";
+/**
+ * Директор подтвердил, что сам остановил рекламу объекта в Ads Manager. Закрывает строки без обращения к Meta
+ * и возвращает номера объявлений для журнала. Если объявление всё-таки идёт, его остановит сверка с Meta.
+ */
+export async function confirmReelAdsStoppedByHand(propertyId: string, now = new Date()): Promise<string[]> {
+  const rows = await prisma.reelAutoBoostAd.updateManyAndReturn({
+    where: { propertyId, status: "ACTIVE" },
+    data: {
+      status: "PAUSED",
+      reason: "пауза: директор подтвердил, что остановил рекламу в Ads Manager",
+      activationPending: false,
+      stopRequestedAt: null,
+      pausedByCap: false,
+      lastCheckedAt: now,
+    },
+    select: { metaAdId: true },
+  });
+  return rows.flatMap((r) => r.metaAdId ?? []);
+}
 
 /** Есть ли у объекта объявление, которое может тратить деньги. */
 export function countLiveReelAds(db: Pick<typeof prisma, "reelAutoBoostAd">, propertyId: string): Promise<number> {

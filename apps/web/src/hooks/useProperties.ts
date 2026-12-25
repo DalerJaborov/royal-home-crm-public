@@ -406,7 +406,17 @@ export function usePermanentDeleteProperty() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api(`/properties/${id}/permanent`, { method: "DELETE" }),
+    // Ответ показывает сам экран: отказ «ролик ещё в рекламе» открывает своё окно.
+    meta: { silent: true },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["properties-trash"] }),
+  });
+}
+
+/** Директор подтверждает, что сам остановил рекламу ролика в Ads Manager: Meta не отвечает, а объект надо удалить навсегда. */
+export function useConfirmReelAdStopped() {
+  return useMutation({
+    mutationFn: (id: string) => api(`/properties/${id}/reel-ad-stopped`, { method: "POST" }),
+    meta: { silent: true },
   });
 }
 

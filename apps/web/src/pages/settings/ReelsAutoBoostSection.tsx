@@ -1,5 +1,5 @@
 import { Megaphone } from "lucide-react";
-import { REELS_AUTOBOOST_CTA_TYPES, type ReelsAutoBoostCtaType, type ReelsAutoBoostStatus } from "@royal-home/shared";
+import { REELS_AUTOBOOST_BUDGET_SAFE_SHARE, REELS_AUTOBOOST_CTA_TYPES, type ReelsAutoBoostCtaType, type ReelsAutoBoostStatus } from "@royal-home/shared";
 import { SettingsSection } from "../../components/settings/SettingsSection";
 import { SwitchRow } from "../../components/Switch";
 import { useCanWriteAds } from "../../hooks/useAds";
@@ -96,6 +96,10 @@ export function ReelsAutoBoostSection() {
 
   const { health } = data;
   const live = s.enabled && !s.dryRun;
+  // Бюджет выше потолка — отдельный запрет, о нём говорит health.problem.
+  const budget = health.adSetDailyBudgetUsd;
+  const calmBudget = Math.round(s.dailyCapUsd * REELS_AUTOBOOST_BUDGET_SAFE_SHARE * 100) / 100;
+  const budgetNearCap = budget !== null && budget <= s.dailyCapUsd && budget > calmBudget;
   const badge =
     health.stopping > 0
       ? `останавливаю ${health.stopping}`
@@ -131,6 +135,24 @@ export function ReelsAutoBoostSection() {
       {live && !health.lastRunAt && (
         <div className="quiet" role="status">
           <span className="txt">Проверки ещё не было, она пройдёт в течение получаса.</span>
+        </div>
+      )}
+      {live && health.foreignAds > 0 && (
+        <div className="quiet warn" role="status">
+          <span className="dot warn" />
+          <span className="txt">
+            В группе есть объявления, созданные не CRM: {health.foreignAds}. Они тратят из того же потолка, CRM их не
+            останавливает.
+          </span>
+        </div>
+      )}
+      {live && budgetNearCap && (
+        <div className="quiet warn" role="status">
+          <span className="dot warn" />
+          <span className="txt">
+            Бюджет группы близок к потолку. Meta может за день потратить больше дневного бюджета, до 75 % сверху, и тогда
+            потолок будет превышен. Спокойный бюджет при таком потолке: до {money(calmBudget)} в день.
+          </span>
         </div>
       )}
       {(live || data.counts.ACTIVE > 0) && (
@@ -216,7 +238,7 @@ export function ReelsAutoBoostSection() {
           <b>Лимиты</b>
           <span style={{ whiteSpace: "normal" }}>
             Сколько роликов в рекламе одновременно, сколько дней ролик продвигается после выхода и сколько новых
-            объявлений включается за одну проверку.
+            объявлений включается за одну проверку. Увеличить может только директор.
           </span>
         </div>
         <div className="acts">
@@ -231,7 +253,7 @@ export function ReelsAutoBoostSection() {
           <b>Потолок трат</b>
           <span style={{ whiteSpace: "normal" }}>
             Дошли до потолка, вся реклама роликов встаёт на паузу до нового дня или месяца. Проверка раз в 30 минут, поэтому
-            небольшой перебор возможен. Поднять потолок может только директор.
+            небольшой перебор возможен. Суточный бюджет Meta тоже может превысить. Поднять потолок может только директор.
           </span>
         </div>
         <div className="acts">

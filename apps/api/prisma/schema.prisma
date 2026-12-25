@@ -11962,6 +11962,14 @@ model ReelAutoBoostControl {
   spentMonthUsd             Decimal?  @db.Decimal(12, 2)
   spendReadAt               DateTime?
   adSetDailyBudgetUsd       Decimal?  @db.Decimal(12, 2)
+  /// Последние прочитанные траты по группам {группа: {day, month, today, monthTotal}}: внутри тех же суток сумма не падает.
+  spendByGroup              Json?
+  /// С какого момента подряд траты не читаются (null: последняя проверка их прочитала).
+  spendUnreadSince          DateTime?
+  /// Часовой пояс рекламного кабинета: по нему Meta меняет сутки и месяц.
+  accountTimezone           String?   @db.VarChar(64)
+  /// Сколько включённых объявлений в нашей группе создала не CRM.
+  foreignAds                Int       @default(0)
   updatedAt                 DateTime  @default(now()) @updatedAt
 }
 
