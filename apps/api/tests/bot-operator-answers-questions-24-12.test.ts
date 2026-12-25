@@ -335,3 +335,19 @@ describe("каталог: подозрительные цены вслух не 
     expect(catalogWhat({ type: "APARTMENT", rooms: 2, district: { name: "Рудаки (район)" } } as never).ru).toBe("2-комнатная квартира");
   });
 });
+
+describe("«не понял» до заявки, а бот решил молчать (26.12.2026): одно честное слово вместо тишины", () => {
+  it.each(["Нафахмидам", "Не понял", "??"])("%s после двух вопросов о роли — ответ один раз, дальше как раньше", async (words) => {
+    const d = dialog();
+    await d.say("Чӣ гап"); await d.say("Ҳамту"); await d.say("Ин чӣ");
+    const answered = await d.say(words);
+    expect(answered.text, JSON.stringify(keys(answered))).toBeTruthy();
+    const again = await d.say(words);
+    expect(again.text === null || again.text !== answered.text).toBe(true);
+  });
+  it("«ок» и «рахмат» по-прежнему без честного слова", async () => {
+    const d = dialog();
+    await d.say("Чӣ гап"); await d.say("Ҳамту"); await d.say("Ин чӣ");
+    for (const words of ["Ок", "Рахмат"]) expect(keys(await d.say(words))).not.toContain("honest_by_specialist");
+  });
+});

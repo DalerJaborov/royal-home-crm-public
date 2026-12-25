@@ -79,6 +79,7 @@ import { selfAnswerLeadIntake } from "./selfAnswerLead.js";
 import { z } from "zod";
 import { customerDeliveryTransportSchema } from "./customerDeliveryContracts.js";
 import { coreReplyRepeatBlocked } from "./outboundShield.js";
+import { lastReplySuppressed } from "./customerSuppressedReply.js";
 import { customerHeldForChangedContext, customerSafetyCandidateLines, customerSafetyLine,
   customerSafetyLineAllowed, customerSafetyLineFits, customerSafetyMemory } from "./customerNoSilence.js";
 import { clientTalksBusiness } from "../messengers/sharedMedia.js";
@@ -465,8 +466,11 @@ export async function runCustomerDmAgentTurn(eventKey: string): Promise<Customer
         // Оператор решил молчать (ок после заявки, третий вопрос о роли, повтор вложения): намеренная тишина, не сбой.
         // Бот уступил сотруднику — это НЕ намеренная тишина для сторожа молчания (ревью #333): он обязан её видеть.
         // После заявки клиент написал по делу (Б2, 28.11.2026): тишина «по содержанию» — свой код, сторож её видит.
+        // Ответ на прошлое сообщение снят этим новым (файл вдогонку к вопросу), а новый ход молчит: клиент остался без ответа
+        // на вопрос — тоже видно сторожу (живой случай 21.12.2026: отклик на вакансию и фото через 11 секунд).
         const reason = plan.operator.yielded ? "lead_only_operator_yields"
-          : plan.operator.contentSilence ? LEAD_ONLY_OPERATOR_SILENT_CONTENT : LEAD_ONLY_OPERATOR_SILENT;
+          : plan.operator.contentSilence || await lastReplySuppressed(lane.ticket.conversationId)
+            ? LEAD_ONLY_OPERATOR_SILENT_CONTENT : LEAD_ONLY_OPERATOR_SILENT;
         await releaseHeldClaim(claim, reason);
         return { status: "held", reason };
       }

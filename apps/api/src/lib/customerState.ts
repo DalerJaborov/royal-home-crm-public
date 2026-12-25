@@ -284,7 +284,9 @@ export async function activateCustomerInquiryForInput(input: AuthenticatedCustom
   if (!value || value.row.legacyBotEnabled !== true || value.state.snapshot.closedAt || value.row.propertyChatAgentId ||
       (evidence.provenance === "meta_signature" && evidence.issuerScopeRevision !== value.state.snapshot.fence.scopeRevision) ||
       (value.row.pausedUntil && value.row.pausedUntil.getTime() > Date.now()) ||
-      value.state.snapshot.fence.ownerToken !== null || value.state.snapshot.fence.ownershipEpoch !== "0" ||
+      // Намеренная остановка (передача сотруднику) всегда с ownerToken. Номер владения НЕ признак: триггеры базы поднимают его
+      // и у ни разу не включённого обращения (смена агента карточки, пауза), и бот молчал в таком чате навсегда (26.12.2026).
+      value.state.snapshot.fence.ownerToken !== null ||
       value.state.snapshot.fence.endpoint.endpointScopeId !== endpoint.endpointScopeId || value.state.lastAcceptedEventKey !== eventKey ||
       value.state.lastAcceptedOrder !== ticket.order || value.state.snapshot.ownerMode !== "HOLD") return value?.state.snapshot ?? null;
   const result = await transitionCustomerState(db, value.state.snapshot.fence, { type: "owner", mode: "BOT", agentId: null,

@@ -219,13 +219,23 @@ const NOT_AN_ANSWER: ReadonlySet<PhraseKey> = new Set(["got_it", "greet", "greet
   "ask_phone", "ask_phone_seller", "phone_where", "offer_call", "role_details_buyer", "role_details_seller", "role_details_missing"]);
 const GREETING_KEYS: ReadonlySet<PhraseKey> = new Set(["greet", "greet_assalom"]);
 const HONEST_KEYS: readonly PhraseKey[] = ["honest_by_specialist", "details_by_agent"];
+/** «Нафахмидам», «не понял», «??» до заявки, а бот решил молчать (живой случай 23.12.2026): один раз за разговор честное
+ *  «ответит специалист» вместо тишины. Закрытый жалобой разговор, вакансия и аренда идут своим путём. */
+const CONFUSED = /^(?:[?？\s]+|(?:я\s+|ман\s+|ма\s+)?(?:не\s*понял[аи]?|не\s*понимаю|непонятно|нафа[ҳх]мидам|намефа[ҳх]мам)[\s.!?]*)$/iu;
+function clientConfusedBeforeLead(decision: OperatorDecision, u: Understanding): boolean {
+  const { state } = decision;
+  return !decision.steps.length && !state.leadAccepted && !state.closed && state.role !== "job" && state.role !== "rent" &&
+    HONEST_KEYS.every(key => !state.spoken[key]) && CONFUSED.test(u.quote.trim());
+}
 export function answerQuestionFirst(decision: OperatorDecision, u: Understanding, recent: OperatorTurnRequest["input"]["recent"],
   sent: readonly string[] = []): void {
-  if (!operatorQuestionTurn(u) || decision.handoff || decision.yielded) return;
+  if (decision.handoff || decision.yielded) return;
+  const confused = clientConfusedBeforeLead(decision, u);
+  if (!operatorQuestionTurn(u) && !confused) return;
   if (decision.steps.some(step => !NOT_AN_ANSWER.has(step.key))) return;
   const restoring = decision.repeatedAnswers ?? [];
   // Тишина остаётся тишиной (человек ведёт, вопрос о роли исчерпан, заявка и «ок»), кроме снятого повтора справки.
-  if (!decision.steps.length && !restoring.length) return;
+  if (!decision.steps.length && !restoring.length && !confused) return;
   const lastBot = [...(recent ?? []).filter(turn => turn.role === "assistant").map(turn => turn.text), ...sent].slice(-2);
   const heard = new Set(lastBot.flatMap(text => [sameLine(text), ...text.split(/(?<=[.!?])\s+|\n+/u).map(sameLine)]).filter(Boolean));
   const candidates = [...restoring, ...HONEST_KEYS.map(key => ({ key, vars: {} }))];
