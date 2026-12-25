@@ -1,3 +1,4 @@
+import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -11,6 +12,9 @@ vi.mock("../src/lib/notifications.js", async (importOriginal) => ({
 }));
 
 const { prisma } = await import("../src/db.js");
+const { app } = await import("../src/app.js");
+const { signAccessToken } = await import("../src/auth/jwt.js");
+const auth = () => `Bearer ${signAccessToken({ sub: agentId, role: "AGENT" })}`;
 const mr = await import("../src/lib/mustReach.js");
 const { MUST_REACH_TASK_KIND } = await import("../src/lib/mustReachTask.js");
 const { upsertAutoTask } = await import("../src/lib/autoTasks.js");
@@ -111,6 +115,50 @@ describe("Postgres: от заявки до закрытия", () => {
     expect(tasks).toHaveLength(1);
     expect(tasks[0]).toMatchObject({ subjectAgentId: agentId, completedAt: null, id: d!.interactionId });
     expect(tasks[0]!.nextAction).toMatch(/^Дозвониться/u);
+  });
+
+  it("до принятия календарь и Главная скрывают содержание задачи", async () => {
+    const c = await client();
+    await mr.runMustReachTick();
+    const [task] = await reachTasks(c.id);
+    const secret = "Скрытые подробности заявки";
+    await prisma.interaction.update({ where: { id: task!.id }, data: {
+      notes: secret, nextAction: secret, nextActionDate: new Date(),
+    } });
+    const calendar = await request(app).get("/api/v1/calendar/tasks").set("Authorization", auth()).expect(200);
+    const home = await request(app).get("/api/v1/dashboard/summary").set("Authorization", auth()).expect(200);
+    for (const list of [calendar.body, home.body.tasksToday]) {
+      const row = list.find((item: { id: string }) => item.id === task!.id);
+      expect(row.client.phone).toContain("•");
+      expect(JSON.stringify(row)).not.toContain(secret);
+    }
+    expect(JSON.stringify(home.body)).not.toContain(secret);
+  });
+
+  it("недозвон агента до тика и ручной недозвон оставляют одну задачу", async () => {
+    const c = await client({ acceptedAt: new Date() });
+    const call = await prisma.interaction.create({ data: {
+      clientId: c.id, agentId, type: "CALL", outcome: "NO_ANSWER", notes: "Недозвон",
+      autoTaskKind: "no_answer_retry", nextAction: "Перезвонить", nextActionDate: new Date(),
+    } });
+    await mr.runMustReachTick();
+    expect((await duty(c.id))?.interactionId).toBe(call.id);
+    await request(app).post(`/api/v1/clients/${c.id}/interactions`).set("Authorization", auth())
+      .send({ type: "CALL", outcome: "NO_ANSWER", notes: "Повторный недозвон" }).expect(201);
+    expect((await openTasks(c.id)).map(t => t.id)).toEqual([call.id]);
+  });
+
+  it.each(["telegram", "direct"])("ответ сотруднику в %s закрывает дозвон", async channel => {
+    const c = await client();
+    await mr.runMustReachTick();
+    const data = { clientId: c.id, chatId: `test-${c.id}`, messages: [
+      { role: "assistant", content: "Вопрос", by: { kind: "agent" }, at: new Date(Date.now() + 1000).toISOString() },
+      { role: "user", content: "Ответ", at: new Date(Date.now() + 2000).toISOString() },
+    ] };
+    if (channel === "telegram") await prisma.telegramConversation.create({ data });
+    else await prisma.telegramDirectConversation.create({ data: { ...data, topicId: "1" } });
+    await mr.runMustReachTick();
+    expect(await duty(c.id)).toMatchObject({ status: "closed", closeReason: "chat_reply" });
   });
 
   it("СТАРЫЕ КАРТОЧКИ НЕ ТРОНУТЫ: заявка до включения не получает ни задачи, ни строки, её задачи не меняются", async () => {
@@ -248,6 +296,45 @@ describe("Postgres: от заявки до закрытия", () => {
     const { changed } = await completeInteractionTask(task!);
     expect(changed).toBe(true);
     expect(await duty(c.id)).toMatchObject({ status: "closed", closeReason: "personal_phone", closedById: agentId });
+  });
+
+  it("двойное Сделано не показывает наполовину закрытую обязанность", async () => {
+    const c = await client({ acceptedAt: new Date() });
+    await mr.runMustReachTick();
+    const [task] = await reachTasks(c.id);
+    const finish = () => request(app).patch(`/api/v1/interactions/${task!.id}/complete`)
+      .set("Authorization", auth()).expect(200).then(r => r.body.completedAt);
+    const mark = mr.markMustReachClosedByTask;
+    let concurrent: Promise<string> | undefined;
+    let visible: string | undefined;
+    const spy = vi.spyOn(mr, "markMustReachClosedByTask").mockImplementationOnce(async (...args) => {
+      const closed = await mark(...args);
+      concurrent = finish();
+      visible = (await duty(c.id))?.status;
+      return closed;
+    });
+    try {
+      const first = await finish();
+      expect(await concurrent).toBe(first);
+      expect(visible).toBe("open");
+      expect(first).toBeTruthy();
+      expect(await duty(c.id)).toMatchObject({ status: "closed", closeReason: "personal_phone" });
+      expect(await openTasks(c.id)).toHaveLength(0);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("отменённый показ нельзя завершить из старой вкладки", async () => {
+    const c = await client({ acceptedAt: new Date() });
+    const showing = await prisma.interaction.create({ data: {
+      clientId: c.id, agentId, type: "SHOWING", notes: "Показ",
+      nextActionDate: new Date(Date.now() + 86_400_000), nextAction: "Показ",
+    } });
+    await prisma.interaction.update({ where: { id: showing.id }, data: { declinedAt: new Date(), nextAction: null } });
+    expect((await completeInteractionTask(showing)).changed).toBe(false);
+    await request(app).patch(`/api/v1/interactions/${showing.id}/complete`).set("Authorization", auth()).expect(409);
+    expect((await prisma.interaction.findUniqueOrThrow({ where: { id: showing.id } })).completedAt).toBeNull();
   });
 
   it("гонка: два события закрывают одновременно — одно закрытие; два тика открывают одновременно — одна задача", async () => {

@@ -55,7 +55,11 @@ async function reactivationRows(clientId: string) {
   });
 }
 
+let wasEnabled = false;
 beforeAll(async () => {
+  const settings = await prisma.settings.upsert({ where: { id: "singleton" }, create: { id: "singleton" }, update: {} });
+  wasEnabled = settings.reactivationEnabled;
+  await prisma.settings.update({ where: { id: "singleton" }, data: { reactivationEnabled: true } });
   agentId = (
     await prisma.agent.create({
       data: {
@@ -69,6 +73,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  await prisma.settings.update({ where: { id: "singleton" }, data: { reactivationEnabled: wasEnabled } });
   await prisma.interaction.deleteMany({ where: { clientId: { in: clientIds } } });
   await prisma.botConversation.deleteMany({ where: { clientId: { in: clientIds } } });
   await prisma.client.deleteMany({ where: { id: { in: clientIds } } });
@@ -81,6 +86,34 @@ beforeEach(() => {
 });
 
 describe("задание реактивации одному клиенту", () => {
+  it("завершённое назначение не получает реактивацию", async () => {
+    const client = await makeColdClient();
+    await prisma.client.update({ where: { id: client.id }, data: { status: "CONTACTED", assignmentCompletedAt: new Date() } });
+    await clientReactivationJob.run({ clientId: client.id, weekKey: reactivationWeekKey(new Date()) });
+    expect(deliverToConversation).not.toHaveBeenCalled();
+    expect(await reactivationRows(client.id)).toHaveLength(0);
+  });
+
+  it("выключение отменяет задание и освобождает срок", async () => {
+    const client = await makeColdClient();
+    const now = new Date();
+    const payload = { clientId: client.id, weekKey: reactivationWeekKey(now), reservedAt: now.toISOString() };
+    await prisma.client.update({ where: { id: client.id }, data: { reactivationAttemptAt: now } });
+    const { enqueueBackgroundJob } = await import("../src/jobs/enqueue.js");
+    const dedupeKey = `reactivation:${client.id}:${payload.weekKey}`;
+    await enqueueBackgroundJob({ type: clientReactivationJob.type, payload, dedupeKey, maxAttempts: 5 });
+    try {
+      const job = await prisma.backgroundJob.findUniqueOrThrow({ where: { dedupeKey } });
+      await prisma.settings.update({ where: { id: "singleton" }, data: { reactivationEnabled: false } });
+      await clientReactivationJob.run(clientReactivationJob.schema.parse(job.payload), { attempt: 2 });
+      expect(deliverToConversation).not.toHaveBeenCalled();
+      expect((await prisma.client.findUniqueOrThrow({ where: { id: client.id } })).reactivationAttemptAt).toBeNull();
+    } finally {
+      await prisma.backgroundJob.deleteMany({ where: { dedupeKey } });
+      await prisma.settings.update({ where: { id: "singleton" }, data: { reactivationEnabled: true } });
+    }
+  });
+
   it("повтор той же недели (после таймаута первой попытки) не шлёт второе сообщение и не заводит вторую задачу", async () => {
     const client = await makeColdClient();
     const payload = { clientId: client.id, weekKey: reactivationWeekKey(new Date()) };

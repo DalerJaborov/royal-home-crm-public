@@ -80,15 +80,7 @@ interactionsRouter.post("/:id/interactions", requireAuth, async (req, res) => {
   // расписания). Задача «CRM перезвонит сама» — автозадача no_answer_retry, одна на клиента, как у звонка через
   // CRM (callTracker): её снимает разговор и закрытие серии, а не только агент руками.
   const redialApplied = !!noAnswerStep?.redial && !noAnswerStep.escalated && !data.nextActionDate && !data.nextAction;
-  let redialTaskOnRecord = false;
-  if (redialApplied) {
-    const slot = await claimAutoTaskSlot(client.id, "no_answer_retry", noAnswerStep!.nextAction!, noAnswerStep!.nextActionDate!);
-    if (slot.assignToNewRecord) {
-      data.nextAction = noAnswerStep!.nextAction!;
-      data.nextActionDate = noAnswerStep!.nextActionDate!;
-      redialTaskOnRecord = true;
-    }
-  } else if (noAnswerStep && !noAnswerStep.escalated && !data.nextActionDate) {
+  if (agentOwnTerm && noAnswerStep && !noAnswerStep.escalated && !data.nextActionDate) {
     data.nextAction = data.nextAction || noAnswerStep.nextAction!;
     data.nextActionDate = noAnswerStep.nextActionDate!;
   }
@@ -115,6 +107,16 @@ interactionsRouter.post("/:id/interactions", requireAuth, async (req, res) => {
         data: { viewsCount: { increment: 1 } },
       });
       if (bumped.count === 0) throw new ShowingPropertyNotFoundError();
+    }
+    // 25.12.2026 — держим замок до записи звонка и при выключенном автодозвоне.
+    let redialTaskOnRecord = false;
+    if (!agentOwnTerm && noAnswerStep && !noAnswerStep.escalated) {
+      const slot = await claimAutoTaskSlot(client.id, "no_answer_retry", noAnswerStep.nextAction!, noAnswerStep.nextActionDate!, tx, req.agent!.id);
+      if (slot.assignToNewRecord) {
+        data.nextAction = noAnswerStep.nextAction!;
+        data.nextActionDate = noAnswerStep.nextActionDate!;
+        redialTaskOnRecord = true;
+      }
     }
     const createdRef = await logTimeline({
       ...data,

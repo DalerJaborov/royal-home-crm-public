@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **835**. Развилок в самих путях: **2690**; вместе с задачами по расписанию и фоновыми заданиями — **4882**. Модулей: **93**.
+Путей: **835**. Развилок в самих путях: **2692**; вместе с задачами по расписанию и фоновыми заданиями — **4881**. Модулей: **93**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -2305,14 +2305,16 @@
   · зовёт dushanbeEndOfDay()
 - const rangeFrom = parsed.data.from ? dushanbeDayRange(parsed.data.from).start : undefined;
   · зовёт dushanbeDayRange()
+- const include = { client: { select: { ...taskClientAccessSelect(ownAgentId), id: true, shortId: true, fullNam…
+  · зовёт taskClientAccessSelect()
 - const [inRange, overdue] = await Promise.all([ prisma.interaction.findMany({ where: { ...baseWhere, ...visibl…
   · читает в базе: interaction
 - const access = transcriptAccess(req.agent);
   · зовёт transcriptAccess()
 - res.json(presentInteractions(tasks, access).map((task)
   · ответ 200
-  - const masked = withMaskedClient(task, canSeeFull);
-    · зовёт withMaskedClient()
+  - const masked = presentTask(task, ownAgentId, canSeeFull);
+    · зовёт presentTask()
   - return masked.property ? { ...masked, property: { ...masked.property, title: maskPropertyTextForViewer(masked…
     · зовёт maskPropertyTextForViewer()
 
@@ -2982,15 +2984,7 @@
     · дословно из кода
 - const noAnswerStep = data.outcome === "NO_ANSWER" ? await planNoAnswerStep(client.id, new Date(), { agentId: …
   · зовёт planNoAnswerStep()
-- если redialApplied
-  - const slot = await claimAutoTaskSlot(client.id, "no_answer_retry", noAnswerStep!.nextAction!, noAnswerStep!.n…
-    · зовёт claimAutoTaskSlot()
-  - если slot.assignToNewRecord
-    - data.nextAction = noAnswerStep!.nextAction!;
-      · дословно из кода
-    - data.nextActionDate = noAnswerStep!.nextActionDate!;
-      · дословно из кода
-- иначе если noAnswerStep && !noAnswerStep.escalated && !data.nextActionDate
+- если agentOwnTerm && noAnswerStep && !noAnswerStep.escalated && !data.nextActionDate
   - data.nextAction = data.nextAction || noAnswerStep.nextAction!;
     · дословно из кода
   - data.nextActionDate = noAnswerStep.nextActionDate!;
@@ -3009,6 +3003,14 @@
     - если bumped.count === 0
       - throw new ShowingPropertyNotFoundError();
         · ошибка ShowingPropertyNotFoundError
+  - если !agentOwnTerm && noAnswerStep && !noAnswerStep.escalated
+    - const slot = await claimAutoTaskSlot(client.id, "no_answer_retry", noAnswerStep.nextAction!, noAnswerStep.nex…
+      · зовёт claimAutoTaskSlot()
+    - если slot.assignToNewRecord
+      - data.nextAction = noAnswerStep.nextAction!;
+        · дословно из кода
+      - data.nextActionDate = noAnswerStep.nextActionDate!;
+        · дословно из кода
   - const createdRef = await logTimeline({ ...data, clientId: client.id, actor: { kind: "agent", agentId: req.age…
     · зовёт logTimeline()
   - const created = await tx.interaction.findUniqueOrThrow({ where: { id: createdRef.id } });
@@ -4094,6 +4096,9 @@
 - если !existing
   - return res.status(404).json({ error: "Клиент не найден" });
     · ответ 404 — «Клиент не найден»
+- если existing.deletedAt
+  - return res.status(409).json(conflict);
+    · ответ 409
 - если ownAgentId && existing.assignedAgentId !== ownAgentId
   - return res.status(403).json({ error: "Недостаточно прав" });
     · ответ 403 — «Недостаточно прав»
@@ -4139,10 +4144,23 @@
   - return res.status(409).json({ error: staffError, code: STAFF_PHONE_ERROR_CODE });
     · ответ 409
 - const updated = await prisma.$transaction(async (tx)
+  · пробрасывает ошибку дальше
   · всё внутри — одной транзакцией
+  · меняет в базе: client
   · удаляет в базе: clientDesiredPlace
   · создаёт в базе: clientDesiredPlace
-  · меняет в базе: client
+  · читает в базе: client
+  - const claimed = await tx.client.update({ where: { id: existing.id, deletedAt: null }, data: { ...data, update…
+    · пробрасывает ошибку дальше
+    · меняет в базе: client
+    - если err && typeof err === "object" && "code" in err && err.code === "P2025"
+      - return null;
+        · дословно из кода
+    - throw err;
+      · пробрасывает ошибку дальше
+  - если !claimed
+    - return null;
+      · дословно из кода
   - если desiredPlaces !== undefined
     - await tx.clientDesiredPlace.deleteMany({ where: { clientId: existing.id } });
       · удаляет в базе: clientDesiredPlace
@@ -4161,8 +4179,11 @@
   - если typeof data.phone === "string" && data.phone !== existing.phone
     - await followSellerPhoneChange(tx, existing.id, existing.phone, data.phone);
       · зовёт followSellerPhoneChange()
-  - return tx.client.update({ where: { id: req.params.id }, data: { ...data, ...(data.status && data.status !== e…
-    · меняет в базе: client
+  - return tx.client.findUniqueOrThrow({ where: { id: existing.id }, include: { desiredPlaces: { orderBy: { creat…
+    · читает в базе: client
+- если !updated
+  - return res.status(409).json(conflict);
+    · ответ 409
 - если !isClientCardFilled(existing) && isClientCardFilled(updated) && updated.assignedAgentId
   - const points = await loadEventPoints();
     · зовёт loadEventPoints()
@@ -8127,6 +8148,15 @@
     · ответ 403
 - const { row } = await completeInteractionTask(interaction);
   · зовёт completeInteractionTask()
+- если row.type === "SHOWING" && (row.declinedAt || row.taskCancelledAt)
+  - return res.status(409).json({ error: "Показ отменён. Обновите календарь." });
+    · ответ 409 — «Показ отменён. Обновите календарь.»
+- если ownAgentId && row.clientId
+  - const client = await prisma.client.findUnique({ where: { id: row.clientId }, select: { id: true, acceptedAt: …
+    · читает в базе: client
+  - если !client || await resolveClientCardAccess(req, client) !== "full"
+    - return res.json({ id: row.id, completedAt: row.completedAt });
+      · ответ 200
 - res.json(presentInteractions([row], transcriptAccess(req.agent))[0]);
   · ответ 200
 
@@ -8390,7 +8420,9 @@
 - если !parsed.success
   - return res.status(400).json({ error: "Неверные параметры запроса", details: parsed.error.flatten() });
     · ответ 400 — «Неверные параметры запроса»
-- const where = { ...activityWhere({ ownAgentId: scopeToOwnAgent(req), agentId, from, to, type }), ...visibleIn…
+- const ownAgentId = scopeToOwnAgent(req);
+  · зовёт scopeToOwnAgent()
+- const where = { ...activityWhere({ ownAgentId, agentId, from, to, type }), ...visibleInteractionWhere(investi…
   · зовёт activityWhere()
 - const [items, total] = await Promise.all([ prisma.interaction.findMany({ where, orderBy: [{ createdAt: "desc"…
   · читает в базе: interaction
@@ -12154,14 +12186,8 @@
 - если !photo.enhancedUrl || !photo.enhancedThumbUrl
   - return res.status(409).json({ error: "Улучшенного варианта нет" });
     · ответ 409 — «Улучшенного варианта нет»
-- const claimed = await prisma.$transaction(async tx
-  · всё внутри — одной транзакцией
+- const claimed = await prisma.propertyPhoto.updateMany({ where: { id: photo.id, enhancedUrl: photo.enhancedUrl…
   · меняет в базе: propertyPhoto
-  - const updated = await tx.propertyPhoto.updateMany({ where: { id: photo.id, enhancedUrl: photo.enhancedUrl, en…
-    · меняет в базе: propertyPhoto
-  - если updated.count
-    - await resetSourceApproval(tx, property.id, "photos");
-      · зовёт resetSourceApproval()
 - если claimed.count === 0
   - return res.status(409).json({ error: "По улучшенному фото уже принято решение — обновите страницу" });
     · ответ 409 — «По улучшенному фото уже принято решение — обновите страницу»
@@ -12298,6 +12324,8 @@
   · зовёт removePropertyPhoto()
 - logAudit(req, "PROPERTY_PHOTO_DELETED", "Property", property.id, { shortId: property.shortId });
   · зовёт logAudit()
+- void notifySourceFilesChanged(property.id, "photos", "удалено 1", req.agent!.id);
+  · зовёт notifySourceFilesChanged()
 - res.status(204).send();
   · ответ 204
 
@@ -12410,7 +12438,6 @@
       - break;
         · прекращает перебор
 - const createdPhotos = await mapWithConcurrency(toProcess, PHOTO_UPLOAD_CONCURRENCY, async (item)
-  · всё внутри — одной транзакцией
   · создаёт в базе: propertyPhoto
   · запись в журнал ошибок
   - пробует
@@ -12419,8 +12446,7 @@
   - если сорвалось
     - void logSystemError( "api", `Фото «${item.file.originalname}» объекта ${property.id} не прочитано: ${err inst…
       · запись в журнал ошибок
-  - const [photo, reset] = await prisma.$transaction([ prisma.propertyPhoto.create({ data: { propertyId: property…
-    · всё внутри — одной транзакцией
+  - const photo = await prisma.propertyPhoto.create({ data: { propertyId: property.id, url: `/uploads/${filename}…
     · создаёт в базе: propertyPhoto
 - если unreadable
   - если done.length > 0
@@ -12465,16 +12491,18 @@
 - если created.length > 0 && !property.offSite && property.status !== "PENDING_REVIEW" && property.status !== "AWAIT…
   - void import("../../lib/telegramModeration.js") .then((m) => m.notifyTelegramPhotoBatch(property.id, created.m…
     · дословно из кода
-- если created.length > 0
-  - void notifySourceFilesChanged(property.id, "photos", `добавлено ${created.length}`, req.agent!.id, createdPho…
-    · зовёт notifySourceFilesChanged()
 - если created.length > 0 && property.status === "AWAITING_PHOTOS" && currentCount + created.length >= MIN_PROPERTY_…
-  - если await advanceAfterPhotos(property) === "PENDING_REVIEW"
+  - await prisma.property.update({ where: { id: property.id }, data: { status: nextStatus, stageEnteredAt: new Da…
+    · меняет в базе: property
+  - если !property.offSite
     - void notifyPendingReview(property.id, property.shortId, property.title).catch((err)
       · зовёт notifyPendingReview()
 - если created.length > 0 && property.status === "PENDING_REVIEW"
   - void autoApproveIfRawReviewOff(property.id).catch((err)
     · зовёт autoApproveIfRawReviewOff()
+- если created.length > 0
+  - void notifySourceFilesChanged(property.id, "photos", `добавлено ${created.length}`, req.agent!.id);
+    · зовёт notifySourceFilesChanged()
 - res.status(201).json(stored);
   · ответ 201
 
@@ -12871,7 +12899,7 @@
 - если !sender
   - return res.status(401).json({ error: "Не авторизован" });
     · ответ 401 — «Не авторизован»
-- const usedToday = await prisma.smsMessage.count({ where: { agentId: req.agent!.id, status: { in: ["SENT", "DR…
+- const usedToday = await prisma.smsMessage.count({ where: dailySmsWhere(req.agent!.id), });
   · считает в базе: smsMessage
 - если usedToday >= SMS_SHARE_DAILY_CAP
   - return res.status(429).json({ error: `На сегодня лимит СМС исчерпан (${SMS_SHARE_DAILY_CAP} в сутки). Завтра …
@@ -12880,7 +12908,7 @@
   · читает в базе: client
 - const ownAgentId = scopeToOwnAgent(req);
   · зовёт scopeToOwnAgent()
-- const recent = await prisma.smsMessage.findMany({ where: { propertyId: property.id, clientId: { in: ids }, pu…
+- const recent = await prisma.smsMessage.findMany({ where: recentPropertySmsWhere(property.id, ids), select: { …
   · читает в базе: smsMessage
 - для каждого: const clientId of ids
   - если !c || c.deletedAt || !canAccessAssignedAgent(req, c.assignedAgentId) || foreignWriteDenied(req, c, ownAgentId)
@@ -12906,17 +12934,21 @@
     · зовёт propertySmsText()
   - const sent = await sendSms({ phone: c.phone, text, purpose: "PROPERTY_SHARE", agentId: req.agent!.id, clientI…
     · зовёт sendSms()
+  - если !sent.ok && sent.skipped
+    - continue;
+      · переходит к следующему
   - если !sent.ok
     - для каждого: const rest of ids.slice(ids.indexOf(clientId) + 1)
       - outcomes.push({ clientId: rest, status: "failed", reason: "рассылка остановлена после отказа провайдера" });
         · дословно из кода
     - break;
       · прекращает перебор
-  - const receipt = await prisma.smsMessage.findUnique({ where: { id: sent.id }, select: { status: true, createdA…
-    · читает в базе: smsMessage
-  - если receipt?.status !== "SENT"
+  - если sent.dryRun
     - continue;
       · переходит к следующему
+  - если !sent.accepted
+    - break;
+      · прекращает перебор
   - await prisma.propertyExposure.upsert({ where: { id: `sms:${sent.id}` }, create: { id: `sms:${sent.id}`, chann…
     · создаёт или меняет в базе: propertyExposure
     · запись в журнал ошибок
@@ -13301,14 +13333,13 @@
 - если property.deletedAt
   - return res.status(409).json({ error: "Объект удалён — сначала восстановите его из Корзины." });
     · ответ 409 — «Объект удалён — сначала восстановите его из Корзины.»
-- const [, reset] = await prisma.$transaction([ prisma.propertyVideo.delete({ where: { id: video.id } }), reset…
-  · всё внутри — одной транзакцией
+- await prisma.propertyVideo.delete({ where: { id: video.id } });
   · удаляет в базе: propertyVideo
 - void localVideoDelete(video.storageKey);
   · зовёт localVideoDelete()
 - logAudit(req, "PROPERTY_VIDEO_DELETED", "Property", property.id, { shortId: property.shortId, filename: video…
   · зовёт logAudit()
-- void notifySourceFilesChanged(property.id, "video", `удалён ${video.filename}`, req.agent!.id, reset.count > …
+- void notifySourceFilesChanged(property.id, "video", `удалён ${video.filename}`, req.agent!.id);
   · зовёт notifySourceFilesChanged()
 - res.status(204).send();
   · ответ 204
@@ -13382,7 +13413,6 @@
 - пробует
   - await runUploadCompletion({ req, res, sessionId: session.id, owner, what: session.purpose === "HANDOFF" ? "ро…
     · пробрасывает ошибку дальше
-    · всё внутри — одной транзакцией
     · удаляет в базе: videoUploadSession
     · читает в базе: agent
     · создаёт в базе: propertyVideo
@@ -13416,14 +13446,8 @@
     - const uploader = await prisma.agent.findUnique({ where: { id: session.createdById }, select: { fullName: true…
       · читает в базе: agent
     - пробует
-      - video = await prisma.$transaction(async tx
-        · всё внутри — одной транзакцией
+      - video = await prisma.propertyVideo.create({ data: { propertyId: property.id, storageKey: session.storageKey, …
         · создаёт в базе: propertyVideo
-        - const created = await tx.propertyVideo.create({ data: { propertyId: property.id, storageKey: session.storageK…
-          · создаёт в базе: propertyVideo
-        - если !isMontajerSource
-          - approvalReset = (await resetSourceApproval(tx, property.id, "video")).count > 0;
-            · зовёт resetSourceApproval()
     - если сорвалось
       - если (err as { code?: string }).code !== "P2002"
         - throw err;
@@ -13440,14 +13464,13 @@
     - await prisma.videoUploadSession.delete({ where: { id: session.id } }).catch(()
       · удаляет в базе: videoUploadSession
     - если !isMontajerSource
-      - void notifySourceFilesChanged(property.id, "video", "добавлен 1", req.agent!.id, approvalReset);
-        · зовёт notifySourceFilesChanged()
-      - void revertToReviewAfterVideoUpload(property) .then(async (pending)
-        - если pending
-          - await autoApproveIfRawReviewOff(property.id);
-            · зовёт autoApproveIfRawReviewOff()
+      - void revertToReviewAfterVideoUpload(property) .then(()
+        · зовёт revertToReviewAfterVideoUpload()
     - logAudit(req, "PROPERTY_VIDEOS_ADDED", "Property", property.id, { shortId: property.shortId, count: 1 });
       · зовёт logAudit()
+    - если !isMontajerSource
+      - void notifySourceFilesChanged(property.id, "video", "добавлен 1", req.agent!.id);
+        · зовёт notifySourceFilesChanged()
     - return { status: 201, body: presentVideo(video, uploader?.fullName ?? "") };
       · зовёт presentVideo()
 - если сорвалось
@@ -13740,9 +13763,6 @@
         · прекращает перебор
     - const video = await tx.propertyVideo.create({ data: { propertyId: property.id, storageKey, filename: file.ori…
       · создаёт в базе: propertyVideo
-  - если created.length
-    - approvalReset = (await resetSourceApproval(tx, property.id, "video")).count > 0;
-      · зовёт resetSourceApproval()
 - если limitError
   - return res.status(400).json({ error: limitError });
     · ответ 400
@@ -13753,15 +13773,13 @@
   - scheduleRawVideoFactsProbe(video);
     · дословно из кода
 - если created.length > 0
-  - void notifySourceFilesChanged(property.id, "video", `добавлено ${created.length}`, req.agent!.id, approvalRes…
-    · зовёт notifySourceFilesChanged()
-  - void revertToReviewAfterVideoUpload(property) .then(async (pending)
-    - если pending
-      - await autoApproveIfRawReviewOff(property.id);
-        · зовёт autoApproveIfRawReviewOff()
+  - void revertToReviewAfterVideoUpload(property) .then(()
+    · зовёт revertToReviewAfterVideoUpload()
 - если created.length > 0
   - logAudit(req, "PROPERTY_VIDEOS_ADDED", "Property", property.id, { shortId: property.shortId, count: created.l…
     · зовёт logAudit()
+  - void notifySourceFilesChanged(property.id, "video", `добавлено ${created.length}`, req.agent!.id);
+    · зовёт notifySourceFilesChanged()
 - res .status(stored.length === files.length ? 201 : 207) .json(stored.map((s)
   · ответ (код зависит от условия)
 
@@ -13965,11 +13983,7 @@
     · читает в базе: property
     · меняет в базе: property
     · создаёт в базе: priceChange
-    - если data.status !== undefined
-      - если !await statusStillAllowed(tx, { id: existing.id, status: existing.status }, data.status, can(req, "properties…
-        - throw new PropertyConflictError();
-          · ошибка PropertyConflictError
-    - иначе если writesPrice
+    - если writesPrice
       - await tx.$queryRaw`SELECT id FROM "Property" WHERE id = ${existing.id} FOR NO KEY UPDATE`;
         · обращается к базе своим SQL
     - const before = writesPrice ? await tx.property.findUniqueOrThrow({ where: { id: existing.id } }) : existing;
@@ -14102,9 +14116,8 @@
   - return res.status(400).json({ error: result.error });
     · ответ 400
 - если okIds.length > 0
-  - если action === "unpublish"
-    - await prisma.property.updateMany({ where: { id: { in: okIds } }, data: { publishedOnSite: false } });
-      · меняет в базе: property
+  - await prisma.property.updateMany({ where: { id: { in: okIds } }, data: { publishedOnSite: action === "publish…
+    · меняет в базе: property
   - logAudit( req, action === "publish" ? "PUBLISH" : "UNPUBLISH", "Property", okProperty?.id ?? null, { ids: okI…
     · зовёт logAudit()
 - для каждого: const id of okIds
@@ -28332,7 +28345,7 @@
         - await pause(10200);
           · дословно из кода
     - если Date.now() < deadline
-      - const pending = await prisma.somonSeenAdvert.findMany({ where: { status: "PENDING", baseline: false, OR: [{ p…
+      - const pending = await prisma.somonSeenAdvert.findMany({ where: { status: "PENDING", baseline: false }, orderB…
         · читает в базе: somonSeenAdvert
       - если pendingDelayed(pending[0], new Date())
         - await logSystemError("cron", "Somon: очередь объявлений задерживается более 15 минут", { dedupKey: "somon-pen…
@@ -29842,13 +29855,18 @@
       - return { enqueued: 0, skipped: null };
         · дословно из кода
     - для каждого: const client of eligible
+      - const claim = await prisma.client.updateMany({ where: { id: client.id, AND: [reactivationCandidateWhere(cutof…
+        · меняет в базе: client
+      - если !claim.count
+        - continue;
+          · переходит к следующему
       - const result = await enqueueBackgroundJob({ type: "client-reactivation", payload: { clientId: client.id, week…
         · зовёт enqueueBackgroundJob()
       - если !result.enqueued
+        - await releaseReactivationAttempt(client.id, now);
+          · зовёт releaseReactivationAttempt()
         - continue;
           · переходит к следующему
-      - await prisma.client.update({ where: { id: client.id }, data: { reactivationAttemptAt: now } });
-        · меняет в базе: client
   - если skipped === "disabled"
     - return;
       · дальше не идёт, ничего не меняя
@@ -30969,13 +30987,15 @@
 - если client.reactivationOfferedToAgentId
   - return;
     · дальше не идёт, ничего не меняя
-- const eligibilitySettings = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { reactiva…
-  · читает в базе: settings
-- const stillEligible = (await prisma.client.count({ where: { AND: [{ id: client.id }, reactivationCandidateWhe…
-  · считает в базе: client
-- если !stillEligible
+- если payload.reservedAt && reserved?.getTime() !== client.reactivationAttemptAt?.getTime()
   - return;
     · дальше не идёт, ничего не меняя
+- const release = async ()
+  - если reserved && reactivationWeekKey(reserved) === payload.weekKey
+    - await releaseReactivationAttempt(client.id, reserved);
+      · зовёт releaseReactivationAttempt()
+      - await prisma.client.updateMany({ where: { id: clientId, reactivationAttemptAt: reservedAt }, data: { reactiva…
+        · меняет в базе: client
 - const weekStart = dushanbeInputToDate(payload.weekKey, "00:00");
   · зовёт dushanbeInputToDate()
   - если !y || !m || !d || Number.isNaN(hh) || Number.isNaN(mm)
@@ -30987,6 +31007,11 @@
   - если alreadySent
     - return;
       · дальше не идёт, ничего не меняя
+- const eligibilitySettings = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { reactiva…
+  · читает в базе: settings
+- если !eligibilitySettings?.reactivationEnabled
+  - return;
+    · дальше не идёт, ничего не меняя
 - const target = await findClientDeliveryTarget(client.id);
   · зовёт findClientDeliveryTarget()
   - const [bot, telegram] = await Promise.all([ prisma.botConversation.findFirst({ where: { clientId, client: { d…
@@ -31007,8 +31032,6 @@
 - если await initiativeOptedOut({ clientId: client.id, conversationId: target.kind === "bot" ? target.id : null })
   - return;
     · дальше не идёт, ничего не меняя
-- const settings = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { reactivationMessage…
-  · читает в базе: settings
 - const taskAgentId = await resolveReactivationTaskAgentId(client);
   · зовёт resolveReactivationTaskAgentId()
   - если client.assignedAgentId
@@ -31025,47 +31048,20 @@
 - если !taskAgentId
   - await logSystemError( "background-jobs", `Реактивация клиента ${payload.clientId}: не нашлось ни владельца, н…
     · запись в журнал ошибок
-    - message = maskPhoneNumbersInText(String(message));
-      · зовёт maskPhoneNumbersInText()
-    - message = redactSecretsInText(message);
-      · зовёт redactSecretsInText()
-    - если context && (context.url || context.stack)
-      - context = { ...context, url: redactSecretsInText(context.url), stack: redactSecretsInText(context.stack) };
-        · зовёт redactSecretsInText()
-    - если isPrivateOperation()
-      - source = "investigation";
-        · дословно из кода
-    - если source === "investigation"
-      - context = { ...context, silent: true };
-        · дословно из кода
-    - если isShuttingDown()
-      - console.log(`[shutdown] запись в журнал ошибок пропущена при остановке (${source}): ${String(message).slice(0…
-        · пишет строку в журнал сервера
-      - return;
-        · дальше не идёт, ничего не меняя
-    - пробует
-      - const recent = await prisma.errorLog.findFirst({ where: { source, ...sameKind, ...(scope ? { message: { conta…
-        · читает в базе: errorLog
-      - если recent
-        - return;
-          · дальше не идёт, ничего не меняя
-      - const everSeen = await prisma.errorLog.findFirst({ where: { source, ...sameKind }, select: { id: true }, });
-        · читает в базе: errorLog
-      - await prisma.errorLog.create({ data: { source, message: text, dedupKey: explicitKey, url: context?.url?.slice…
-        · создаёт в базе: errorLog
-      - если !context?.quietPult
-        - requestPultSnapshot();
-          · зовёт requestPultSnapshot()
-      - если !everSeen && !context?.silent
-        - пробует
-        - если сорвалось
-    - если сорвалось
-      - console.error(`[systemError] ${source}: ${String(message).slice(0, 1000)} (запись в журнал не удалась: ${err …
-        · пишет строку в журнал сервера
   - return;
     · дальше не идёт, ничего не меняя
 - const agent = await prisma.agent.findUnique({ where: { id: taskAgentId }, select: { fullName: true } });
   · читает в базе: agent
+- const stillEligible = (await prisma.client.count({ where: { AND: [{ id: client.id, reactivationAttemptAt: cli…
+  · считает в базе: client
+- если !stillEligible
+  - return;
+    · дальше не идёт, ничего не меняя
+- const settings = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { reactivationEnabled…
+  · читает в базе: settings
+- если !settings?.reactivationEnabled
+  - return;
+    · дальше не идёт, ничего не меняя
 - const text = fillReactivationTemplate( settings?.reactivationMessageTemplate ?? "Здравствуйте, {name}! Это Ro…
   · зовёт fillReactivationTemplate()
 - const delivery = await deliverToConversation(target, text);
@@ -32665,13 +32661,7 @@
   - если action === 'facts' && properties.some(p => p.offSite || p.deletedAt || !p.publishedOnSite || !isSiteListedSta…
     - return { ok: false, error: 'Характеристики можно дослать только для действующих публичных объектов', retryabl…
       · дословно из кода
-  - если action === "unsold" && properties.some(p => p.deletedAt || p.offSite || !p.publishedOnSite || !["AVAILABLE", …
-    - return { ok: false, error: "Объект больше не в продаже", retryable: false };
-      · дословно из кода
   - если action === "publish"
-    - если properties.some(p => !isSiteListedStatus(p.status) || (p.deletedAt && mode !== "restore"))
-      - return { ok: false, error: "Объект больше нельзя публиковать", retryable: false };
-        · дословно из кода
     - если offSiteOnes.length > 0
       - return { ok: false, error: `Несайтовый объект нельзя опубликовать на сайте: ${offSiteOnes.map((p) => p.title)…
         · дословно из кода
@@ -32701,15 +32691,23 @@
         · дословно из кода
   - const items = properties.map((p)
     · зовёт toSitePayload()
-  - если !result.ok
-    - return result;
-      · дословно из кода
-  - если action === "unsold"
-    - return confirmSitePublication(properties, result.results, "refresh");
-      · дословно из кода
-  - если action !== "publish"
-    - return result;
-      · дословно из кода
+  - пробует
+    - const res = await fetch(`${SITE_SYNC_URL}/listings`, { method: "POST", headers: { "Content-Type": "applicatio…
+      · запрос наружу (fetch)
+    - если !res.ok
+      - const body = await res.json().catch(()
+        · ответ 200
+      - void logSystemError("site-sync", `Синхронизация объектов с сайтом отклонена: ${reason}`);
+        · запись в журнал ошибок
+    - const body = siteResponseSchema.safeParse(await res.json());
+      · ответ 200
+      · проверяет данные схемой siteResponseSchema
+    - если !body.success
+      - return { ok: false, error: "Сайт не подтвердил синхронизацию объектов" };
+        · дословно из кода
+  - если сорвалось
+    - void logSystemError("site-sync", `Синхронизация объектов с сайтом не удалась (${properties.length} объектов):…
+      · запись в журнал ошибок
 - если !problem
   - return;
     · дальше не идёт, ничего не меняя
@@ -32891,14 +32889,27 @@
       · дословно из кода
   - const waiting = waitingBuyerWhere(policy);
     · зовёт waitingBuyerWhere()
-  - const pages = matchPages(200, "asc", (page)
+  - const candidates = await prisma.client.findMany({ where: { ...waiting, ...(sellerClientId ? { id: { not: sell…
     · читает в базе: client
-  - для каждого: 
-    - await (const candidates of pages) { const withDistance: Array<(typeof candidates)[number] & { nearestPlace: R…
+  - если candidates.length === 200
+    - void logSystemError( "matching", `Автоподбор объекта №${property.shortId}: кандидатов-клиентов ≥200, список о…
+      · запись в журнал ошибок
+  - если candidates.length === 0
+    - return;
+      · дальше не идёт, ничего не меняя
+  - для каждого: const c of candidates
+    - если !clientPropertyEligible(c, facts, money, policy)
+      - continue;
+        · переходит к следующему
+    - const nearestPlace = hasPoint && c.desiredPlaces.length > 0 ? nearestDesiredPlace(propertyLat!, propertyLng!,…
+      · зовёт nearestDesiredPlace()
+  - если withDistance.length === 0
+    - return;
+      · дальше не идёт, ничего не меняя
+  - пробует
+    - toNotify = await prisma.$transaction(async (tx)
       · всё внутри — одной транзакцией
       · обращается к базе своим SQL
-      · push-уведомление
-      · запись в журнал ошибок
       - await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${property.id}))`;
         · обращается к базе своим SQL
       - const { last: lastNotifiedPriceTjs, legacy: legacyPairs } = await loadLastAutoMatchNotices(tx, property.id, w…
@@ -32916,6 +32927,29 @@
           · зовёт recordAutoMatchNotice()
         - await writeAutoMatchDigest(tx, { clientId: client.id, subjectAgentId: client.assignedAgentId ?? null, item: {…
           · зовёт writeAutoMatchDigest()
+  - если сорвалось
+    - console.error("[автоподбор] дедуп/запись хронологии:", err instanceof Error ? err.message : err);
+      · пишет строку в журнал сервера
+    - void logSystemError( "matching", `Автоподбор объекта №${property.shortId}: транзакция дедупа упала — ${err in…
+      · запись в журнал ошибок
+    - return;
+      · дальше не идёт, ничего не меняя
+  - если toNotify.length === 0
+    - return;
+      · дальше не идёт, ничего не меняя
+  - для каждого: const client of toNotify
+    - void recordInterest(property.id, "MATCH_SENT", client.id);
+      · зовёт recordInterest()
+  - для каждого: const client of deferred
+    - const distanceSuffix = client.nearestPlace ? ` — ${describeNearestPlace(client.nearestPlace)}` : "";
+      · зовёт describeNearestPlace()
+    - void sendPushToAgent(client.assignedAgentId!, { title: client.isPriceDrop ? "📍 Отложенному клиенту — снижена…
+      · push-уведомление
+      · запись в журнал ошибок
+      - console.error("[push] автоподбор нового объекта (отложенный):", err);
+        · пишет строку в журнал сервера
+      - void logSystemError( "matching", `Пуш отложенному клиенту №${client.shortId} по объекту №${property.shortId} …
+        · запись в журнал ошибок
 - когда попытки кончились
   - await logSystemError( "background-jobs", `Ночной гео-подбор (${payload.dayKey}): объект ${payload.propertyId}…
     · запись в журнал ошибок
@@ -33845,21 +33879,10 @@
 
 `apps/api/src/jobs/siteResync.ts`
 
-- runSiteResyncAttempt(payload.propertyId, payload.context, payload.remove)
+- runSiteResyncAttempt(payload.propertyId, payload.context)
   · зовёт runSiteResyncAttempt()
   - const property = await prisma.property.findUnique({ where: { id: propertyId }, include: { district: true, pho…
     · читает в базе: property
-  - если remove
-    - если property?.publishedOnSite && !property.deletedAt && !property.offSite && isSiteListedStatus(property.status)
-      - если property.status === "SOLD"
-        - requireSiteAcknowledgement(await syncPropertiesToSite([property], "sold"), propertyId, context);
-          · дословно из кода
-      - return;
-        · дальше не идёт, ничего не меняя
-    - await prisma.property.updateMany({ where: { id: propertyId, OR: [{ deletedAt: { not: null } }, { offSite: tru…
-      · меняет в базе: property
-    - return;
-      · дальше не идёт, ничего не меняя
   - если !property?.publishedOnSite
     - return;
       · дальше не идёт, ничего не меняя
@@ -33873,7 +33896,7 @@
       · меняет в базе: property
     - return;
       · дальше не идёт, ничего не меняя
-  - const result = property.status === "SOLD" ? await syncPropertiesToSite([property], "sold") : await syncProper…
+  - const result = await syncPropertiesToSite([property], "publish");
     · зовёт syncPropertiesToSite()
 - когда попытки кончились
   - await logSystemError( "site-sync", `Объект не дошёл до сайта (${payload.context}) — витрина разъехалась с CRM…

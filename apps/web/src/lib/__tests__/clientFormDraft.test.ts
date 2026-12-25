@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clientDraftKind, isClientDraftUnchanged, type ClientFormDraft } from "../clientFormDraft";
+import { clientFormPatch, clientDraftKind, isClientDraftUnchanged, type ClientFormDraft } from "../clientFormDraft";
 
 describe("client form draft kind", () => {
   const form = { fullName: "", phone: "" };
@@ -20,4 +20,17 @@ describe("client form draft kind", () => {
     expect(isClientDraftUnchanged({ form, newKind: "BUYER" }, form, "SELLER", true)).toBe(true);
     expect(isClientDraftUnchanged({ form: { ...form, phone: "123" }, newKind: "BUYER" }, form, "SELLER", true)).toBe(false);
   });
+});
+
+it("правка отправляет только изменённые поля", () => {
+  const initial = { lastName: "Тест", currency: "USD", budgetMin: null, budgetMax: 60000, desiredPlaces: [{ radiusM: 500 }] };
+  const same = { ...initial, desiredPlaces: [{ radiusM: 500 }] };
+  expect(clientFormPatch(initial, same)).toEqual({});
+  expect(clientFormPatch(initial, { ...same, lastName: null })).toEqual({ lastName: null });
+  expect(clientFormPatch(initial, { ...same, desiredPlaces: [] })).toEqual({ desiredPlaces: [] });
+});
+
+it("бюджет уходит вместе со своей валютой", () => {
+  const initial = { lastName: null, currency: "USD", budgetMin: null, budgetMax: 60000 };
+  expect(clientFormPatch(initial, { ...initial, budgetMax: 70000 })).toEqual({ currency: "USD", budgetMin: null, budgetMax: 70000 });
 });
