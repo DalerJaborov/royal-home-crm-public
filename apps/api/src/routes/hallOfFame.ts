@@ -3,7 +3,7 @@ import { Router } from "express";
 import { prisma } from "../db.js";
 import { can, requireAuth } from "../auth/middleware.js";
 import { dushanbeWallClock, dushanbeStartOfMonth, DUSHANBE_OFFSET_MS } from "../lib/dushanbeTime.js";
-import { COUNTED_SHOWING_WHERE } from "../lib/tasks.js";
+import { heldShowingsWhere } from "../lib/conductedShowing.js";
 import { visibleInteractionWhere } from "../lib/investigationPrivacy.js";
 import { royalScoreEnabled } from "../lib/royalScoreSwitch.js";
 import { kpiForRanking, rankingPlace } from "../lib/agentKpiOrder.js";
@@ -58,12 +58,11 @@ hallOfFameRouter.get("/", requireAuth, async (req, res) => {
     }),
     prisma.interaction.groupBy({
       by: ["agentId"],
-      // «Лидер по показам» — про проведённые встречи, а не про назначенные:
-      // отменённый показ давал бы место на доске почёта за поездку, которой не было.
+      // «Лидер по показам» — про состоявшиеся показы по дню показа (lib/conductedShowing.ts), не про назначенные.
       // client: { deletedAt: null } (27.08.2026) — соседние номинации (объекты
       // строкой ниже, лиды и активные клиенты в /top-agents) этот фильтр уже
       // имели, показы оставались единственной номинацией без него.
-      where: { ...visibleInteractionWhere(investigationViewerRole(req)), type: "SHOWING", ...COUNTED_SHOWING_WHERE, createdAt: { gte: startOfMonth }, client: { deletedAt: null } },
+      where: { AND: [heldShowingsWhere({ gte: startOfMonth }), { ...visibleInteractionWhere(investigationViewerRole(req)), client: { deletedAt: null } }] },
       _count: { _all: true },
     }),
     // subjectAgentId (П-10, 17.09.2026): показ, записанный ботом/системой от лица
@@ -73,10 +72,8 @@ hallOfFameRouter.get("/", requireAuth, async (req, res) => {
     prisma.interaction.groupBy({
       by: ["subjectAgentId"],
       where: {
-        type: "SHOWING",
+        AND: [heldShowingsWhere({ gte: startOfMonth })],
         ...visibleInteractionWhere(investigationViewerRole(req)),
-        ...COUNTED_SHOWING_WHERE,
-        createdAt: { gte: startOfMonth },
         client: { deletedAt: null },
         agentId: null,
         subjectAgentId: { not: null },

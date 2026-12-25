@@ -635,7 +635,7 @@ const payoutExecutor: AssistantActionExecutor<PayoutArgs> = {
     const { req } = await loadDealWriter(actionActor);
     const lang = args.lang;
     const w = WORDS[lang];
-    const planned = await markDealPayoutFor(req, snap.dealId, args.note ? { note: args.note } : {}, { dryRun: true });
+    const planned = await markDealPayoutFor(req, snap.dealId, { ...(args.note ? { note: args.note } : {}), version: snap.version }, { dryRun: true });
     if (!planned.ok) throw dealRefusal(planned);
     const deal = await visibleDeal(req, snap.dealId);
     // РОП с правом отмечать выплату, но без finance.view, суммы этой сделки в CRM
@@ -652,8 +652,8 @@ const payoutExecutor: AssistantActionExecutor<PayoutArgs> = {
         ...(args.note ? { [lang === "tg" ? "Эзоҳ" : "Заметка"]: plainField(args.note, 200) } : {}),
       },
       risk: lang === "tg"
-        ? "Агент огоҳинома мегирад. Қайди пардохтро бекор кардан мумкин нест."
-        : "Агент получит уведомление. Отметку о выплате потом не снять.",
+        ? "Агент огоҳинома мегирад. Қайди хаторо танҳо директор бо сабаб бекор мекунад."
+        : "Агент получит уведомление. Ошибочную отметку снимает только директор, с причиной.",
       irreversible: true,
     } satisfies AssistantActionPreview;
   },
@@ -661,10 +661,10 @@ const payoutExecutor: AssistantActionExecutor<PayoutArgs> = {
     const snap = ctx.snapshotBefore as DealSnap;
     const { req } = await loadDealWriter(actionActor);
     const outcome = await asActor(actionActor.agentId, () =>
-      markDealPayoutFor(req, snap.dealId, args.note ? { note: args.note } : {}));
+      markDealPayoutFor(req, snap.dealId, { ...(args.note ? { note: args.note } : {}), version: snap.version }));
     if (!outcome.ok) throw dealRefusal(outcome);
     return {
-      result: { dealId: snap.dealId, paidAt: outcome.payout.realtorPayoutAt.toISOString(), href: "/deals" },
+      result: { dealId: snap.dealId, paidAt: outcome.payout.realtorPayoutAt.toISOString(), amount: outcome.payout.amount, currency: outcome.payout.currency, href: "/deals" },
       audit: { entityType: "Deal", entityId: snap.dealId },
     };
   },

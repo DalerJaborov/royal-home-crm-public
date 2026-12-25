@@ -5,7 +5,7 @@ import { overdueTasksOfAgentsWhere } from "../lib/tasks.js";
 import { canViewInvestigations } from "@royal-home/shared";
 import { Prisma, type ClientStatus } from "../generated/prisma/client.js";
 import { prisma } from "../db.js";
-import { loadMoneyContext, roundMoney, toTjs } from "../lib/money.js";
+import { roundMoney } from "../lib/money.js";
 import { dushanbeStartOfMonth } from "../lib/dushanbeTime.js";
 import { propertyOwnerWhere } from "../lib/propertyOwner.js";
 import { can, requireAuth, requirePermission } from "../auth/middleware.js";
@@ -31,6 +31,8 @@ import {
 } from "./oversight.js";
 
 import { maskNestedPropertyTitle, maskPropertyTextForViewer } from "../lib/ownerContact.js";
+import { sumClosedDealsTjs, closedDealAmountTjs } from "@royal-home/shared";
+import { heldShowingsWhere, showingDayOf, isConductedShowing } from "../lib/conductedShowing.js";
 export const teamRouter = Router();
 
 // Управленческий взгляд на команду — директор, админ, менеджер.
@@ -194,7 +196,7 @@ teamRouter.get("/", async (req, res) => {
   });
   const agentIds = agents.map((a) => a.id);
 
-  const [interactions, deals, clients, pointsTotals, money, loadCounts] = await Promise.all([
+  const [interactions, deals, clients, pointsTotals, loadCounts] = await Promise.all([
     prisma.interaction.findMany({
       // agentId: { in } / subjectAgentId: { in } обязателен: без него выборка
       // тянула взаимодействия ВСЕЙ компании за месяц, включая руководителей и
@@ -209,22 +211,27 @@ teamRouter.get("/", async (req, res) => {
       // (см. docs/archive/agent-briefs/timeline-kpi-subject-agent-18-09.md). Держатель
       // сведён ниже, при разборе по вёдрам (agentId ?? subjectAgentId).
       where: {
-        createdAt: { gte: startOfMonth },
+        // Показ стоит в месяце своего дня, остальное в месяце записи; показ, записанный в этом месяце,
+        // остаётся в «активности», даже если его день ещё впереди.
+        AND: [
+          { OR: [{ createdAt: { gte: startOfMonth } }, heldShowingsWhere({ gte: startOfMonth })] },
+          { OR: [{ agentId: { in: agentIds } }, { agentId: null, subjectAgentId: { in: agentIds } }] },
+        ],
         ...visibleInteractionWhere(investigationViewerRole(req)),
         type: { not: "SYSTEM" },
-        OR: [{ agentId: { in: agentIds } }, { agentId: null, subjectAgentId: { in: agentIds } }],
         client: { deletedAt: null },
       },
-      // nextAction + declinedAt — по этой паре отличается отменённый показ (см.
-      // lib/tasks.ts, COUNTED_SHOWING_WHERE). Отсечь его запросом нельзя: выборка
-      // тянет ВСЕ типы взаимодействий, а условие относится только к показам,
-      // поэтому фильтруем на месте, в счётчике показов.
-      select: { agentId: true, subjectAgentId: true, type: true, nextAction: true, declinedAt: true },
+      // Поля показа нужны, чтобы на месте отличить состоявшийся от назначенного (isConductedShowing):
+      // выборка тянет все типы записей, а условие относится только к показам.
+      select: {
+        agentId: true, subjectAgentId: true, type: true, createdAt: true, declinedAt: true, completedAt: true, nextActionDate: true,
+        taskCancelledAt: true, showingEvidenceVersion: true, propertyId: true, showingOffCrm: true, showingOffCrmDetails: true,
+      },
       take: TEAM_MONTH_ROW_LIMIT,
     }),
     prisma.deal.findMany({
       where: { stage: "COMPLETED", closedAt: { gte: startOfMonth }, agentId: { in: agentIds } },
-      select: { agentId: true, commissionAmount: true, currency: true },
+      select: { agentId: true, commissionAmount: true, currency: true, exchangeRate: true },
       take: TEAM_MONTH_ROW_LIMIT,
     }),
     prisma.client.findMany({
@@ -237,7 +244,6 @@ teamRouter.get("/", async (req, res) => {
     // журнал только растёт. Складывает их база (одна строка на агента вместо всех
     // записей журнала в памяти) — см. lib/pointsTotals.ts.
     sumPointsByAgent(agentIds),
-    loadMoneyContext(),
     /**
      * Нагрузка «сейчас» для колонки в таблице (экран «Команда»): покупатели в
      * работе тем же правилом, что очередь fair (lib/agentLoad.ts). Лимита нет
@@ -282,16 +288,15 @@ teamRouter.get("/", async (req, res) => {
     const holderId = i.agentId ?? i.subjectAgentId;
     if (!holderId) continue;
     const b = bucketOf(holderId);
-    b.interactions += 1;
-    // Отменённый показ (нет задачи + есть отказ) агенту не засчитывается —
-    // ровно как в Отчётах и на доске почёта.
-    if (i.type === "SHOWING" && !(i.nextAction === null && i.declinedAt !== null)) b.showings += 1;
+    if (i.createdAt >= startOfMonth) b.interactions += 1;
+    // Состоявшийся показ этого месяца — то же правило, что в Отчётах и на доске почёта.
+    if (isConductedShowing(i) && showingDayOf(i) >= startOfMonth) b.showings += 1;
   }
   for (const d of deals) {
     const b = bucketOf(d.agentId);
     b.deals += 1;
     // Комиссия месяца в сомони — сделки в разных валютах иначе складывались 1:1.
-    b.commission += toTjs(d.commissionAmount, d.currency, money);
+    b.commission += closedDealAmountTjs(d, d.commissionAmount) ?? 0;
   }
   for (const c of clients) {
     if (!c.assignedAgentId) continue;
@@ -609,17 +614,12 @@ agentOverviewRouter.get("/:id/overview", requireAuth, requirePermission("team.vi
 
   const dealsByStage = Object.fromEntries(dealStages.map((s) => [s.stage, s._count._all]));
   // Не _sum по колонке: суммировать комиссии в разных валютах на стороне БД нельзя,
-  // приводим каждую к сомони по курсу из Настроек.
-  const [completedCommissionDeals, money] = await Promise.all([
-    prisma.deal.findMany({
-      where: { agentId: id, stage: "COMPLETED" },
-      select: { commissionAmount: true, currency: true },
-    }),
-    loadMoneyContext(),
-  ]);
-  const commissionTotal = roundMoney(
-    completedCommissionDeals.reduce((s, d) => s + toTjs(d.commissionAmount, d.currency, money), 0)
-  );
+  // приводим каждую к сомони по курсу её закрытия.
+  const completedCommissionDeals = await prisma.deal.findMany({
+    where: { agentId: id, stage: "COMPLETED" },
+    select: { commissionAmount: true, currency: true, exchangeRate: true },
+  });
+  const commissionTotal = sumClosedDealsTjs(completedCommissionDeals, (d) => d.commissionAmount).tjs;
 
   /**
    * КАРТОЧКА СОТРУДНИКА ТОЖЕ ЗАКРЫВАЕТ НОМЕР (22.09.2026, ночной обход по классу

@@ -13,7 +13,7 @@
 | Экранов (адресов в интерфейсе) | 75 |
 | Из них видно в меню | 33 |
 | Модулей сервера | 91 |
-| Адресов сервера всего | 823 |
+| Адресов сервера всего | 827 |
 | Задач по расписанию | 169 |
 | Типов фоновых заданий | 24 |
 | Внешних сервисов | 13 |
@@ -160,13 +160,13 @@
 | `/api/v1/geo` | Поиск адреса и точки по собственному справочнику города | 4 | да (3 мест) | `apps/api/src/routes/geo.ts` |
 | `/api/v1/landmarks` | Народные ориентиры, которые ведут агенты | 10 | да (1 мест) | `apps/api/src/routes/landmarks.ts` |
 | `/api/v1/property-offers` | **без подписи** | 1 | да (1 мест) | `apps/api/src/routes/propertyOffers.ts` |
-| `/api/v1/properties` | Объекты: список, карточка, фото, видео, публикация | 144 | да (37 мест) | `apps/api/src/routes/properties.ts` |
+| `/api/v1/properties` | Объекты: список, карточка, фото, видео, публикация | 145 | да (37 мест) | `apps/api/src/routes/properties.ts` |
 | `/api/v1/construction-registry` | **без подписи** | 10 | да (1 мест) | `apps/api/src/routes/constructionRegistry.ts` |
 | `/api/v1/transfer-requests` | **без подписи** | 3 | да (1 мест) | `apps/api/src/routes/transferRequests.ts` |
 | `/api/v1/clients` | Клиенты: карточки, передачи, отказы, подбор — самый крупный модуль | 59 | да (12 мест) | `apps/api/src/routes/clients.ts` |
-| `/api/v1/deals` | Сделки, документы, выплаты | 3 | да (4 мест) | `apps/api/src/routes/deals.ts` |
+| `/api/v1/deals` | Сделки, документы, выплаты | 4 | да (4 мест) | `apps/api/src/routes/deals.ts` |
 | `/api/v1/deals` | Сделки, документы, выплаты | 4 | да (4 мест) | `apps/api/src/routes/dealDocuments.ts` |
-| `/api/v1/deals` | Сделки, документы, выплаты | 3 | да (4 мест) | `apps/api/src/routes/dealPayout.ts` |
+| `/api/v1/deals` | Сделки, документы, выплаты | 5 | да (4 мест) | `apps/api/src/routes/dealPayout.ts` |
 | `/api/v1/deals` | Сделки, документы, выплаты | 1 | да (4 мест) | `apps/api/src/routes/dealAnnul.ts` |
 | `/api/v1/dashboard` | Главная, пульт директора, модули пульта, утренняя сводка | 10 | да (9 мест) | `apps/api/src/routes/dashboard.ts` |
 | `/api/v1/dashboard` | Главная, пульт директора, модули пульта, утренняя сводка | 5 | да (9 мест) | `apps/api/src/routes/dashboardMissionControl.ts` |

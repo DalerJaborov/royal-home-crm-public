@@ -11,8 +11,9 @@ import { ownBotConversationWhere } from "../lib/ownBotConversationScope.js";
 import { maskNestedPropertyTitle, presentProperty } from "../lib/ownerContact.js";
 import { can, requireAuth, requirePermission, scopeToOwnAgent, scopeDealsToOwnAgent } from "../auth/middleware.js";
 import { computeDemandCounts } from "./matching.js";
-import { loadMoneyContext, roundMoney, toTjs } from "../lib/money.js";
-import { COUNTED_SHOWING_WHERE, TASK_WHERE } from "../lib/tasks.js";
+import { loadMoneyContext, roundMoney } from "../lib/money.js";
+import { TASK_WHERE } from "../lib/tasks.js";
+import { heldShowingsWhere, upcomingShowingsWhere } from "../lib/conductedShowing.js";
 import { buildDashboardInsights } from "../lib/dashboardInsights.js";
 import { withMaskedClient, clientNamePhoneSafe, clientPhoneFor } from "../lib/clientPhone.js";
 import { presentInteractions, transcriptAccess } from "../lib/callTranscripts.js";
@@ -41,6 +42,7 @@ import { visibleNewCandidatesWhere } from "../lib/vacancyVisibility.js";
 import { COMMISSION_COMPANY_PERCENT, RATED_ROLES, SALES_AGENT_ROLES } from "@royal-home/shared";
 import { UNASSIGNED_LEADS_LIMIT, UNASSIGNED_LEADS_WHERE } from "../lib/unassignedLeads.js";
 import { foldAutoMatchHistory } from "../lib/autoMatchHistory.js";
+import { sumClosedDealsTjs } from "@royal-home/shared";
 
 export const dashboardRouter = Router();
 dashboardRouter.use(dashboardSalesControlRouter);
@@ -365,7 +367,7 @@ dashboardRouter.get("/charts", requireAuth, requirePermission("dashboard.analyti
   const [completedDeals, monthClients, pulseInteractions, propsCreated, propsByStatus, money] = await Promise.all([
     prisma.deal.findMany({
       where: { stage: "COMPLETED", closedAt: { gte: from } },
-      select: { closedAt: true, commissionAmount: true, currency: true },
+      select: { closedAt: true, commissionAmount: true, currency: true, exchangeRate: true },
       take: DASHBOARD_ROW_LIMIT,
     }),
     prisma.client.groupBy({
@@ -407,7 +409,7 @@ dashboardRouter.get("/charts", requireAuth, requirePermission("dashboard.analyti
     commissionByMonth.push({
       month: m,
       // В сомони: комиссия по долларовым объектам иначе занижалась примерно на порядок.
-      commission: seesMoney ? roundMoney(deals.reduce((s, d) => s + toTjs(d.commissionAmount, d.currency, money), 0)) : null,
+      commission: seesMoney ? sumClosedDealsTjs(deals, (d) => d.commissionAmount).tjs : null,
       deals: deals.length,
     });
   }
@@ -601,6 +603,7 @@ dashboardRouter.get("/summary", requireAuth, async (req, res) => {
     availableCount,
     hotClientsCount,
     showingsThisWeek,
+    upcomingShowings,
     tasksToday,
     recentInteractions,
     newLeads,
@@ -617,17 +620,22 @@ dashboardRouter.get("/summary", requireAuth, async (req, res) => {
     prisma.client.count({ where: { status: "HOT", deletedAt: null, ...(ownAgentId ? { assignedAgentId: ownAgentId } : {}) } }),
     prisma.interaction.count({
       // client.deletedAt — иначе показы по клиентам из Корзины продолжали
-      // считаться, и воронка на дашборде расходилась с Отчётами. По той же
-      // причине здесь COUNTED_SHOWING_WHERE: отменённые показы Отчёты не считают.
+      // считаться, и воронка на дашборде расходилась с Отчётами. Состоявшиеся по дню
+      // показа: одно правило с Отчётами (lib/conductedShowing.ts).
       where: {
-        type: "SHOWING",
-        ...COUNTED_SHOWING_WHERE,
-        createdAt: { gte: weekAgo },
+        AND: [heldShowingsWhere({ gte: weekAgo })],
         client: { deletedAt: null },
         // subjectAgentId ?? agentId (П-10, 17.09.2026): показ, записанный ботом от
         // лица клиента (agentId: null), всё равно принадлежит держателю карточки —
         // иначе воронка теряла показ ровно в момент, когда Б1/Б2 сделали его подпись
         // честной (см. docs/archive/agent-briefs/timeline-kpi-subject-agent-18-09.md).
+        ...(ownAgentId ? { OR: [{ agentId: ownAgentId }, { subjectAgentId: ownAgentId }] } : {}),
+      },
+    }),
+    prisma.interaction.count({
+      where: {
+        AND: [upcomingShowingsWhere()],
+        client: { deletedAt: null },
         ...(ownAgentId ? { OR: [{ agentId: ownAgentId }, { subjectAgentId: ownAgentId }] } : {}),
       },
     }),
@@ -703,9 +711,7 @@ dashboardRouter.get("/summary", requireAuth, async (req, res) => {
       // полоса шага упиралась в 100% ширины.
       by: ["clientId"],
       where: {
-        type: "SHOWING",
-        ...COUNTED_SHOWING_WHERE,
-        createdAt: { gte: startOfMonth },
+        AND: [heldShowingsWhere({ gte: startOfMonth })],
         client: { deletedAt: null },
         // subjectAgentId ?? agentId (П-10, 17.09.2026): см. showingsThisWeek выше.
         ...(ownAgentId ? { OR: [{ agentId: ownAgentId }, { subjectAgentId: ownAgentId }] } : {}),
@@ -723,7 +729,7 @@ dashboardRouter.get("/summary", requireAuth, async (req, res) => {
         closedAt: { gte: startOfMonth },
         ...(ownAgentId ? { agentId: ownAgentId } : {}),
       },
-      select: { commissionAmount: true, currency: true },
+      select: { commissionAmount: true, currency: true, exchangeRate: true },
       // Потолок (22.09.2026, класс «Пагинация»): для директора без ownAgentId
       // это вся компания за месяц — с большим запасом над реальным темпом.
       take: DASHBOARD_ROW_LIMIT,
@@ -957,9 +963,7 @@ dashboardRouter.get("/summary", requireAuth, async (req, res) => {
     .sort((a, b) => b.count - a.count);
 
   // Комиссия месяца и план сравниваются в одной валюте — сомони.
-  const commissionMonth = roundMoney(
-    completedDeals.reduce((sum, d) => sum + toTjs(d.commissionAmount, d.currency, money), 0)
-  );
+  const { tjs: commissionMonth, withoutRate: dealsWithoutRate } = sumClosedDealsTjs(completedDeals, (d) => d.commissionAmount);
   const demandCounts = await computeDemandCounts(topProperties);
 
   // Курс нужен, потому что объекты бывают и в долларах: складывать их с сомони
@@ -986,6 +990,8 @@ dashboardRouter.get("/summary", requireAuth, async (req, res) => {
       potentialCommission: seesMoney ? potentialCommission : 0,
       hotClients: hotClientsCount,
       showingsWeek: showingsThisWeek,
+      /** Назначены вперёд, ещё не состоялись. */
+      showingsUpcoming: upcomingShowings,
       /**
        * Комиссия — тем же правилом, что портфель и потенциальная комиссия выше.
        *
@@ -997,6 +1003,8 @@ dashboardRouter.get("/summary", requireAuth, async (req, res) => {
        * прав и вводили вместо ролей.
        */
       commissionMonth: ownAgentId || seesMoney ? commissionMonth : 0,
+      /** Закрытые в этом месяце в долларах без записанного курса: в комиссию не вошли. */
+      dealsWithoutRate: ownAgentId || seesMoney ? dealsWithoutRate : null,
       // План комиссии компании — деньги компании: без finance.view не отдаём (null).
       commissionPlan: seesMoney ? Number(settings?.monthlyCommissionPlan ?? 8000) : null,
       /**

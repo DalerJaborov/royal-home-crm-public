@@ -5,11 +5,10 @@ import { downloadFromApi } from "../lib/downloadFile";
 import { useIsReadOnly } from "../lib/permissions";
 import {
   useDealDocuments,
-  useDealPayout,
-  useDealPayoutStatus,
   useDeleteDealDocument,
   useUploadDealDocument,
 } from "../hooks/useDealDocuments";
+import { DealMoneyPanel } from "./DealMoneyPanel";
 import { RoyalPicker } from "./look/shell/RoyalPicker";
 
 /**
@@ -37,8 +36,6 @@ export function DealDocumentsModal({
   const documents = useDealDocuments(dealId);
   const upload = useUploadDealDocument(dealId);
   const remove = useDeleteDealDocument(dealId);
-  const payoutStatus = useDealPayoutStatus(dealId);
-  const payout = useDealPayout(dealId);
 
   const [downloadError, setDownloadError] = useState<string | null>(null);
 
@@ -54,7 +51,6 @@ export function DealDocumentsModal({
   }
 
   const [kind, setKind] = useState<DealDocumentKind>("OWNERSHIP");
-  const [payoutNote, setPayoutNote] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   return (
@@ -137,34 +133,8 @@ export function DealDocumentsModal({
       </button>
       </>}
 
-      {dealStage === "COMPLETED" && (
-        <>
-          <div className="sec-t">Комиссия риелтору</div>
-          {payoutStatus.data?.realtorPayoutAt ? (
-            <p className="state">
-              Выплачено {new Date(payoutStatus.data.realtorPayoutAt).toLocaleDateString("ru-RU", { timeZone: "Asia/Dushanbe" })}
-              {payoutStatus.data.realtorPayoutNote ? ` — ${payoutStatus.data.realtorPayoutNote}` : ""}
-            </p>
-          ) : canPayout && !readOnly ? (
-            <>
-              <label className="fld">
-                <span className="lab">Комментарий (необязательно)</span>
-                <input type="text" value={payoutNote} onChange={(e) => setPayoutNote(e.target.value)} placeholder="Например, номер перевода" />
-              </label>
-              <button
-                className="pill"
-                type="button"
-                disabled={payout.isPending}
-                onClick={() => payout.mutate(payoutNote.trim() || undefined)}
-              >
-                {payout.isPending ? "Отмечаем…" : "Отметить выплаченной"}
-              </button>
-            </>
-          ) : (
-            <p className="state">Ждёт выплаты.</p>
-          )}
-        </>
-      )}
+      {/* Отменённая тоже: аннулировали уже выплаченную, и агент должен вернуть деньги. */}
+      {(dealStage === "COMPLETED" || dealStage === "CANCELLED") && <DealMoneyPanel dealId={dealId} canManage={canPayout && !readOnly} />}
     </Rh2Sheet>
   );
 }

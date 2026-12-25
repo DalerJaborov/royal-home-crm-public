@@ -49,7 +49,7 @@ const DATA: DirectorDashboardResponse = {
   agents: [{ id: "ag1", name: "Мадина Каримова", isActive: true, leads: 3, contacted: 2, calls: 1, messages: 0, meetings: 0, showings: 0, deals: 0, commission: 0, conversion: 0, overdueTasks: 1, lastActivityAt: null }],
   sources: [{ source: "INSTAGRAM", label: "Instagram", leads: 2, deals: 0, commission: 0 }],
   plan: { commissionPlan: 60000, planIsDefault: false, fact: 15510, pct: 26, left: 44490, month: "2026-11" },
-  updatedAt: "2026-11-27T11:20:00Z", cacheSeconds: 60,
+  updatedAt: "2026-11-27T11:20:00Z", upcomingShowings: 0, dealsWithoutRate: null, cacheSeconds: 60,
 };
 vi.mock("../hooks/useDirectorDashboard", async (importOriginal) => ({
   ...await importOriginal<typeof import("../hooks/useDirectorDashboard")>(),

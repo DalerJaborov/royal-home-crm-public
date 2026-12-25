@@ -257,15 +257,19 @@ export async function graphPaged<T>(
   firstUrl: string,
   token: string | null,
   maxPages = MAX_PAGES,
-  label = "выборка"
+  label = "выборка",
+  /** Деньги: обрезанная или пустая без `data` выборка бросает ошибку, а не выдаёт часть за целое. */
+  { complete = false }: { complete?: boolean } = {}
 ): Promise<T[]> {
   const items: T[] = [];
   let url: string | null = firstUrl;
   for (let page = 0; url && page < maxPages; page++) {
     const body: GraphPage<T> = await graphGet<GraphPage<T>>(url, token);
+    if (complete && !Array.isArray(body.data)) throw new Error(`Marketing API: «${label}» пришла без данных`);
     items.push(...(body.data ?? []));
     url = body.paging?.next ?? null;
   }
+  if (url && complete) throw new Error(`Marketing API: «${label}» не дочитана (больше ${maxPages} страниц)`);
   if (url) {
     void logSystemError(
       "ads",

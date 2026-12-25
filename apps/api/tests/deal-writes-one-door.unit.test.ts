@@ -22,6 +22,16 @@ function files(dir: string): string[] {
   });
 }
 
+/** Кто пишет в сделку. Новый файл добавлять только с причиной: деньги сделки меняются через эти двери. */
+const WRITERS = [
+  "lib/clientMerge.ts", // перенос сделок при объединении карточек, денег не трогает
+  "lib/dealAnnul.ts",
+  "lib/dealCurrency.ts",
+  "lib/dealMoneyWrites.ts",
+  "lib/dealReservation.ts", // срок брони, денег не трогает
+  "lib/dealWrites.ts",
+];
+
 const guarded = [
   path.join(SRC, "routes/deals.ts"),
   path.join(SRC, "routes/dealPayout.ts"),
@@ -49,5 +59,17 @@ describe("запись сделки — только через lib/dealWrites.t
     expect(readFileSync(path.join(SRC, "routes/deals.ts"), "utf8")).toMatch(/createDealFor\(req[\s\S]*updateDealFor\(req/u);
     expect(readFileSync(path.join(SRC, "routes/dealPayout.ts"), "utf8")).toContain("markDealPayoutFor(req");
     expect(readFileSync(path.join(SRC, "routes/dealAnnul.ts"), "utf8")).toContain("annulDealFor(req");
+    // Деньги закрытой сделки (25.12.2026): валюта с курсом, расчёт разницы, снятие отметки.
+    expect(readFileSync(path.join(SRC, "routes/deals.ts"), "utf8")).toContain("changeDealCurrencyFor(req");
+    expect(readFileSync(path.join(SRC, "routes/dealPayout.ts"), "utf8")).toMatch(/settleDealPayoutFor\(req[\s\S]*undoDealPayoutFor\(req/u);
+  });
+
+  it("сделку во всём сервере пишут только известные двери", () => {
+    const writers = files(SRC)
+      .filter((f) => !f.includes("generated"))
+      .filter((f) => readFileSync(f, "utf8").split(/\r?\n/u).some((line) => !/^\s*(?:\/\/|\*)/u.test(line) && /\.deal\.(?:update|updateMany|upsert)\(/u.test(line)))
+      .map((f) => path.relative(SRC, f).replaceAll("\\", "/"))
+      .sort();
+    expect(writers).toEqual(WRITERS);
   });
 });

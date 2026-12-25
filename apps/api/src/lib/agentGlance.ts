@@ -23,6 +23,8 @@ import { loadMoneyContext, roundMoney, toTjs } from "./money.js";
 import { dushanbeDateString, dushanbeStartOfToday } from "./dushanbeTime.js";
 import { runLimited } from "./concurrency.js";
 import type { StaffLiveViewer } from "./staffLive.js";
+import { closedDealAmountTjs, sumClosedDealsTjs } from "@royal-home/shared";
+import { heldShowingsWhere, showingDayOf } from "./conductedShowing.js";
 
 /**
  * КАРТОЧКА СОТРУДНИКА «ОДНИМ ВЗГЛЯДОМ» — ОДНА ДВЕРЬ (22.11.2026).
@@ -71,13 +73,7 @@ function callWhere(id: string, since: Date, viewer: StaffLiveViewer): Prisma.Int
 }
 
 function showingWhere(id: string, since: Date, viewer: StaffLiveViewer): Prisma.InteractionWhereInput {
-  return {
-    agentId: id,
-    type: "SHOWING",
-    createdAt: { gte: since },
-    client: { deletedAt: null },
-    ...visibleInteractionWhere(viewerRoleOf(viewer)),
-  };
+  return { AND: [heldShowingsWhere({ gte: since }), { agentId: id, client: { deletedAt: null }, ...visibleInteractionWhere(viewerRoleOf(viewer)) }] };
 }
 
 const missedWhere = (id: string, since: Date): Prisma.IncomingCallWhereInput => ({
@@ -123,14 +119,14 @@ export async function loadAgentGlance(id: string, period: AgentGlancePeriod, vie
         () =>
           prisma.interaction.findMany({
             where: { OR: [callWhere(id, since, viewer), showingWhere(id, since, viewer)] },
-            select: { type: true, createdAt: true, callAttempt: true, recordingDurationSec: true },
+            select: { type: true, createdAt: true, nextActionDate: true, completedAt: true, callAttempt: true, recordingDurationSec: true },
             take: ROW_CAP,
           }),
         () => prisma.incomingCall.count({ where: missedWhere(id, since) }),
         () =>
           prisma.deal.findMany({
             where: { agentId: id, OR: [{ startedAt: { gte: since } }, { closedAt: { gte: since } }] },
-            select: { stage: true, startedAt: true, closedAt: true, commissionAmount: true, currency: true, annulledAt: true },
+            select: { stage: true, startedAt: true, closedAt: true, commissionAmount: true, currency: true, exchangeRate: true, annulledAt: true },
             take: ROW_CAP,
           }),
         () => prisma.kpiDailyScore.findMany({ where: { agentId: id, date: { gte: since } }, select: { date: true, score: true } }),
@@ -170,7 +166,7 @@ export async function loadAgentGlance(id: string, period: AgentGlancePeriod, vie
   let callsTalked = 0;
   let showings = 0;
   for (const row of interactions) {
-    const point = points.get(dushanbeDateString(row.createdAt));
+    const point = points.get(dushanbeDateString(row.type === "SHOWING" ? showingDayOf(row) : row.createdAt));
     if (row.type === "CALL") {
       callsTotal += 1;
       if (row.callAttempt === "TALKED" || (row.recordingDurationSec ?? 0) > 0) callsTalked += 1;
@@ -188,8 +184,7 @@ export async function loadAgentGlance(id: string, period: AgentGlancePeriod, vie
   const completedDeals = deals.filter((d) => d.stage === "COMPLETED" && !d.annulledAt && d.closedAt && d.closedAt >= since);
   let commission: number | null = null;
   if (seesMoney) {
-    const money = await loadMoneyContext();
-    commission = roundMoney(completedDeals.reduce((s, d) => s + toTjs(d.commissionAmount, d.currency, money), 0));
+    commission = sumClosedDealsTjs(completedDeals, (d) => d.commissionAmount).tjs;
   }
 
   const waiting = stillWaiting(waitingRows);
@@ -304,11 +299,11 @@ export async function loadAgentGlanceDrill(
       prisma.interaction.count({ where }),
       prisma.interaction.findMany({
         // auto-match-history: только звонки/показы сотрудника (callWhere/showingWhere).
-        where, orderBy: { createdAt: "desc" }, take: DRILL_PAGE,
-        select: { id: true, createdAt: true, client: { select: { id: true, shortId: true, fullName: true } }, property: { select: { title: true } } },
+        where, orderBy: [{ nextActionDate: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }], take: DRILL_PAGE,
+        select: { id: true, createdAt: true, nextActionDate: true, completedAt: true, client: { select: { id: true, shortId: true, fullName: true } }, property: { select: { title: true } } },
       }),
     ]);
-    return { key, period, total, items: rows.map((r) => clientItem(r.client, r.property?.title ?? "Показ", r.createdAt)) };
+    return { key, period, total, items: rows.map((r) => clientItem(r.client, r.property?.title ?? "Показ", showingDayOf(r))) };
   }
 
   if (key === "missed") {
@@ -336,7 +331,7 @@ export async function loadAgentGlanceDrill(
       prisma.deal.findMany({
         where, orderBy: { startedAt: "desc" }, take: DRILL_PAGE,
         select: {
-          id: true, stage: true, startedAt: true, closedAt: true, commissionAmount: true, currency: true,
+          id: true, stage: true, startedAt: true, closedAt: true, commissionAmount: true, currency: true, exchangeRate: true,
           client: { select: { fullName: true } }, property: { select: { shortId: true, title: true } },
         },
       }),
@@ -348,7 +343,8 @@ export async function loadAgentGlanceDrill(
         id: d.id, clientShortId: null, propertyShortId: d.property.shortId, title: d.property.title,
         sub: `${name(d.client.fullName)} · ${d.stage === "COMPLETED" ? "закрыта" : d.stage === "CANCELLED" ? "отменена" : "в работе"}`,
         at: iso(d.closedAt ?? d.startedAt),
-        amount: money && d.commissionAmount ? roundMoney(toTjs(d.commissionAmount, d.currency, money)) : null,
+        amount: !money || !d.commissionAmount ? null
+          : d.stage === "COMPLETED" ? closedDealAmountTjs(d, d.commissionAmount) : roundMoney(toTjs(d.commissionAmount, d.currency, money)),
       })),
     };
   }

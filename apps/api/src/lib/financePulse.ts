@@ -1,12 +1,13 @@
 import { prisma } from "../db.js";
 import { DUSHANBE_OFFSET_MS, dushanbeWallClock } from "./dushanbeTime.js";
 import { isDealSalaryExpense } from "./companyProfit.js";
-import { adSpendToTjsCents, centsToTjs, fromCents, loadMoneyContext, roundMoney, splitCents, toCents, toTjs } from "./money.js";
+import { adSpendToTjsCents, centsToTjs, fromCents, loadMoneyContext, roundMoney, splitCents, toCents } from "./money.js";
 import { AI_ESTIMATE_VENDORS, COMMISSION_COMPANY_PERCENT, COMMISSION_REALTOR_PERCENT, splitAiEstimate } from "@royal-home/shared";
 import { dushanbeDateString, dushanbeMonthRange } from "./dushanbeTime.js";
 import { SYNCED_AD_PLATFORMS } from "./ads/adExpenseSync.js";
 import { monthKey } from "./expenseQueries.js";
 import { expenseCentsToTjs } from "./money.js";
+import { closedDealAmountTjs, closedDealCentsToTjs } from "@royal-home/shared";
 
 /**
  * ПУЛЬС ДЕНЕГ — приход, расход и остаток за сегодня, неделю, месяц и год.
@@ -185,7 +186,7 @@ export async function buildFinancePulse(): Promise<PulseBucket[]> {
     }),
     prisma.deal.findMany({
       where: { stage: "COMPLETED", closedAt: { gte: earliest } },
-      select: { commissionCompanyAmount: true, commissionAmount: true, currency: true, closedAt: true },
+      select: { commissionCompanyAmount: true, commissionAmount: true, currency: true, exchangeRate: true, closedAt: true },
     }),
   ]);
 
@@ -238,8 +239,8 @@ export async function buildFinancePulse(): Promise<PulseBucket[]> {
      * «Финансах» и в отчётах.
      */
     const companyShareOf = (d: (typeof deals)[number]) => {
-      if (d.commissionCompanyAmount !== null) return toTjs(d.commissionCompanyAmount, d.currency, money);
-      const baseCents = toCents(toTjs(d.commissionAmount ?? 0, d.currency, money));
+      if (d.commissionCompanyAmount !== null) return closedDealAmountTjs(d, d.commissionCompanyAmount) ?? 0;
+      const baseCents = closedDealCentsToTjs(d, toCents(d.commissionAmount)) ?? 0;
       return fromCents(splitCents(baseCents, [pRealtor, pCompany])[1]);
     };
 

@@ -347,6 +347,7 @@ export function usePermanentDeleteClient() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api(`/clients/${id}/permanent`, { method: "DELETE" }),
+    meta: { silent: true },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["clients-trash"] }),
   });
 }

@@ -357,8 +357,8 @@ export async function extractIncomingCallLead(
     const byName = new Map(districts.map((d) => [d.name.trim().toLowerCase(), d]));
     const district = extract.districtName && districtPickAllowed(extract.districtName, text) ? byName.get(extract.districtName.trim().toLowerCase()) ?? null : null;
 
-    let budgetMin = extract.budgetMin ?? null;
-    let budgetMax = extract.budgetMax ?? null;
+    let budgetMin = extract.budgetMin || null; // 0 — «не назвал», а не бюджет
+    let budgetMax = extract.budgetMax || null;
     // Перевёрнутый диапазон — обычная оговорка модели, а не повод терять обе цифры.
     if (budgetMin !== null && budgetMax !== null && budgetMin > budgetMax) [budgetMin, budgetMax] = [budgetMax, budgetMin];
     // Одна и та же сумма с двух сторон — это не «от и до», а названный потолок.

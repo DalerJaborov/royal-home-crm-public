@@ -21,6 +21,7 @@ import {
   propertyFieldShown,
   MIN_PROPERTY_PHOTOS,
   isInstagramLink,
+  REEL_AD_LIVE_CODE,
 } from "@royal-home/shared";
 import { prisma, type PropertyRecord } from "../../db.js";
 import { can, canBindClient, requireAuth, requirePermission } from "../../auth/middleware.js";
@@ -41,6 +42,9 @@ import { logSystemError } from "../../lib/systemError.js";
 import { detachPurgedPropertyFromAutoMatch } from "../../lib/autoMatchHistory.js";
 import { logAgentAudit, logAudit } from "../../lib/audit.js";
 import { detachPropertyFromAds } from "../../lib/ads/adAllocation.js";
+import { canCompleteDeal, seesDealMoneyFor } from "../../lib/dealWrites.js";
+import { announceDealCurrencyRecalc, DEAL_CURRENCY_CONFIRM_CODE, DealCurrencyError, syncOpenDealCurrency, type DealCurrencyRecalc } from "../../lib/dealCurrency.js";
+import { confirmReelAdsStoppedByHand, countLiveReelAds, REEL_AD_STILL_LIVE, stopReelAdsBeforePurge } from "../../lib/ads/reelsAutoBoostStop.js";
 import { applySellerPhoneFix, planOwnerPhoneChange, type OwnerPhonePlan } from "../../lib/propertyOwnerRelink.js";
 import { removeMessagePhoto } from "../../lib/messagePhoto.js";
 import { addFreeExtraPhones, findPhoneOwners, phoneTail } from "../../lib/clientPhones.js";
@@ -1021,7 +1025,7 @@ crudRouter.patch("/:id", requireAuth, async (req, res) => {
    * бы в список «изменилось» и включал замок монтажа на пустом месте.
    */
   const changedFields = changedPropertyFields(
-    Object.fromEntries(Object.entries(parsed.data).filter(([k]) => k !== "version" && k !== "clientId")),
+    Object.fromEntries(Object.entries(parsed.data).filter(([k]) => k !== "version" && k !== "clientId" && k !== "recalcDealCurrency")),
     existing as unknown as Record<string, unknown>
   );
 
@@ -1120,7 +1124,7 @@ crudRouter.patch("/:id", requireAuth, async (req, res) => {
    * Снимаем его здесь, там же, где ниже снимается version; на связь с продавцом
    * PATCH никогда не влиял, так что поведение не меняется — только код ответа.
    */
-  const { clientId: _sellerClientId, ...data } = parsed.data;
+  const { clientId: _sellerClientId, recalcDealCurrency, ...data } = parsed.data;
 
   // Скрытый номер владельца форма получает пустым и шлёт обратно `null` — правка
   // этажа стирала номер собственника у того, кому он не показан (аудит 23.09.2026,
@@ -1327,6 +1331,7 @@ crudRouter.patch("/:id", requireAuth, async (req, res) => {
   let updated: PropertyRecord;
   let priceBefore: PropertyRecord;
   let priceDelivery: PropertyPriceDelivery | null;
+  let dealRecalc: DealCurrencyRecalc | null = null;
   try {
     ({ updated, priceBefore, priceDelivery } = await prisma.$transaction(async (tx) => {
       // The price, its audit record and outbound work use the same locked predecessor.
@@ -1404,6 +1409,11 @@ crudRouter.patch("/:id", requireAuth, async (req, res) => {
       if (!writesPrice || (!amountChanged && !currencyChanged)) {
         return { updated: after, priceBefore: before, priceDelivery: null };
       }
+      // Живая сделка помнит прежнюю валюту: без явной отметки вся правка откатывается (lib/dealCurrency.ts).
+      dealRecalc = await syncOpenDealCurrency(tx, {
+        propertyId: before.id, before, after, confirmed: recalcDealCurrency === true,
+        actorId: req.agent!.id, canReturnForRevision: canCompleteDeal(req),
+      });
 
       await tx.priceChange.create({
         data: {
@@ -1428,8 +1438,18 @@ crudRouter.patch("/:id", requireAuth, async (req, res) => {
     if (err instanceof PropertyConflictError) {
       return res.status(409).json({ error: err.message });
     }
+    if (err instanceof DealCurrencyError) {
+      // Суммы чужой сделки — только тем, кому они видны и в самих сделках.
+      const recalc = err.recalc;
+      return res.status(409).json({
+        error: err.message,
+        ...(recalc ? { code: DEAL_CURRENCY_CONFIRM_CODE } : {}),
+        ...(recalc && seesDealMoneyFor(req, recalc) ? { before: recalc.before, after: recalc.after } : {}),
+      });
+    }
     throw err;
   }
+  if (dealRecalc) announceDealCurrencyRecalc(req, dealRecalc, existing.id, "Исправлена валюта объекта");
 
   // СЕМАНТИЧЕСКИЙ ВЕКТОР — пересчитываем фоново, только если поменялось что-то,
   // от чего зависит его текст (см. EMBEDDING_RELEVANT_FIELDS, тот же приём, что и
@@ -1755,6 +1775,28 @@ crudRouter.post("/:id/restore", requireAuth, async (req, res) => {
   res.status(204).send();
 });
 
+/**
+ * «Я остановил рекламу в Ads Manager» (25.12.2026): Meta недоступна, пауза не ставится, а объект надо удалить
+ * навсегда. Только директор и только для объекта в Корзине; номера объявлений остаются в истории действий.
+ * Meta ответила «включено» — отказ; не ответила — номер сверяется каждый проход, пока она не подтвердит
+ * остановку (lib/ads/reelsAutoBoostReconcile.ts::checkReleasedAds).
+ */
+crudRouter.post("/:id/reel-ad-stopped", requireAuth, requirePermission("properties.purge"), async (req, res) => {
+  if (req.agent!.role !== "DIRECTOR" && req.agent!.role !== "ADMIN") {
+    return res.status(403).json({ error: "Подтвердить остановку рекламы может только директор" });
+  }
+  const property = await prisma.property.findUnique({ where: { id: req.params.id }, select: { id: true, shortId: true, deletedAt: true } });
+  if (!property?.deletedAt) return res.status(404).json({ error: "Объект не найден в корзине" });
+  const metaAdIds = await confirmReelAdsStoppedByHand(property.id);
+  if (!metaAdIds) {
+    return res.status(409).json({ error: "Объявление ещё идёт, остановите его в Ads Manager", code: REEL_AD_LIVE_CODE });
+  }
+  if (metaAdIds.length > 0) {
+    logAudit(req, "REEL_AD_STOPPED_BY_HAND", "Property", property.id, { shortId: property.shortId, metaAdIds });
+  }
+  res.json({ ok: true });
+});
+
 /** Безвозвратное удаление — только из Корзины (объект уже должен быть в deletedAt),
  * только ADMIN. Стирает запись, фото на диске и отвязывает взаимодействия — именно
  * этим шагом раньше был обычный DELETE, теперь он доступен только как вторая,
@@ -1776,6 +1818,10 @@ crudRouter.delete("/:id/permanent", requireAuth, requirePermission("properties.p
   if (property._count.deals > 0) {
     return res.status(409).json({ error: "У объекта есть сделки — удалить навсегда нельзя" });
   }
+
+  // Реклама ролика (25.12.2026): строка объявления уходит каскадом, поэтому сначала пауза в Meta.
+  const adStillLive = await stopReelAdsBeforePurge(property.id);
+  if (adStillLive) return res.status(409).json(adStillLive);
 
   /**
    * ЗАДАЧА С ПОКАЗОМ ПО УДАЛЁННОМУ ОБЪЕКТУ (07.09.2026, разведка «осиротевшие
@@ -1815,6 +1861,7 @@ crudRouter.delete("/:id/permanent", requireAuth, requirePermission("properties.p
     await tx.$queryRaw`SELECT id FROM "Property" WHERE id = ${property.id} FOR UPDATE`;
     const current = await tx.property.findUnique({ where: { id: property.id }, select: { deletedAt: true, _count: { select: { deals: true } } } });
     if (!current?.deletedAt || current._count.deals > 0) return null;
+    if ((await countLiveReelAds(tx, property.id)) > 0) return { liveAd: true as const };
     const narration = await tx.propertyNarrationVersion.findMany({ where: { propertyId: property.id }, select: { id: true, status: true } });
     if (narration.some(version => version.status === "GENERATING")) return null;
     /**
@@ -1850,6 +1897,7 @@ crudRouter.delete("/:id/permanent", requireAuth, requirePermission("properties.p
     await tx.property.delete({ where: { id: property.id } });
     return { detached, narrationIds: narration.map(version => version.id) };
   });
+  if (purge && "liveAd" in purge) return res.status(409).json({ error: REEL_AD_STILL_LIVE, code: REEL_AD_LIVE_CODE });
   if (!purge) return res.status(409).json({ error: "Объект изменился или озвучка ещё генерируется. Обновите карточку перед удалением." });
   await removePurgedNarrationAudio(property.id, purge.narrationIds);
   // Ролик без голоса (11.11.2026) — в том же закрытом хранилище, ссылка уходит вместе с объектом.

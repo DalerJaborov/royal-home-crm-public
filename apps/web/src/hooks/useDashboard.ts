@@ -7,7 +7,10 @@ export interface DashboardSummary {
   kpis: {
     availableProperties: number;
     hotClients: number;
+    /** Состоявшиеся за 7 дней, по дню показа. */
     showingsWeek: number;
+    /** Назначены вперёд. */
+    showingsUpcoming?: number;
     commissionMonth: number;
     /** null — у сотрудника без finance.view план компании не приходит. */
     commissionPlan: number | null;

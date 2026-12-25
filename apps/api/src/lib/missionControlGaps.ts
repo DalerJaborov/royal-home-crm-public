@@ -1,13 +1,13 @@
 import { visibleErrorLogs } from "./systemErrorVisibility.js";
 import { expenseCentsToTjs } from "./money.js";
 import { visibleInteractionWhere } from "./investigationPrivacy.js";
-import { canViewInvestigations, NO_CONTACT_TEXT } from "@royal-home/shared";
+import { NO_CONTACT_TEXT } from "@royal-home/shared";
 import { noContactWhere } from "./noContact.js";
 import { Prisma } from "../generated/prisma/client.js";
 import { prisma } from "../db.js";
 import { isOpenAiEnabled } from "../ai/openaiClient.js";
 import { dushanbeDayRange, dushanbeStartOfMonth, dushanbeStartOfToday, dushanbeWallClock } from "./dushanbeTime.js";
-import { centsToTjs, loadMoneyContext, roundMoney, toCents } from "./money.js";
+import { loadMoneyContext, roundMoney, toCents } from "./money.js";
 import { isBotEnabledForChannel } from "../messengers/botChannels.js";
 import { loadCredentials } from "../messengers/meta.js";
 import { HAS_INSTAGRAM_LINK_WHERE, NO_INSTAGRAM_LINK_WHERE } from "./instagramLink.js";
@@ -15,6 +15,8 @@ import { getExtensionStatuses } from "./telephony/extensionPool.js";
 import { RATED_ROLES } from "@royal-home/shared";
 import { TASK_WHERE } from "./tasks.js";
 import { findSilentAfterShowing } from "./silentAfterShowing.js";
+import { closedDealCentsToTjs } from "@royal-home/shared";
+import { heldShowingsWhere, showingDayOf } from "./conductedShowing.js";
 
 /**
  * БЛОКИ ПУЛЬТА, КОТОРЫЕ ПОКАЗЫВАЛИ «НЕТ ДАННЫХ» (владелец 12.09.2026: «почему
@@ -441,9 +443,11 @@ const PULSE_DAYS = 30;
 /**
  * «Пульс · 30 дней» — подневной ряд «пришло клиентов / состоялось показов».
  *
- * Считается ДВУМЯ groupBy по дню, а не тридцатью парами count: тридцать дней ×
+ * Считается ДВУМЯ запросами, а не тридцатью парами count: тридцать дней ×
  * два ряда = шестьдесят запросов на каждый опрос пульта, при опросе раз в минуту
  * это шестьдесят тысяч запросов в сутки на одну карточку.
+ *
+ * Показы — состоявшиеся и в день показа, той же дверью, что «Команда» (lib/conductedShowing.ts).
  *
  * День — календарный ПО ДУШАНБЕ: группировка идёт по сдвинутой метке времени
  * (`createdAt + 5 часов`), иначе ряд ломался бы на границе суток ровно так же,
@@ -461,20 +465,19 @@ export async function loadPulse30Days(now: Date, viewerRole?: string): Promise<M
        WHERE "deletedAt" IS NULL AND "isTraining" = false AND "createdAt" >= ${from} AND "createdAt" < ${to}
        GROUP BY 1
     `,
-    prisma.$queryRaw<{ d: Date; n: bigint }[]>`
-      SELECT date_trunc('day', "createdAt" + interval '5 hours') AS d, COUNT(*) AS n
-        FROM "Interaction"
-       WHERE "type" = 'SHOWING' AND "createdAt" >= ${from} AND "createdAt" < ${to}
-         AND (${canViewInvestigations(viewerRole)} OR "investigationOnly" = false)
-         AND "taskCancelledAt" IS NULL
-         AND NOT ("nextAction" IS NULL AND "declinedAt" IS NOT NULL)
-       GROUP BY 1
-    `,
+    prisma.interaction.findMany({
+      where: { AND: [heldShowingsWhere({ gte: from, lt: to }, now), visibleInteractionWhere(viewerRole)] },
+      select: { nextActionDate: true, completedAt: true, createdAt: true },
+    }),
   ]);
 
   const key = (d: Date) => d.toISOString().slice(0, 10);
   const leads = new Map(leadRows.map((r) => [key(r.d), Number(r.n)]));
-  const showings = new Map(showingRows.map((r) => [key(r.d), Number(r.n)]));
+  const showings = new Map<string, number>();
+  for (const row of showingRows) {
+    const day = key(dushanbeWallClock(showingDayOf(row)));
+    showings.set(day, (showings.get(day) ?? 0) + 1);
+  }
 
   const days: McPulseDay[] = [];
   for (let i = PULSE_DAYS - 1; i >= 0; i -= 1) {
@@ -538,7 +541,7 @@ export async function loadCommission12Months(now: Date): Promise<McCommission12>
   const [deals, money, expenses] = await Promise.all([
     prisma.deal.findMany({
       where: { stage: "COMPLETED", closedAt: { gte: from, lt: to } },
-      select: { closedAt: true, commissionAmount: true, currency: true },
+      select: { closedAt: true, commissionAmount: true, currency: true, exchangeRate: true },
       // Потолок: 12 месяцев сделок агентства — сотни строк, но безлимитный
       // findMany в горячем роуте недопустим по правилу пагинации.
       take: 5000,
@@ -569,7 +572,7 @@ export async function loadCommission12Months(now: Date): Promise<McCommission12>
     const bucket = buckets.get(label);
     if (!bucket) continue;
     bucket.deals += 1;
-    bucket.cents += centsToTjs(toCents(d.commissionAmount), d.currency, money);
+    bucket.cents += closedDealCentsToTjs(d, toCents(d.commissionAmount)) ?? 0;
   }
 
   const months: McCommissionMonth[] = labels.map((label) => {
@@ -812,14 +815,7 @@ export async function loadTeamDayWithCounts(now: Date, viewerRole?: string): Pro
     }),
     prisma.interaction.groupBy({
       by: ["agentId"],
-      where: {
-        type: "SHOWING",
-        ...visibleInteractionWhere(viewerRole),
-        taskCancelledAt: null,
-        createdAt: window,
-        actorKind: "AGENT",
-        NOT: { nextAction: null, declinedAt: { not: null } },
-      },
+      where: { AND: [heldShowingsWhere(window), { ...visibleInteractionWhere(viewerRole), actorKind: "AGENT" }] },
       _count: { _all: true },
     }),
     prisma.interaction.groupBy({ by: ["agentId"], where: { ...visibleInteractionWhere(viewerRole), taskCancelledAt: null, completedAt: window, actorKind: "AGENT" }, _count: { _all: true } }),
@@ -981,11 +977,11 @@ export async function loadPropertiesExtra(now: Date, viewerRole?: string): Promi
   const [weekShowings, monthShowings, available, districts] = await Promise.all([
     prisma.interaction.groupBy({
       by: ["propertyId"],
-      where: { ...visibleInteractionWhere(viewerRole), taskCancelledAt: null, type: "SHOWING", createdAt: { gte: weekAgo }, propertyId: { not: null } },
+      where: { AND: [heldShowingsWhere({ gte: weekAgo }, now), { ...visibleInteractionWhere(viewerRole), propertyId: { not: null } }] },
       _count: { _all: true },
     }),
     prisma.interaction.findMany({
-      where: { ...visibleInteractionWhere(viewerRole), taskCancelledAt: null, type: "SHOWING", createdAt: { gte: monthAgo }, propertyId: { not: null } },
+      where: { AND: [heldShowingsWhere({ gte: monthAgo }, now), { ...visibleInteractionWhere(viewerRole), propertyId: { not: null } }] },
       select: { propertyId: true },
       take: 5000,
     }),

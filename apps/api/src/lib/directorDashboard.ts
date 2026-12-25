@@ -23,12 +23,14 @@ import { DUSHANBE_OFFSET_MS, dushanbeDayRange, dushanbeEndOfDay, dushanbeInputTo
 import { currentDushanbeMonth, dushanbeMonthBounds } from "./financeForecast.js";
 import { visibleInteractionWhere } from "./investigationPrivacy.js";
 import { loadMoneyContext, roundMoney, toTjs, type MoneyContext } from "./money.js";
+import { heldShowingsWhere, showingDayOf, upcomingShowingsWhere } from "./conductedShowing.js";
 import { COUNTED_SHOWING_WHERE, countOverdueTasksByAgent, overdueTasksOfAgentsWhere, overdueTasksWhere } from "./tasks.js";
 import { buildFunnelCohort, funnelCohortStepWhere } from "./teamReports.js";
 import { logSystemError } from "./systemError.js";
 import { phoneSafeText } from "./clientPhone.js";
 import { isDefaultCommissionPlan } from "./dashboardInsights.js";
 import { createLimiter } from "./queryGate.js";
+import { sumClosedDealsTjs, closedDealAmountTjs } from "@royal-home/shared";
 
 /**
  * ДАШБОРД ДИРЕКТОРА (ТЗ владельца, 21.11.2026). Один расчёт на сводку, список под
@@ -162,13 +164,24 @@ function interactionOfAgent(agentId: string): Prisma.InteractionWhereInput {
   return { OR: [{ agentId }, { agentId: null, subjectAgentId: agentId }] };
 }
 
-function eventWhere(type: "SHOWING" | "MEETING", r: DirectorRange, f: DirectorFilters, viewer: Pick<DirectorViewer, "investigationRole">): Prisma.InteractionWhereInput {
+/** Показы: состоявшиеся, по дню показа (lib/conductedShowing.ts). Встречи: по дню записи. */
+function eventWhere(type: "SHOWING" | "MEETING", r: DirectorRange, f: DirectorFilters, viewer: Pick<DirectorViewer, "investigationRole">, now: Date): Prisma.InteractionWhereInput {
   return {
     AND: [
       visibleInteractionWhere(viewer.investigationRole),
       f.agentId ? interactionOfAgent(f.agentId) : {},
-      { type, ...COUNTED_SHOWING_WHERE, createdAt: { gte: r.from, lte: r.to }, client: { ...clientFilter(f), deletedAt: null } },
+      type === "SHOWING"
+        ? heldShowingsWhere({ gte: r.from, lte: r.to }, now)
+        : { type, ...COUNTED_SHOWING_WHERE, createdAt: { gte: r.from, lte: r.to } },
+      { client: { ...clientFilter(f), deletedAt: null } },
     ],
+  };
+}
+
+/** Назначенные вперёд показы с теми же фильтрами, что у плитки «Показы». */
+function upcomingWhere(f: DirectorFilters, viewer: Pick<DirectorViewer, "investigationRole">, now: Date): Prisma.InteractionWhereInput {
+  return {
+    AND: [visibleInteractionWhere(viewer.investigationRole), f.agentId ? interactionOfAgent(f.agentId) : {}, upcomingShowingsWhere(now), { client: { ...clientFilter(f), deletedAt: null } }],
   };
 }
 
@@ -202,7 +215,7 @@ function overdueWhere(now: Date, f: DirectorFilters, viewer: Pick<DirectorViewer
 
 type DrillSpec =
   | { model: "client"; where: Prisma.ClientWhereInput; dateField: "createdAt" | "assignmentRefusedAt"; agentField: "assignedAgentId" | "assignmentRefusedByAgentId" }
-  | { model: "interaction"; where: Prisma.InteractionWhereInput; dateField: "createdAt" | "nextActionDate" }
+  | { model: "interaction"; where: Prisma.InteractionWhereInput; dateField: "createdAt" | "nextActionDate" | "showingDay" }
   | { model: "deal"; where: Prisma.DealWhereInput; dateField: "startedAt" | "closedAt" };
 
 /** ЕДИНСТВЕННОЕ место, где задано, из каких записей сложилась цифра. */
@@ -216,9 +229,9 @@ export function drillWhere(key: DirectorDrillKey, r: DirectorRange, f: DirectorF
     case "noContact":
       return { model: "client", where: { AND: [cohort, { NOT: funnelCohortStepWhere("contacted", viewer) }] }, dateField: "createdAt", agentField: "assignedAgentId" };
     case "showings":
-      return { model: "interaction", where: eventWhere("SHOWING", r, f, viewer), dateField: "createdAt" };
+      return { model: "interaction", where: eventWhere("SHOWING", r, f, viewer, now), dateField: "showingDay" };
     case "meetings":
-      return { model: "interaction", where: eventWhere("MEETING", r, f, viewer), dateField: "createdAt" };
+      return { model: "interaction", where: eventWhere("MEETING", r, f, viewer, now), dateField: "createdAt" };
     case "negotiations":
       return { model: "deal", where: dealsWhere("started", r, f), dateField: "startedAt" };
     case "deals":
@@ -236,15 +249,17 @@ function countSpec(spec: DrillSpec): Promise<number> {
   return dbGate(() => prisma.deal.count({ where: spec.where }));
 }
 
-async function revenue(r: DirectorRange, f: DirectorFilters, money: MoneyContext): Promise<number> {
+/** Выручка по курсу закрытия каждой сделки (shared/dealMoney.ts) и то, что без курса посчитать нельзя. */
+async function revenue(r: DirectorRange, f: DirectorFilters) {
   const rows = await dbGate(() =>
     prisma.deal.groupBy({
-      by: ["currency"],
+      by: ["currency", "exchangeRate"],
       where: dealsWhere("closed", r, f),
+      _count: { _all: true },
       _sum: { commissionAmount: true },
     })
   );
-  return roundMoney(rows.reduce((sum, row) => sum + toTjs(row._sum.commissionAmount, row.currency, money), 0));
+  return sumClosedDealsTjs(rows, (row) => row._sum.commissionAmount, (row) => row._count._all);
 }
 
 const KPI_META: Record<DirectorKpiKey, { label: string; unit: DirectorKpi["unit"]; goodWhen: DirectorKpi["goodWhen"]; drillKey: DirectorDrillKey }> = {
@@ -266,15 +281,15 @@ function pct(part: number, whole: number): number | null {
 
 // ── сводка ──────────────────────────────────────────────────────────────────
 
-async function kpisFor(r: DirectorRange, f: DirectorFilters, viewer: DirectorViewer, now: Date, money: MoneyContext) {
+async function kpisFor(r: DirectorRange, f: DirectorFilters, viewer: DirectorViewer, now: Date) {
   const [counts, rev] = await Promise.all([
     Promise.all(COUNT_KPIS.map((key) => countSpec(drillWhere(key, r, f, viewer, now)))),
-    viewer.seesMoney ? revenue(r, f, money) : Promise.resolve(null),
+    viewer.seesMoney ? revenue(r, f) : Promise.resolve(null),
   ]);
   const out = Object.fromEntries(COUNT_KPIS.map((key, i) => [key, counts[i]])) as Record<DirectorKpiKey, number | null>;
   out.noContact = Math.max(0, (out.newLeads ?? 0) - (out.contacted ?? 0));
-  out.revenue = rev;
-  return out;
+  out.revenue = rev?.tjs ?? null;
+  return { values: out, dealsWithoutRate: rev?.withoutRate ?? null };
 }
 
 async function speedFor(r: DirectorRange, f: DirectorFilters) {
@@ -302,14 +317,20 @@ async function speedFor(r: DirectorRange, f: DirectorFilters) {
   return { medianMin: Math.round(median * 10) / 10, avgMin: Math.round(avg * 10) / 10, answered: minutes.length };
 }
 
-async function agentsFor(r: DirectorRange, f: DirectorFilters, viewer: DirectorViewer, now: Date, money: MoneyContext): Promise<DirectorAgentRow[]> {
+async function agentsFor(r: DirectorRange, f: DirectorFilters, viewer: DirectorViewer, now: Date): Promise<DirectorAgentRow[]> {
   const visible = visibleInteractionWhere(viewer.investigationRole);
   const cohort = cohortWhere(r, f);
   const interactionScope: Prisma.InteractionWhereInput = {
     AND: [
       visible,
-      { createdAt: { gte: r.from, lte: r.to }, archiveReview: false, client: { ...clientFilter(f), deletedAt: null } },
-      { OR: [{ type: { in: ["CALL", "MESSAGE"] } }, { type: { in: ["MEETING", "SHOWING"] }, ...COUNTED_SHOWING_WHERE }] },
+      { archiveReview: false, client: { ...clientFilter(f), deletedAt: null } },
+      {
+        OR: [
+          { type: { in: ["CALL", "MESSAGE"] }, createdAt: { gte: r.from, lte: r.to } },
+          { type: "MEETING", ...COUNTED_SHOWING_WHERE, createdAt: { gte: r.from, lte: r.to } },
+          heldShowingsWhere({ gte: r.from, lte: r.to }, now),
+        ],
+      },
     ],
   };
   const agentScope = f.agentId ? { in: [f.agentId] } : { not: null };
@@ -339,7 +360,7 @@ async function agentsFor(r: DirectorRange, f: DirectorFilters, viewer: DirectorV
         _count: { _all: true },
       })
     ),
-    dbGate(() => prisma.deal.groupBy({ by: ["agentId", "currency"], where: dealsWhere("closed", r, f), _count: { _all: true }, _sum: { commissionAmount: true } })),
+    dbGate(() => prisma.deal.groupBy({ by: ["agentId", "currency", "exchangeRate"], where: dealsWhere("closed", r, f), _count: { _all: true }, _sum: { commissionAmount: true } })),
   ]);
 
   const activeIds = f.agentId
@@ -381,7 +402,7 @@ async function agentsFor(r: DirectorRange, f: DirectorFilters, viewer: DirectorV
   for (const row of deals) {
     const e = dealBy.get(row.agentId) ?? { count: 0, commission: 0 };
     e.count += row._count._all;
-    e.commission += toTjs(row._sum.commissionAmount, row.currency, money);
+    e.commission += closedDealAmountTjs(row, row._sum.commissionAmount) ?? 0;
     dealBy.set(row.agentId, e);
   }
   const lastBy = new Map(lastActivity.map((row) => [row.agentId, row._max.createdAt]));
@@ -412,13 +433,13 @@ async function agentsFor(r: DirectorRange, f: DirectorFilters, viewer: DirectorV
     .sort((x, y) => y.deals - x.deals || (y.commission ?? 0) - (x.commission ?? 0) || y.leads - x.leads || x.name.localeCompare(y.name));
 }
 
-async function sourcesFor(r: DirectorRange, f: DirectorFilters, viewer: DirectorViewer, money: MoneyContext) {
+async function sourcesFor(r: DirectorRange, f: DirectorFilters, viewer: DirectorViewer) {
   const [leadRows, dealRows] = await Promise.all([
     dbGate(() => prisma.client.groupBy({ by: ["source"], where: cohortWhere(r, f), _count: { _all: true } })),
     dbGate(() =>
       prisma.deal.findMany({
         where: dealsWhere("closed", r, f),
-        select: { currency: true, commissionAmount: true, client: { select: { source: true } } },
+        select: { currency: true, exchangeRate: true, commissionAmount: true, client: { select: { source: true } } },
         orderBy: { id: "asc" },
         take: DIRECTOR_ROW_LIMIT,
       })
@@ -430,7 +451,7 @@ async function sourcesFor(r: DirectorRange, f: DirectorFilters, viewer: Director
   for (const row of dealRows) {
     const e = slot(row.client.source);
     e.deals += 1;
-    e.commission += toTjs(row.commissionAmount, row.currency, money);
+    e.commission += closedDealAmountTjs(row, row.commissionAmount) ?? 0;
   }
   return [...by.entries()]
     .map(([source, e]) => ({
@@ -459,13 +480,13 @@ async function lossReasonsFor(r: DirectorRange, f: DirectorFilters) {
  * планов в CRM нет). Берётся месяц конца периода; факт — комиссия закрытых в нём
  * сделок по всей компании, фильтры дашборда к плану не применяются.
  */
-async function planFor(r: DirectorRange, viewer: DirectorViewer, money: MoneyContext) {
+async function planFor(r: DirectorRange, viewer: DirectorViewer) {
   const month = currentDushanbeMonth(r.to);
   if (!viewer.seesMoney) return { commissionPlan: null, planIsDefault: false, fact: null, pct: null, left: null, month };
   const bounds = dushanbeMonthBounds(month);
-  const [settings, fact] = await Promise.all([
+  const [settings, { tjs: fact }] = await Promise.all([
     dbGate(() => prisma.settings.findUnique({ where: { id: "singleton" }, select: { monthlyCommissionPlan: true } })),
-    revenue({ from: bounds.start, to: new Date(bounds.end.getTime() - 1) }, {}, money),
+    revenue({ from: bounds.start, to: new Date(bounds.end.getTime() - 1) }, {}),
   ]);
   const stored = settings ? Number(settings.monthlyCommissionPlan) : null;
   // Колонка NOT NULL с умолчанием: «не задан» и «задан как умолчание» в базе не различить — та же
@@ -489,17 +510,17 @@ function filtersOf(q: DirectorDashboardQuery): DirectorFilters {
 export async function buildDirectorDashboard(q: DirectorDashboardQuery, viewer: DirectorViewer, now: Date = new Date()): Promise<DirectorDashboardResponse> {
   const period = resolveDirectorPeriod(q, now);
   const f = filtersOf(q);
-  const money = await loadMoneyContext();
-  const [current, previous, cohort, lossReasons, speed, overdueTasks, agents, sources, plan] = await Promise.all([
-    kpisFor(period, f, viewer, now, money),
-    kpisFor(period.prev, f, viewer, now, money),
+  const [{ values: current, dealsWithoutRate }, { values: previous }, cohort, lossReasons, speed, overdueTasks, agents, sources, plan, upcomingShowings] = await Promise.all([
+    kpisFor(period, f, viewer, now),
+    kpisFor(period.prev, f, viewer, now),
     buildFunnelCohort(period, { investigationRole: viewer.investigationRole, seesMoney: viewer.seesMoney }, cohortScope(f), dbGate),
     lossReasonsFor(period, f),
     speedFor(period, f),
     countSpec(drillWhere("overdueTasks", period, f, viewer, now)),
-    agentsFor(period, f, viewer, now, money),
-    sourcesFor(period, f, viewer, money),
-    planFor(period, viewer, money),
+    agentsFor(period, f, viewer, now),
+    sourcesFor(period, f, viewer),
+    planFor(period, viewer),
+    countSpec({ model: "interaction", where: upcomingWhere(f, viewer, now), dateField: "nextActionDate" }),
   ]);
 
   const kpis: DirectorKpi[] = (Object.keys(KPI_META) as DirectorKpiKey[]).map((key) => ({
@@ -515,6 +536,8 @@ export async function buildDirectorDashboard(q: DirectorDashboardQuery, viewer: 
     prevPeriod: { from: period.prev.from.toISOString(), to: period.prev.to.toISOString() },
     filters: { agentId: f.agentId ?? null, source: f.source ?? null, kind: f.kind ?? null },
     seesMoney: viewer.seesMoney,
+    upcomingShowings,
+    dealsWithoutRate,
     kpis,
     funnel: {
       method: "cohort",
@@ -583,7 +606,7 @@ const DRILL_LABELS: Record<DirectorDrillKey, string> = {
   newLeads: "Новые заявки",
   contacted: "Обработанные заявки",
   noContact: "Заявки без контакта",
-  showings: "Показы",
+  showings: "Состоявшиеся показы",
   meetings: "Встречи",
   negotiations: "Начато переговоров",
   deals: "Закрытые сделки",
@@ -604,6 +627,11 @@ interface RawItem {
 
 const CLIENT_SELECT = { id: true, fullName: true, source: true, status: true } as const;
 const INTERACTION_LABELS: Record<string, string> = { SHOWING: "Показ", MEETING: "Встреча", CALL: "Звонок", MESSAGE: "Сообщение" };
+
+/** Закрытая сделка по курсу закрытия (без курса суммы нет), открытая по сегодняшнему. */
+function closedOrOpenTjs(d: { stage: string; currency: string; exchangeRate: unknown; commissionAmount: unknown }, money: MoneyContext): number | null {
+  return d.stage === "COMPLETED" ? closedDealAmountTjs(d, d.commissionAmount) : roundMoney(toTjs(d.commissionAmount as never, d.currency, money));
+}
 
 async function drillRows(spec: DrillSpec, take: number, skip: number, viewer: DirectorViewer, money: MoneyContext): Promise<RawItem[]> {
   if (spec.model === "client") {
@@ -636,15 +664,18 @@ async function drillRows(spec: DrillSpec, take: number, skip: number, viewer: Di
   if (spec.model === "interaction") {
     const rows = await prisma.interaction.findMany({
       where: spec.where,
-      select: { id: true, type: true, createdAt: true, nextActionDate: true, agentId: true, subjectAgentId: true, nextAction: true, client: { select: CLIENT_SELECT } },
-      orderBy: [{ [spec.dateField]: spec.dateField === "nextActionDate" ? "asc" : "desc" }, { id: "asc" }],
+      select: { id: true, type: true, createdAt: true, nextActionDate: true, completedAt: true, agentId: true, subjectAgentId: true, nextAction: true, client: { select: CLIENT_SELECT } },
+      orderBy:
+        spec.dateField === "showingDay"
+          ? [{ nextActionDate: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }, { id: "asc" }]
+          : [{ [spec.dateField]: spec.dateField === "nextActionDate" ? "asc" : "desc" }, { id: "asc" }],
       take,
       skip,
     });
     return rows.map((i) => ({
       id: i.id,
       entity: "interaction" as const,
-      date: spec.dateField === "nextActionDate" ? i.nextActionDate : i.createdAt,
+      date: spec.dateField === "nextActionDate" ? i.nextActionDate : spec.dateField === "showingDay" ? showingDayOf(i) : i.createdAt,
       agentId: i.agentId ?? i.subjectAgentId,
       client: i.client,
       status: i.type,
@@ -654,7 +685,7 @@ async function drillRows(spec: DrillSpec, take: number, skip: number, viewer: Di
   }
   const rows = await prisma.deal.findMany({
     where: spec.where,
-    select: { id: true, stage: true, startedAt: true, closedAt: true, agentId: true, currency: true, commissionAmount: true, client: { select: CLIENT_SELECT } },
+    select: { id: true, stage: true, startedAt: true, closedAt: true, agentId: true, currency: true, exchangeRate: true, commissionAmount: true, client: { select: CLIENT_SELECT } },
     orderBy: [{ [spec.dateField]: "desc" }, { id: "asc" }],
     take,
     skip,
@@ -667,7 +698,7 @@ async function drillRows(spec: DrillSpec, take: number, skip: number, viewer: Di
     client: d.client,
     status: d.stage,
     statusLabel: DEAL_STAGE_LABELS[d.stage] ?? d.stage,
-    amount: viewer.seesMoney ? roundMoney(toTjs(d.commissionAmount, d.currency, money)) : null,
+    amount: viewer.seesMoney ? closedOrOpenTjs(d, money) : null,
   }));
 }
 

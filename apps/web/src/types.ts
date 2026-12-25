@@ -689,6 +689,8 @@ export interface Deal {
   refusedLeadSplit?: boolean;
   /** Валюта комиссии — снапшот валюты объекта в момент создания сделки. */
   currency: Currency;
+  /** Курс доллара в день закрытия; пусто у сделок в сомони и у старых долларовых. */
+  exchangeRate?: string | null;
   startedAt: string;
   closedAt: string | null;
   notes: string | null;

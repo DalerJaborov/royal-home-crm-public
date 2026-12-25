@@ -11,6 +11,7 @@ import {
 import { prisma } from "../db.js";
 import { DUSHANBE_OFFSET_MS, dushanbeWallClock } from "./dushanbeTime.js";
 import { centsToTjs, fromCents, loadMoneyContext, toCents } from "./money.js";
+import { sumClosedDealsCents, closedDealCentsToTjs } from "@royal-home/shared";
 
 /**
  * ПРОГНОЗ КОМИССИИ К КОНЦУ МЕСЯЦА (задание F2, 14.09.2026).
@@ -121,11 +122,11 @@ export async function buildCommissionForecast(
     loadMoneyContext(),
     prisma.deal.findMany({
       where: { stage: "COMPLETED", closedAt: { gte: monthStart, lt: monthEnd } },
-      select: { commissionAmount: true, currency: true },
+      select: { commissionAmount: true, currency: true, exchangeRate: true },
     }),
     prisma.deal.findMany({
       where: { stage: "COMPLETED", closedAt: { gte: historyStart, lt: monthStart } },
-      select: { commissionAmount: true, currency: true, startedAt: true, closedAt: true },
+      select: { commissionAmount: true, currency: true, exchangeRate: true, startedAt: true, closedAt: true },
     }),
     prisma.deal.findMany({
       where: { stage: { in: [...OPEN_DEAL_STAGES] } },
@@ -150,10 +151,8 @@ export async function buildCommissionForecast(
 
   // Всё в целых сотых сомони: суммы отсюда встают рядом с числами «Финансов»,
   // и расходиться с ними не должны (см. lib/money.ts).
-  const factCents = factDeals.reduce(
-    (acc, d) => acc + centsToTjs(toCents(d.commissionAmount), d.currency, money),
-    0,
-  );
+  // Закрытые сделки по курсу их закрытия (shared/dealMoney.ts), открытые ниже по сегодняшнему.
+  const factCents = sumClosedDealsCents(factDeals, (d) => d.commissionAmount).cents;
 
   // ── средний срок сделки и темп за три месяца ───────────────────────────────
   let durationSum = 0;
@@ -161,7 +160,7 @@ export async function buildCommissionForecast(
   let historyCents = 0;
   let earliestClose: Date | null = null;
   for (const d of historyDeals) {
-    historyCents += centsToTjs(toCents(d.commissionAmount), d.currency, money);
+    historyCents += closedDealCentsToTjs(d, toCents(d.commissionAmount)) ?? 0;
     if (!d.closedAt) continue;
     if (!earliestClose || d.closedAt < earliestClose) earliestClose = d.closedAt;
     const days = (d.closedAt.getTime() - d.startedAt.getTime()) / MS_PER_DAY;

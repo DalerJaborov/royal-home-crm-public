@@ -29,7 +29,7 @@ import { agentSpeechLimiter } from "../lib/agentSpeechLimiter.js";
 import { availabilityOf, canStartPause, loadPauseLimits, pauseEndsAt } from "../lib/agentAvailability.js";
 import { endLeadPause, startLeadPause } from "../lib/agentLeadPause.js";
 import { dushanbeStartOfMonth } from "../lib/dushanbeTime.js";
-import { COUNTED_SHOWING_WHERE } from "../lib/tasks.js";
+import { heldShowingsWhere, upcomingShowingsWhere } from "../lib/conductedShowing.js";
 import { loadPendingOwnerQuestions } from "../lib/ownerQuestions.js";
 import { loadPendingCallbackRequests, markCallbackDone } from "../lib/callbackRequests.js";
 import { loadBotCapabilities } from "../messengers/botCapabilities.js";
@@ -484,7 +484,7 @@ const SCORE_MONTH_EVENTS_CAP = 5000;
 
 /** Сумма событий журнала (lib/scoreJournal.ts) по актуальным ценам за один
  *  период плюс три коммерческих показателя за тот же период — те же поля и
- *  определения, что в /hall-of-fame/top-agents и COUNTED_SHOWING_WHERE
+ *  определения, что в /hall-of-fame/top-agents и heldShowingsWhere
  *  (проведённые показы, не назначенные). Один запрос на период, вызывается
  *  дважды в Promise.all ниже — не цикл с await по списку из базы. */
 async function loadAgentMonthStats(
@@ -507,7 +507,7 @@ async function loadAgentMonthStats(
       // subjectAgentId ?? agentId (П-10, 17.09.2026): показ, записанный ботом от
       // лица держателя карточки (agentId: null), всё равно его личная статистика —
       // как и раньше, когда agentId всегда был держателем независимо от автора.
-      where: { OR: [{ agentId }, { subjectAgentId: agentId }], type: "SHOWING", ...COUNTED_SHOWING_WHERE, createdAt: atRange, client: { deletedAt: null } },
+      where: { AND: [heldShowingsWhere(atRange), { OR: [{ agentId }, { subjectAgentId: agentId }], client: { deletedAt: null } }] },
     }),
     prisma.deal.count({ where: { agentId, stage: "COMPLETED", closedAt: atRange } }),
   ]);
@@ -535,13 +535,14 @@ meRouter.get("/score-months", requireAuth, async (req, res) => {
   const previousStart = dushanbeStartOfMonth(new Date(currentStart.getTime() - 1));
   const eventPoints = await loadEventPoints();
 
-  const [current, previous] = await Promise.all([
+  const [current, previous, upcomingShowings] = await Promise.all([
     loadAgentMonthStats(agentId, currentStart, undefined, eventPoints),
     loadAgentMonthStats(agentId, previousStart, currentStart, eventPoints),
+    prisma.interaction.count({ where: { AND: [upcomingShowingsWhere(), { OR: [{ agentId }, { subjectAgentId: agentId }], client: { deletedAt: null } }] } }),
   ]);
 
   res.json({
-    current: { ...current, monthStart: currentStart.toISOString() },
+    current: { ...current, upcomingShowings, monthStart: currentStart.toISOString() },
     previous: { ...previous, monthStart: previousStart.toISOString() },
     pointsDiff: Math.round((current.points - previous.points) * 100) / 100,
   });

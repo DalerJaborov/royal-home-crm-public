@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { AUTO_EXPENSE_OVERLAP_CODE, type ClientSource, type CommissionForecast, type Currency, type ExpenseCategory } from "@royal-home/shared";
+import { AUTO_EXPENSE_OVERLAP_CODE, type ClientSource, type CommissionForecast, type Currency, type DealPayoutState, type DealsWithoutRate, type ExpenseCategory } from "@royal-home/shared";
 import { api } from "../lib/api";
 import { ApiError } from "../lib/apiError";
 
@@ -38,9 +38,22 @@ export interface AgentPayoutDeal {
   dealId: string;
   clientName: string | null;
   propertyTitle: string;
-  realtor: number;
+  /** null: долларовая сделка без курса закрытия, в сомони не посчитана. */
+  realtor: number | null;
   /** null — комиссия ещё не выплачена (см. DealDocumentsModal, «Отметить выплаченной»). */
   payoutAt: string | null;
+  /** Выплата, долг или переплата, в валюте сделки. Нет только у ответа сервера старше экрана. */
+  payout?: DealPayoutState;
+}
+
+/** Сделку аннулировали после выплаты: агент должен вернуть деньги. */
+export interface PayoutReturn {
+  dealId: string;
+  agentId: string;
+  name: string;
+  clientName: string | null;
+  propertyTitle: string;
+  payout: DealPayoutState;
 }
 
 export interface AgentPayout {
@@ -61,6 +74,9 @@ export interface FinanceMonth {
   companyRevenue: number;
   /** Прозрачность выплат: кому сколько причитается за месяц. */
   payouts: AgentPayout[];
+  payoutReturns?: PayoutReturn[];
+  /** Доллары без курса закрытия: в суммы месяца не вошли. */
+  dealsWithoutRate?: DealsWithoutRate | null;
   expenses: Partial<Record<ExpenseCategory, number>>;
   totalExpenses: number;
   /** Из расходов — авто-строки «Зарплата из сделок»: доли агентов, которые уже

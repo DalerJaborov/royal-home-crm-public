@@ -1,3 +1,4 @@
+import { dealCurrencyQuestion } from "./dealCurrencyQuestion";
 import { MutationCache, QueryClient, onlineManager } from "@tanstack/react-query";
 import { toast } from "../store/toast";
 import { ApiError } from "./apiError";
@@ -137,6 +138,8 @@ export const queryClient = new QueryClient({
     onError: (error, _vars, _ctx, mutation) => {
       const meta = mutation.meta as { silent?: boolean } | undefined;
       if (meta?.silent) return;
+      // Не отказ, а вопрос «пересчитать сделку?»: его показывает окно формы, вторая подпись закрывала кнопки.
+      if (dealCurrencyQuestion(error)) return;
       // Текст ошибки от API информативный (ApiError несёт сообщение сервера),
       // поэтому показываем его как есть, а не «что-то пошло не так».
       toast.error(error instanceof Error ? error.message : "Не удалось сохранить");

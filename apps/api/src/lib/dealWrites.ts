@@ -14,7 +14,8 @@ import {
   RATED_ROLES,
 } from "@royal-home/shared";
 import { prisma } from "../db.js";
-import { fromCents, splitCents, sumCents, toCents } from "./money.js";
+import { fromCents, splitCents, sumCents, toCents, usdRateForWrite } from "./money.js";
+import { announceDealCurrencyRecalc, currencyWord, DEAL_CURRENCY_CONFIRM_CODE, planDealCurrency, type DealCurrencyRecalc } from "./dealCurrency.js";
 import { can, canBindClient, foreignDealWriteDenied, scopeDealsToOwnAgent } from "../auth/middleware.js";
 import { sendPushToAgent, sendPushToAgents } from "../push.js";
 import { logAudit } from "./audit.js";
@@ -123,6 +124,12 @@ function commissionOf(price: unknown, percent: number): number {
   return fromCents(Math.round((toCents(price) * percent) / 100));
 }
 export class DealConflictError extends Error {}
+
+/** Без курса долларовую сделку не закрываем: отчёт прошлого месяца иначе ехал бы вслед за курсом (25.12.2026). */
+export const NO_USD_RATE_FOR_DEAL_TEXT = "Курс доллара в Настройках CRM не задан, а сделка в долларах. Задайте курс в Настройках (Финансы → курс) и закройте сделку ещё раз.";
+
+const currencyMismatchText = (deal: string, property: string) =>
+  `Сделка в ${currencyWord(deal)}, а цена объекта в ${currencyWord(property)}. Исправьте валюту сделки или объекта и повторите.`;
 
 /**
  * Деньги сделки — не поле формы рядового агента.
@@ -374,6 +381,12 @@ export async function createDealFor(
       if (reserved.count !== 1) {
         throw new DealConflictError("По объекту уже идёт сделка — объект зарезервирован");
       }
+      // Объект читался до транзакции, комиссия посчитана от той цены. Строка объекта теперь наша: цену или
+      // валюту успели поменять — сделку со старыми деньгами не заводим (25.12.2026, №9.3).
+      const locked = await tx.property.findUniqueOrThrow({ where: { id: property.id }, select: { price: true, currency: true } });
+      if (locked.currency !== property.currency || toCents(locked.price) !== toCents(property.price)) {
+        throw new DealConflictError("Цену или валюту объекта только что поменяли — обновите страницу");
+      }
       /**
        * ВТОРАЯ АКТИВНАЯ СДЕЛКА ПО ТОМУ ЖЕ ОБЪЕКТУ — НЕТ (аудит №4, 27.08).
        *
@@ -477,7 +490,7 @@ export async function updateDealFor(
   // незнакомом поле — поймано на deal-documents-payout, 11.09.2026). version —
   // тоже не то, что нужно передавать как есть (см. clientVersion ниже, аудит
   // надёжности 13.09.2026, находка 2: пишем через increment, а не присланным числом).
-  const { rejectReason, skipDocuments, version: clientVersion, ...dealFields } = data;
+  const { rejectReason, skipDocuments, recalcDealCurrency, version: clientVersion, ...dealFields } = data;
   if (existing.stage === "COMPLETED" && data.stage && data.stage !== "COMPLETED") {
     return fail(409, { error: "Завершённую сделку нельзя вернуть на предыдущий этап" });
   }
@@ -816,6 +829,40 @@ export async function updateDealFor(
   }
   const isCancelling = data.stage === "CANCELLED" && existing.stage !== "CANCELLED";
 
+  // ВАЛЮТА И КУРС (25.12.2026, №1 и №4). Отправить и закрыть можно только сделку в валюте объекта; у долларовой
+  // курс фиксируется в момент закрытия тем же правилом, что у расходов (usdRateForWrite), и больше не едет.
+  let closingRate: number | null = null;
+  if (isSubmittingForApproval || isCompleting) {
+    const property = await prisma.property.findUnique({ where: { id: existing.propertyId }, select: { currency: true } });
+    if (property && property.currency !== existing.currency) {
+      return fail(409, { error: currencyMismatchText(existing.currency, property.currency), code: "DEAL_CURRENCY_MISMATCH" });
+    }
+    if (isCompleting && existing.currency === "USD") {
+      closingRate = await usdRateForWrite();
+      if (closingRate === null) return fail(409, { error: NO_USD_RATE_FOR_DEAL_TEXT, code: "NO_USD_RATE" });
+    }
+  }
+
+  // Отменённая сделка помнит валюту дня отмены, а объект за это время могли исправить: возвращаем её в работу
+  // только в валюте объекта, с тем же вопросом, что при смене валюты объекта (lib/dealCurrency.ts).
+  let currencyRecalc: DealCurrencyRecalc | null = null;
+  let currencyData: ReturnType<typeof planDealCurrency>["data"] | null = null;
+  if (isRevivingCancelled && !isSubmittingForApproval && !isCompleting) {
+    const property = await prisma.property.findUnique({ where: { id: existing.propertyId }, select: { currency: true, price: true } });
+    if (property && property.currency !== existing.currency) {
+      const plan = planDealCurrency(existing, { currency: property.currency, price: property.price, priceChanged: true });
+      if (!recalcDealCurrency) {
+        return fail(409, {
+          error: `Сделка в ${currencyWord(existing.currency)}, а цена объекта теперь в ${currencyWord(property.currency)}. Подтвердите, что и сделка должна быть в ${currencyWord(property.currency)}.${plan.warning}`,
+          code: DEAL_CURRENCY_CONFIRM_CODE,
+          ...(seesDealMoneyFor(req, existing) ? { before: plan.recalc.before, after: plan.recalc.after } : {}),
+        });
+      }
+      currencyRecalc = plan.recalc;
+      currencyData = plan.data;
+    }
+  }
+
   // FAIR PLAY: правка ЗАВЕРШЁННОГО этапа задним числом обязана оставлять след.
   //
   // Сумма закрытой сделки — это выплаты людям и доход компании в отчётах, которые
@@ -910,6 +957,9 @@ export async function updateDealFor(
         if (propertyUpdate.count !== 1) {
           throw new DealConflictError("Объект уже продан или снят с продажи");
         }
+        // Строка объекта заперта записью выше: валюту успели сменить после проверки — не закрываем.
+        const locked = await tx.property.findUniqueOrThrow({ where: { id: property.id }, select: { currency: true } });
+        if (locked.currency !== existing.currency) throw new DealConflictError(currencyMismatchText(existing.currency, locked.currency));
         await tx.client.update({ where: { id: existing.clientId }, data: { status: "DEAL_CLOSED" } });
 
         // Продавец объекта — отдельная карточка (Property.sellerClientId, без
@@ -1167,6 +1217,11 @@ export async function updateDealFor(
           throw new DealConflictError("По объекту уже идёт сделка — объект зарезервирован");
         }
         revivedReservedProperty = true;
+        // Строка объекта уже под замком: валюту могли сменить после вопроса.
+        const locked = await tx.property.findUniqueOrThrow({ where: { id: existing.propertyId }, select: { currency: true } });
+        if (locked.currency !== (currencyRecalc?.after.currency ?? existing.currency)) {
+          throw new DealConflictError(currencyMismatchText(existing.currency, locked.currency));
+        }
         const liveDeal = await tx.deal.findFirst({
           where: { propertyId: existing.propertyId, stage: { notIn: ["COMPLETED", "CANCELLED"] } },
           select: { id: true },
@@ -1196,11 +1251,12 @@ export async function updateDealFor(
       const updateResult = await tx.deal.updateMany({
         where:
           clientVersion !== undefined
-            ? { id: existing.id, stage: existing.stage, version: clientVersion }
-            : { id: existing.id, stage: existing.stage },
+            ? { id: existing.id, stage: existing.stage, currency: existing.currency, version: clientVersion }
+            : { id: existing.id, stage: existing.stage, currency: existing.currency },
         data: {
           ...dealFields,
           ...split,
+          ...(currencyData ?? {}),
           // ОТКЛОНЕНИЕ (PENDING_APPROVAL → CONTRACT_SIGNED, докстринг isRejecting
           // выше): четыре суммы закрытия обнуляются — повторная отправка тех же
           // цифр без исправления больше не проходит молча (hasFullClosingData
@@ -1216,6 +1272,7 @@ export async function updateDealFor(
               }
             : {}),
           closedAt: isCompleting ? new Date() : existing.closedAt,
+          ...(closingRate !== null ? { exchangeRate: closingRate } : {}),
           version: { increment: 1 },
         },
       });
@@ -1255,6 +1312,7 @@ export async function updateDealFor(
       return deal;
     });
     if (revivedReservedProperty) closeWorkAfterLeavingSale(existing.propertyId, "reserved");
+    if (currencyRecalc) announceDealCurrencyRecalc(req, currencyRecalc, existing.propertyId, "Отменённую сделку вернули в работу");
 
     // Продавец объекта — отдельная карточка (Property.sellerClientId, без прямой
     // связи с Deal). До 05.09.2026 у него не было НИКАКОГО реального закрытия:
@@ -1620,7 +1678,7 @@ export async function markDealPayoutFor(
   | {
       ok: true;
       status: 200;
-      payout: { id: string; realtorPayoutAt: Date; realtorPayoutById: string; realtorPayoutNote: string | null };
+      payout: { id: string; realtorPayoutAt: Date; realtorPayoutById: string; realtorPayoutNote: string | null; amount: number; currency: string };
       /** Только проверка (превью): ничего не записано, дата — заглушка. */
       dryRun?: true;
     }
@@ -1637,11 +1695,15 @@ export async function markDealPayoutFor(
 
   const deal = await prisma.deal.findUnique({
     where: { id: dealId },
-    select: { id: true, agentId: true, stage: true, client: { select: { fullName: true } } },
+    select: { id: true, agentId: true, stage: true, currency: true, commissionRealtorAmount: true, client: { select: { fullName: true } } },
   });
   if (!deal) return fail(404, { error: "Сделка не найдена" });
   if (deal.stage !== "COMPLETED") {
     return fail(409, { error: "Выплата фиксируется только по закрытой сделке" });
+  }
+  // Выплата = конкретная сумма: без записанной доли отмечать нечего (25.12.2026, №3).
+  if (!(Number(deal.commissionRealtorAmount ?? 0) > 0)) {
+    return fail(409, { error: "В сделке не записана доля агента. Сначала впишите её в сделку, потом отмечайте выплату." });
   }
 
   const payout = await getDealPayout(deal.id);
@@ -1649,18 +1711,22 @@ export async function markDealPayoutFor(
     return fail(409, { error: "Комиссия по этой сделке уже отмечена выплаченной" });
   }
   if (opts.dryRun) {
-    return { ok: true, status: 200, payout: { id: deal.id, realtorPayoutAt: new Date(0), realtorPayoutById: req.agent!.id, realtorPayoutNote: parsed.data.note ?? null }, dryRun: true };
+    return { ok: true, status: 200, payout: { id: deal.id, realtorPayoutAt: new Date(0), realtorPayoutById: req.agent!.id, realtorPayoutNote: parsed.data.note ?? null, amount: Number(deal.commissionRealtorAmount), currency: deal.currency }, dryRun: true };
   }
 
-  const realtorPayoutAt = await setDealPayout(deal.id, req.agent!.id, parsed.data.note ?? null);
+  const realtorPayoutAt = await setDealPayout(deal.id, req.agent!.id, parsed.data.note ?? null, parsed.data.version);
   // Проверка выше — быстрый путь; здесь ловим гонку: второй из двух одновременных
   // запросов уже ничего не записал, либо сделку аннулировали между проверкой стадии
   // и записью (условие stage/annulledAt в самом UPDATE).
   if (!realtorPayoutAt) {
-    return fail(409, { error: "Выплата не записана: комиссия уже отмечена выплаченной или сделка больше не закрыта" });
+    return fail(409, { error: "Выплата не записана: комиссия уже отмечена выплаченной или сделку только что изменили. Обновите страницу." });
   }
+  // Сумма — та, что легла в базу, а не прочитанная до записи.
+  const stored = await getDealPayout(deal.id);
+  const amount = Number(stored?.realtorPayoutAmount ?? deal.commissionRealtorAmount);
+  const currency = stored?.realtorPayoutCurrency ?? deal.currency;
 
-  logAudit(req, "DEAL_PAYOUT", "Deal", deal.id, { note: parsed.data.note ?? null });
+  logAudit(req, "DEAL_PAYOUT", "Deal", deal.id, { note: parsed.data.note ?? null, amount, currency, agentId: deal.agentId });
 
   if (req.agent!.id !== deal.agentId) {
     sendPushToAgent(deal.agentId, {
@@ -1674,7 +1740,7 @@ export async function markDealPayoutFor(
   return {
     ok: true,
     status: 200,
-    payout: { id: deal.id, realtorPayoutAt, realtorPayoutById: req.agent!.id, realtorPayoutNote: parsed.data.note ?? null },
+    payout: { id: deal.id, realtorPayoutAt, realtorPayoutById: req.agent!.id, realtorPayoutNote: parsed.data.note ?? null, amount, currency },
   };
 }
 

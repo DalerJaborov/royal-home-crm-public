@@ -53,6 +53,7 @@ import {
   toChangeRequestDto,
   type PropertyUpdateInput,
 } from "../../lib/propertyChangeRequests.js";
+import { currencyWord } from "../../lib/dealCurrency.js";
 import { loadAgentAccess } from "../../auth/middleware.js";
 import { notifyPropertyEditedBeforePublish } from "../../lib/propertyEditNotify.js";
 import { PROPERTY_STATUS_LABEL_RU } from "../../lib/propertyAutoStatus.js";
@@ -200,6 +201,16 @@ export async function approvePropertyChangeRequest(input: {
         return { conflict: "Нет права вернуть прежнюю цену.", forbidden: true };
       }
       if (assistantPriceUndo && (!pricePlan || prepareError)) throw new Error("Invalid linked assistant price undo payload");
+
+      // Валюту объекта с живой сделкой заявка не меняет: пересчёт сделки подтверждают на карточке (lib/dealCurrency.ts).
+      const nextCurrency = pricePlan?.newCurrency ?? cardPlan?.patch.currency;
+      if (nextCurrency && nextCurrency !== property.currency) {
+        const openDeal = await tx.deal.findFirst({
+          where: { propertyId: property.id, stage: { notIn: ["COMPLETED", "CANCELLED"] }, currency: { not: nextCurrency as "USD" | "TJS" } },
+          select: { currency: true },
+        });
+        if (openDeal) return { conflict: `По объекту идёт сделка в ${currencyWord(openDeal.currency)}. Поменяйте валюту на карточке объекта: там подтверждается пересчёт сделки.` };
+      }
 
       const claimed = await tx.propertyChangeRequest.updateMany({
         where: { id: requestId, status: "PENDING" },

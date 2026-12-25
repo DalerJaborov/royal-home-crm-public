@@ -49,6 +49,42 @@ export function conductedShowingBaseWhere(now: Date = new Date()): Prisma.Intera
   };
 }
 
+/**
+ * СКОЛЬКО ПОКАЗОВ СОСТОЯЛОСЬ ЗА ПЕРИОД: ОДНА ФУНКЦИЯ НА ВСЕ ОТЧЁТЫ (25.12.2026).
+ *
+ * До этого отчёты брали дату СОЗДАНИЯ записи: показ, назначенный 30 ноября на 5 декабря, ноябрь засчитывал
+ * ещё до встречи, а декабрь не видел вовсе. Теперь считается день самого показа (`nextActionDate`; у старых
+ * записей без него день отметки «выполнено», а если нет и её, день записи) и только состоявшиеся
+ * (conductedShowingBaseWhere). Назначенные вперёд идут отдельным числом, см. upcomingShowingsWhere.
+ *
+ * Возвращает `AND`, чтобы условие не затирало чужие `OR` и `AND`: подставлять элементом списка AND.
+ */
+export function heldShowingsWhere(range: { gte: Date; lt?: Date; lte?: Date }, now: Date = new Date()): Prisma.InteractionWhereInput {
+  const day = { ...range, lte: range.lte && range.lte < now ? range.lte : now };
+  return {
+    AND: [
+      conductedShowingBaseWhere(now),
+      {
+        OR: [
+          { nextActionDate: day },
+          { nextActionDate: null, completedAt: day },
+          { nextActionDate: null, completedAt: null, createdAt: day },
+        ],
+      },
+    ],
+  };
+}
+
+/** День показа у прочитанной записи: то же правило, что в heldShowingsWhere. */
+export function showingDayOf(s: { nextActionDate: Date | null; completedAt: Date | null; createdAt: Date }): Date {
+  return s.nextActionDate ?? s.completedAt ?? s.createdAt;
+}
+
+/** Показы, назначенные вперёд: ещё не было, не отменены. Отдельная строка рядом с состоявшимися. */
+export function upcomingShowingsWhere(now: Date = new Date()): Prisma.InteractionWhereInput {
+  return { type: "SHOWING", taskCancelledAt: null, declinedAt: null, completedAt: null, nextActionDate: { gt: now } };
+}
+
 export async function hadConductedShowing(clientId: string): Promise<boolean> {
   return (await prisma.interaction.count({ where: conductedShowingWhere(clientId) })) > 0;
 }
