@@ -9,7 +9,7 @@ vi.mock("../src/db.js", async importOriginal => {
 vi.mock("../src/lib/transactionScope.js", async importOriginal => ({ ...(await importOriginal<typeof import("../src/lib/transactionScope.js")>()),
   isActiveTransactionClient: (value: unknown) => !!value && typeof value === "object" && transactionContext.active.has(value) }));
 import { reduceCustomerState, type CustomerReducerState } from "../src/lib/customerStateReducer.js";
-import { acceptAuthenticatedCustomerAdmission, assertCustomerFence, inspectCustomerWriteAuthority, issueCustomerWriteAuthority, loadCustomerStateSnapshot, transitionCustomerState, type CustomerStateDb } from "../src/lib/customerState.js";
+import { acceptAuthenticatedCustomerAdmission, activateCustomerInquiryForInput, assertCustomerFence, inspectCustomerWriteAuthority, issueCustomerWriteAuthority, loadCustomerStateSnapshot, transitionCustomerState, type CustomerStateDb } from "../src/lib/customerState.js";
 import { captureAuthenticatedCustomerInput, inspectAuthenticatedCustomerInput, registerAuthenticatedMetaCustomerRequest,
   registerAuthenticatedWebsiteCustomerRequest, verifyAndRegisterMetaCustomerIssuer } from "../src/lib/customerIngressAuthority.js";
 import { verifyAndRegisterPublicMetaCustomerIssuer } from "../src/lib/customerIngressAuthority.js";
@@ -228,6 +228,27 @@ describe("transport provenance cannot be supplied by customer JSON", () => {
     expect(await issueCustomerWriteAuthority(input, ticket, "callback", db)).toBeNull();
     expect(inspectCustomerWriteAuthority(await issueCustomerWriteAuthority(input, ticket, "callback", db, "receipt"))?.purpose).toBe("receipt");
     row.rolloutMode = "OFF"; expect(await issueCustomerWriteAuthority(input, ticket, "callback", db)).toBeNull();
+  });
+  it.each([["0", null, true], ["8", null, true], ["8", "token", false]] as const)(
+    "a never-activated HOLD wakes on fresh IN whatever the epoch (%s); a deliberate HOLD with an owner token stays", async (epoch, token, wakes) => {
+    const state = fixture(); const endpoint = state.snapshot.fence.endpoint;
+    const scopeKey = customerPropertyScopeKey(event.channel, event.peer, endpoint.accountId);
+    const eventKey = createHash("sha256").update(JSON.stringify(["customer-property-event-v1", scopeKey, event.eventKind, event.eventId])).digest("hex");
+    state.lastAcceptedEventKey = eventKey; state.snapshot.ownerMode = "HOLD";
+    state.snapshot.fence.ownershipEpoch = epoch; state.snapshot.fence.ownerToken = token ? randomUUID() : null;
+    const row = rows(state), signed = await protectedRequest(endpoint.accountId!, endpoint.endpointScopeId);
+    await verifyAndRegisterMetaCustomerIssuer(signed.request, signed.target, signed.store);
+    const input = captureAuthenticatedCustomerInput(signed.request, event)!;
+    const ticket = { eventKey, order: "10", scopeKey, conversationId: row.nativeId!, accountId: endpoint.accountId, channel: event.channel, evidence: [] };
+    const written: string[] = [];
+    const db = { $queryRaw: vi.fn(async (sql: { sql: string } | TemplateStringsArray) => (Array.isArray(sql) ? sql.join("?") : (sql as { sql: string }).sql).includes('FROM "CustomerEndpointScope"')
+      ? [{ id: endpoint.endpointScopeId, messengerAccountId: endpoint.accountId, kind: "NORMAL", scopeRevision: BigInt(row.scopeRevision) }] : [structuredClone(row)]),
+      $executeRaw: vi.fn(async (sql: { values?: unknown[] }, ...rest: unknown[]) => { written.push(...[...(sql.values ?? []), ...rest].map(String)); return 1; }),
+      messengerAccount: { findMany: vi.fn(async () => [{ id: endpoint.accountId, externalId: event.accountExternalId, messagingId: null, extraExternalIds: [] }]) },
+      customerPropertyIngressTicket: { findUnique: vi.fn(async () => ({ conversationId: row.nativeId, order: 10n, scopeKey, managedOutputRecordedAt: null })) },
+    } as unknown as TxClient;
+    await inFixtureTransaction(db, () => activateCustomerInquiryForInput(input, ticket, db)).catch(() => null);
+    expect(written.includes("BOT")).toBe(wakes);
   });
   it("an A app key cannot authorize B even though the envelope's legacy verifier accepted it", async () => {
     const f = await protectedRequest(randomUUID(), randomUUID(), "fixture-app-B", "fixture-app-A");
