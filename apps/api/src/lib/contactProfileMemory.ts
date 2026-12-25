@@ -387,6 +387,7 @@ export async function contactProfileForPrompt(
     if (draftBudget.min || draftBudget.max) draftKeys.add("budgetUnrealistic");
     const readable = readableBuyerFacts(facts.buyer);
     if (typeof readable.budgetMin?.v === "number" && draftBudget.max && readable.budgetMin.v > draftBudget.max) draftKeys.add("budgetMin");
+    if (typeof readable.budgetMax?.v === "number" && draftBudget.min && readable.budgetMax.v < draftBudget.min) draftKeys.add("budgetMax");
     const buyer = factLines(readable, BUYER_LABELS, draftKeys);
     const seller = factLines(facts.seller, SELLER_LABELS, new Set());
     const job = factLines(facts.job, JOB_LABELS, new Set(), JOB_NEGATIVE_LABELS);

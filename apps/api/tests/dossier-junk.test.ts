@@ -37,7 +37,10 @@ const PLACES: Array<[string, string | null]> = [
   ["кӯчаи Айнӣ", "кӯчаи Айнӣ"], ["кучои Айни", "кучои Айни"], ["кӯчаи Сино", "кӯчаи Сино"], ["проспект Сино", "проспект Сино"],
   ["назди Корвон", "назди Корвон"], ["82 мкр", "82 мкр"], ["Зарафшон", "Зарафшон"], ["Дом печати", "Дом печати"], ["центр города", "центр города"],
   ["маркази шаҳр", "маркази шаҳр"], ["Военный городок", "Военный городок"], ["Шаҳринав", "Шаҳринав"], ["Чойхонаи Роҳат", "Чойхонаи Роҳат"],
-  ["Хисор", "Хисор"], ["Вахдат", "Вахдат"], ["Сино ё Фирдавси", "Сино ё Фирдавси"], ["не Сино", "не Сино"], ["Сино, 82 мкр", "Сино, 82 мкр"],
+  ["Хисор", "Хисор"], ["Вахдат", "Вахдат"], ["Сино ё Фирдавси", "Сино ё Фирдавси"], ["не Сино", "не Сино"], ["Сино нест", "Сино нест"], ["Сино даркор нест", "Сино даркор нест"], ["без Сино", "без Сино"], ["Сино нет", "Сино нет"], ["Нет, Сино", "Сино"],
+  ["Сино 82", "Сино 82"], ["Фирдавси 45", "Фирдавси 45"], ["Исмоили Сомони 12", "Исмоили Сомони 12"], ["район Сино 82", "район Сино 82"],
+  ["кучои Сино", "кучои Сино"], ["кучои Исмоили Сомони", "кучои Исмоили Сомони"], ["Адресный", "Адресный"], ["Чорбоғ", "Чорбоғ"], ["Ҳона-Сафед", "Ҳона-Сафед"],
+   ["Сино, 82 мкр", "Сино, 82 мкр"],
   // проспекты в центре районом не считаем
   ["Рудаки", "Рудаки"], ["Сомони", "Сомони"], ["проспект Рудаки", "проспект Рудаки"],
 ];
@@ -83,12 +86,20 @@ describe("бюджет", () => {
     expect(phrase("1200 тыс")).toBe("до 1200 тыс.");
     expect(phrase("6 млн")).toBe("до 6000 тыс.");
     expect(phrase("2 705 000")).toBe("до 2705 тыс.");
-    expect(phrase("2 345 678")).toBe("до 2346 тыс.");
+    expect(phrase("2 345 678")).toBe("до 2345 тыс.");
+    for (const said of ["2 345 678", "2 705 000", "3,248 млн"]) expect(phrase(phrase(said) ?? ""), said).toBe(phrase(said));
+  });
+
+  it("взнос — только когда так названа сама сумма", () => {
+    for (const said of ["500 тыс, есть первоначальный взнос", "500 тыс без предоплаты", "500 ҳазор, пешпардохт дорам", "500 ҳазор пешпардохт дорам"]) expect(phrase(said), said).toBe("до 500 тыс.");
+    for (const said of ["100 ҳазор пешпардохт", "первоначальный взнос 100 тыс", "100 тыс первоначальный взнос", "взнос: 100 тыс"]) expect(phrase(said), said).toBe(`100 тыс. ${DOUBT}`);
   });
 
   it("факты досье: ноль исчезает, «от» больше «до» — только «до», мелкая сумма — «называл сумму»", () => {
     expect(readableBuyerFacts({ budgetMin: fact(0), budgetMax: fact(0), rooms: fact(2) })).toEqual({ rooms: fact(2) });
     expect(readableBuyerFacts({ budgetMin: fact(509300), budgetMax: fact(430000) })).toEqual({ budgetMax: fact(430000) });
+    const later = { ...fact(500000), at: "2026-12-20T00:00:00.000Z" };
+    expect(readableBuyerFacts({ budgetMin: later, budgetMax: fact(430000) })).toEqual({ budgetMin: later });
     expect(readableBuyerFacts({ budgetMin: fact(300000), budgetMax: fact(430000) })).toEqual({ budgetMin: fact(300000), budgetMax: fact(430000) });
     expect(readableBuyerFacts({ budgetMax: fact(20000) })).toEqual({ budgetUnrealistic: fact(`20 тыс. ${DOUBT}`) });
     expect(readableBuyerFacts({ budgetText: fact("до 20 тыс.") })).toEqual({ budgetUnrealistic: fact(`20 тыс. ${DOUBT}`) });
@@ -113,6 +124,9 @@ describe("бюджет", () => {
       mergeDraft({ stage: "chatting", ...draft } as LeadDraft, { intent: "buy", lead } as unknown as QualifyResult, "");
     expect(merge({ budgetMax: 430000 }, { budgetMin: 0, budgetMax: 0 })).toMatchObject({ budgetMin: undefined, budgetMax: 430000 });
     expect(merge({ budgetMin: 509300 }, { budgetMax: 430000 })).toMatchObject({ budgetMin: undefined, budgetMax: 430000 });
+    expect(merge({ budgetMax: 430000 }, { budgetMin: 500000 })).toMatchObject({ budgetMin: 500000, budgetMax: undefined });
+    expect(merge({ budgetMax: 430000 }, { budgetMin: 500000, budgetMax: 430000 })).toMatchObject({ budgetMin: 500000, budgetMax: undefined });
+    expect(merge({ budgetMax: 430000 }, { budgetMin: 300000 })).toMatchObject({ budgetMin: 300000, budgetMax: 430000 });
     expect(merge({}, { budgetMin: 0, budgetMax: 0 })).toMatchObject({ budgetMin: undefined, budgetMax: undefined });
   });
 });
@@ -171,6 +185,8 @@ describe("досье в базе", () => {
     const sino = await prisma.district.upsert({ where: { name: "Сино" }, update: {}, create: { name: "Сино" } });
     expect(await findDistrictIdByName("ноҳияи Сино")).toBe(sino.id);
     expect(await findDistrictIdByName("н Сино")).toBe(sino.id);
+    expect(await findDistrictIdByName("Сино 82")).toBeUndefined();
+    expect(await findDistrictIdByName("Сино нест")).toBeUndefined();
     expect(await findDistrictIdByName("кучо")).toBeUndefined();
     expect(await findDistrictIdByName("проспект Сино")).toBeUndefined();
   });

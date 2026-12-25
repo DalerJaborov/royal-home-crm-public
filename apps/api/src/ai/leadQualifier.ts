@@ -508,9 +508,15 @@ export function mergeDraft(
    */
   const somoniThisTurn = looksLikeThousandsShorthand(draft.budgetUnrealistic, text, previousBotText);
   // Ноль от модели — «не назвал»: прежнюю сумму он не стирает и в карточку не ложится (замер досье 25.12.2026).
-  const modelMax = budgetBounds(null, result.lead?.budgetMax).max ?? budgetBounds(null, draft.budgetMax).max ?? (somoniThisTurn ? draft.budgetUnrealistic : undefined);
+  const saidMax = budgetBounds(null, result.lead?.budgetMax).max;
+  const saidMin = budgetBounds(result.lead?.budgetMin, null).min;
+  const knownMax = budgetBounds(null, draft.budgetMax).max;
+  const knownMin = budgetBounds(draft.budgetMin, null).min;
+  // «От 500 тысяч» после прежнего «до 430»: в этом ходе назвали «от», старое «до» больше не действует (модель могла его повторить).
+  const outdatedMax = saidMin !== undefined && saidMin !== knownMin && knownMax !== undefined && saidMin > knownMax && (saidMax ?? knownMax) === knownMax;
+  const modelMax = (outdatedMax ? undefined : saidMax ?? knownMax) ?? (somoniThisTurn ? draft.budgetUnrealistic : undefined);
   const thousands = looksLikeThousandsShorthand(modelMax, text, previousBotText);
-  const modelMin = budgetBounds(result.lead?.budgetMin, null).min ?? budgetBounds(draft.budgetMin, null).min;
+  const modelMin = saidMin ?? knownMin;
   const rawMin =
     thousands && typeof modelMin === "number" && modelMin < THOUSANDS_SHORTHAND_MAX ? modelMin * 1000 : modelMin;
   const rawMax = thousands && typeof modelMax === "number" ? modelMax * 1000 : modelMax;

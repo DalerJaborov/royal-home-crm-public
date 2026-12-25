@@ -25,7 +25,7 @@ const CITY = /^(?:душанбе\p{L}{0,2}|шахр(?:и|а|у|е|да|ро|ба
 /** Слова, которые сами по себе места не называют. */
 const NOISE: readonly RegExp[] = [
   // Встречный вопрос: «кучо», «кучою», «кичо», «гичода», «кчодай», «кадом тараф», «где находится», «адрес?».
-  /^(?:кучо|кичо|гучо|гичо|кчо)\p{L}*$/u, /^(?:кадом|чойгир|чойгах|находит|расположен|адрес|локаци)\p{L}*$/u,
+  /^(?:кучо|кичо|гучо|гичо|кчо)\p{L}*$/u, /^(?:кадом|чойгир|чойгах|находит|расположен|локаци)\p{L}*$/u, /^адрес(?:а|и|у|аш|ро|атон)?$/u,
   /^(?:где|куда|откуда|какой|какая|какое|какие|каком|что|чи|чист|чанд|сколько|нарх\p{L}*|цена)$/u,
   // «Всё равно»: «фарке надора», «не важно где», «любой», «ҳар ҷо».
   /^(?:фарк|бефарк|надора|мухим|разниц)\p{L}*$/u,
@@ -41,13 +41,19 @@ const NOISE: readonly RegExp[] = [
 /** Целый ответ из одного слова «улица» (или «кучай» — «где это?») места не называет; с названием рядом это адрес. */
 const BARE_STREET = /^(?:куча|кучаи|кучай|улица|махалла|махаллаи)$/u;
 
+/** Отказ от названного места: «не Сино», «Сино нест», «без Сино». «Нет, Сино» в начале — наоборот, согласие на Сино. */
+const refuses = (words: string[]) => words.some((word, i) => /^(?:не|нест|без)$/u.test(word) || (word === "нет" && i > 0));
+
 const isNoise = (word: string) => DISTRICT_LABEL.test(word) || PREPOSITION.test(word) || CITY.test(word) || NOISE.some(re => re.test(word));
 
 /** Название одного из четырёх районов с падежным хвостом до двух букв («Шохмансуре», «Синода»). */
 function districtWord(key: string, labelled: boolean): string | null {
   // «Сомони» без «И.» и без слова «район» — проспект или валюта.
   if (/^сомони/u.test(key) && !labelled) return null;
+  // С номером дома или микрорайона («Сино 82») ответ точнее района: остаётся словами клиента.
+  if (/\d/u.test(key)) return null;
   for (let cut = 0; cut <= 2 && key.length - cut >= 4; cut += 1) {
+    if (cut && !/^\p{L}+$/u.test(key.slice(-cut))) return null;
     const found = canonicalDistrict(cut ? key.slice(0, -cut) : key);
     if (found) return found;
   }
@@ -81,7 +87,10 @@ export function clientPlaceAnswer(raw: unknown): string | null {
   const words = key.split(" ");
   const rest = words.filter(word => !isNoise(word));
   if (rest.length === 0) return null;
-  // «Сино кучояш?» — район назван. Отрицание («не Сино») оставляем словами: этот район как раз не нужен.
-  if (rest.length < words.length && !words.includes("не")) return districtWord(rest.join(" "), false) ?? said;
+  // «Кучои Сино» — улица («кӯчаи», набрано без букв), а не вопрос «где» и не район.
+  const street = words.indexOf("кучои");
+  if (street >= 0 && words[street + 1] && !isNoise(words[street + 1]!)) return said;
+  // «Сино кучояш?» — район назван. Отказ («не Сино», «Сино нест») оставляем словами: этот район как раз не нужен.
+  if (rest.length < words.length && !refuses(words)) return districtWord(rest.join(" "), false) ?? said;
   return said;
 }

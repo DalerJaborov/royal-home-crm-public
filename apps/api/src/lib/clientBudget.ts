@@ -21,10 +21,17 @@ const AMOUNT_LIMIT = 50_000_000;
 const glued = (n: number) => n >= 2_000_000 && n % 1000 === 0 && (n / 1000) % 5 !== 0;
 export const saneAmount = (n: number | null): number | null => (n && n > 0 && n <= AMOUNT_LIMIT ? n : null);
 
-const fmt = (n: number) => (n >= 1000 ? `${Math.round(n / 1000)} тыс.` : String(Math.round(n)));
+/** От двух миллионов — до пяти тысяч: точнее бюджет не бывает, а повторное чтение нашей же фразы не примет её за `glued`. */
+const thousands = (n: number) => (n >= 2_000_000 ? Math.round(n / 5000) * 5 : Math.round(n / 1000));
+const fmt = (n: number) => (n >= 1000 ? `${thousands(n)} тыс.` : String(Math.round(n)));
 const DOUBT = "(взнос?)";
-/** Клиент сам назвал сумму взносом: сколько бы ни было, это не вся цена. */
-const DOWN_PAYMENT = /взнос|первонач|предоплат|пешпардохт|пешпул/iu;
+/**
+ * Клиент сам назвал сумму взносом: сколько бы ни было, это не вся цена. Слово стоит вплотную к сумме («взнос 100 тыс»,
+ * «100 ҳазор пешпардохт»); «500 тыс, есть первоначальный взнос» и «500 тыс без предоплаты» — это бюджет и условие.
+ */
+const DOWN_WORD = "(?:первонач\\p{L}*\\s+)?(?:взнос|предоплат|пешпардохт|пешпул)\\p{L}*";
+const DOWN_BEFORE = new RegExp(`(?<!без\\s+)(?<!\\p{L})${DOWN_WORD}\\s*(?:[:=—–-]|до|то|от|аз|будет|есть)?\\s*$`, "iu");
+const DOWN_AFTER = new RegExp(`^\\s*[(—–-]?\\s*(?:на\\s+)?${DOWN_WORD}(?!\\p{L})(?!\\s*(?:дорам|дорем|ҳаст|хаст|есть|имеется))`, "iu");
 /** Цена за квадратный метр: «8 тыс за метр», «650$/м²», «барои як метр». Площадь («60 м2») сюда не попадает. */
 const PER_METRE = /(?:за|\/|барои|нархи|[ҳх]ар)\s*(?:1|один|як|каждый)?\s*(?:кв(?!арт)\p{L}*\.?\s*(?:м(?!\p{L})|метр)?|метр|м2|м²)|(?<!\p{L})як\s+(?:метр|квадрат)/iu;
 
@@ -40,6 +47,8 @@ export interface AmountWords {
   bound: "range" | "min" | "max" | "unclear";
   /** Верхняя (или единственная) сумма в сомони, грубо по запасному курсу: только для сравнения с порогом покупки. */
   topTjs: number;
+  /** Клиент сам назвал эту сумму взносом. */
+  downPayment: boolean;
 }
 
 /**
@@ -74,10 +83,12 @@ export function amountWords(value: unknown): AmountWords | null {
     amounts.push(n);
   }
   const cur = dollars ? " $" : "";
+  const last = found[found.length - 1]!;
+  const downPayment = DOWN_BEFORE.test(flat.slice(0, found[0]!.index)) || DOWN_AFTER.test(flat.slice(last.index! + last[0].length));
   const topTjs = amounts[amounts.length - 1]! * (dollars ? FALLBACK_USD_TO_TJS : 1);
-  if (amounts.length === 1) return { text: `${fmt(amounts[0]!)}${cur}`, bound: singleBound(flat, found[0]!), topTjs };
+  if (amounts.length === 1) return { text: `${fmt(amounts[0]!)}${cur}`, bound: singleBound(flat, found[0]!), topTjs, downPayment };
   if (amounts[0]! >= amounts[1]!) return null;
-  return { text: `от ${fmt(amounts[0]!)} до ${fmt(amounts[1]!)}${cur}`, bound: "range", topTjs };
+  return { text: `от ${fmt(amounts[0]!)} до ${fmt(amounts[1]!)}${cur}`, bound: "range", topTjs, downPayment };
 }
 
 /**
@@ -105,7 +116,7 @@ export interface BudgetPhrase {
 export function budgetPhraseFromWords(value: unknown, opts: { rent?: boolean } = {}): BudgetPhrase | null {
   const amount = amountWords(value);
   if (!amount || amount.bound === "unclear") return null;
-  if (!opts.rent && (amount.topTjs < MIN_REAL_PURCHASE_TJS || DOWN_PAYMENT.test(String(value)))) return { text: `${amount.text} ${DOUBT}`, doubtful: true };
+  if (!opts.rent && (amount.topTjs < MIN_REAL_PURCHASE_TJS || amount.downPayment)) return { text: `${amount.text} ${DOUBT}`, doubtful: true };
   if (amount.bound === "range") return { text: amount.text, doubtful: false };
   return { text: `${amount.bound === "min" ? "от" : "до"} ${amount.text}`, doubtful: false };
 }

@@ -58,8 +58,13 @@ export function readableBuyerFacts(buyer: Record<string, ContactFact>): Record<s
     const phrase = budgetPhraseFromBounds(null, unrealistic.v, { rent });
     if (phrase?.doubtful) asDoubt(unrealistic, phrase.text);
   }
+  // «От» больше «до»: верим названному позже; в один ход или без дат — «до».
+  if (out.budgetMin && out.budgetMax && Number(out.budgetMin.v) > Number(out.budgetMax.v)) {
+    const [stale, fresh] = out.budgetMin.at > out.budgetMax.at ? ["budgetMax", "budgetMin"] : ["budgetMin", "budgetMax"];
+    if (machine(stale!)) delete out[stale!];
+    else if (machine(fresh!)) delete out[fresh!];
+  }
   const bounds = budgetBounds(out.budgetMin?.v, out.budgetMax?.v);
-  if (machine("budgetMin") && bounds.min === undefined) delete out.budgetMin;
   const top = machine("budgetMax") ?? (out.budgetMax ? undefined : machine("budgetMin"));
   if (top && budgetPhraseFromBounds(bounds.min ?? null, bounds.max ?? null, { rent })?.doubtful) {
     asDoubt(top, budgetPhraseFromBounds(bounds.min ?? null, bounds.max ?? null)!.text);
