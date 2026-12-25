@@ -108,7 +108,9 @@ describe("сторож: из Корзины карточку возвращае�
   /** Кто снимает отметку «в Корзине» (`deletedById: null`). Объекты — свои двери; старый путь заявки (intake.ts) —
    *  наследие, его возврат клиента идёт мимо ядра. Новый файл здесь — второй путь возврата без проверок двери
    *  lib/restoreClient.ts (живой дубль, уволенный агент, очередь): зовите её (с клиентом — lib/trashReturn.ts). */
-  const ALLOWED = new Set(["lib/restoreClient.ts", "services/leads/intake.ts", "lib/trashProperty.ts", "routes/siteNotifications.ts"]);
+  const ALLOWED = new Set(["lib/restoreClient.ts", "services/leads/intake.ts", "lib/trashProperty.ts", "routes/siteNotifications.ts",
+    // 26.12.2026: возврат объекта при отказе от удаления с сайта записывается вместе с подтверждением публикации.
+    "lib/siteSync.ts"]);
   function files(dir: string): string[] {
     return readdirSync(dir).flatMap((name) => {
       const path = join(dir, name);
@@ -121,5 +123,11 @@ describe("сторож: из Корзины карточку возвращае�
       .map((path) => relative(root, path).replaceAll("\\", "/"));
     expect(writers.filter((path) => !ALLOWED.has(path))).toEqual([]);
     expect(writers).toContain("lib/restoreClient.ts");
+  });
+  it("возврат объекта через публикацию зовёт только разбор уведомлений сайта", () => {
+    const root = join(import.meta.dirname, "../src");
+    const callers = files(root).filter((path) => !path.endsWith("siteSync.ts") && /syncPropertiesToSite\([^;]*"restore"/.test(readFileSync(path, "utf8")))
+      .map((path) => relative(root, path).replaceAll("\\", "/"));
+    expect(callers).toEqual(["routes/siteNotifications.ts"]);
   });
 });

@@ -70,7 +70,7 @@ describe("реестр строек: все пути создания и сме�
   it("при создании дверь зовётся ДО раннего выхода «объект в конвейере»", () => {
     const crud = readFileSync(path.join(SRC, "routes/properties/crud.ts"), "utf8");
     const call = crud.indexOf("applyRegistryChoice(property.id, parsedDraftRef.data.registry, registryActor)");
-    const earlyReturn = crud.indexOf("if (isPipelineStatus(property.status) || property.offSite)");
+    const earlyReturn = crud.indexOf('if (property.status !== "AVAILABLE" || property.offSite)');
     expect(call).toBeGreaterThan(0);
     expect(earlyReturn).toBeGreaterThan(0);
     expect(call).toBeLessThan(earlyReturn);
