@@ -1,3 +1,4 @@
+import { transferredTaskSubjectWhere } from "./mustReachTask.js";
 import { prisma } from "../db.js";
 import { closeLeadPushNotification } from "../push.js";
 import { closeNotifications } from "./notifications.js";
@@ -206,7 +207,7 @@ async function transferOpenTasks(clientId: string, fromAgentId: string, toAgentI
           data: { agentId: toAgentId },
         }),
         prisma.interaction.updateMany({
-          where: { clientId, agentId: null, subjectAgentId: fromAgentId, nextActionDate: { not: null }, completedAt: null, taskCancelledAt: null },
+          where: { clientId, ...transferredTaskSubjectWhere(fromAgentId), nextActionDate: { not: null }, completedAt: null, taskCancelledAt: null },
           data: { subjectAgentId: toAgentId },
         }),
       ]);
@@ -217,7 +218,7 @@ async function transferOpenTasks(clientId: string, fromAgentId: string, toAgentI
         clientId,
         nextActionDate: { not: null },
         completedAt: null, taskCancelledAt: null,
-        OR: [{ agentId: fromAgentId }, { agentId: null, subjectAgentId: fromAgentId }],
+        OR: [{ agentId: fromAgentId }, transferredTaskSubjectWhere(fromAgentId)],
       },
       select: { id: true, notes: true },
     });

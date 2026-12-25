@@ -1,3 +1,4 @@
+import { presentTask, taskClientAccessSelect } from "../lib/clientCardAccess.js";
 import { investigationViewerRole } from "../auth/investigations.js";
 import { dashboardSalesControlRouter } from "./dashboardSalesControl.js";
 import { visibleInteractionWhere } from "../lib/investigationPrivacy.js";
@@ -15,7 +16,7 @@ import { loadMoneyContext, roundMoney } from "../lib/money.js";
 import { TASK_WHERE } from "../lib/tasks.js";
 import { heldShowingsWhere, upcomingShowingsWhere } from "../lib/conductedShowing.js";
 import { buildDashboardInsights } from "../lib/dashboardInsights.js";
-import { withMaskedClient, clientNamePhoneSafe, clientPhoneFor } from "../lib/clientPhone.js";
+import { clientNamePhoneSafe, clientPhoneFor } from "../lib/clientPhone.js";
 import { presentInteractions, transcriptAccess } from "../lib/callTranscripts.js";
 import { firstCallAfterDue, firstCallCandidateWindow, firstCallStatus } from "../leads.js";
 import { activeBuyersLoadWhere } from "../lib/agentLoad.js";
@@ -660,7 +661,7 @@ dashboardRouter.get("/summary", requireAuth, async (req, res) => {
       include: {
         // status — мобильная Главная показывает тег «Горячий лид» на карточке
         // приоритета (design_handoff_royal_home_crm), как в самом клиенте.
-        client: { select: { id: true, shortId: true, fullName: true, phone: true, status: true } },
+        client: { select: { ...taskClientAccessSelect(ownAgentId), id: true, shortId: true, fullName: true, phone: true, status: true } },
         property: { select: { title: true } },
       },
       // Предел выборки (22.09.2026, класс «Пагинация»): у агента — только его
@@ -678,7 +679,7 @@ dashboardRouter.get("/summary", requireAuth, async (req, res) => {
       take: 5,
       include: {
         agent: { select: { id: true, fullName: true, avatarUrl: true } },
-        client: { select: { id: true, shortId: true, fullName: true } },
+        client: { select: { ...taskClientAccessSelect(ownAgentId), id: true, shortId: true, fullName: true } },
         property: { select: { id: true, shortId: true, title: true } },
       },
     }),
@@ -1042,7 +1043,7 @@ dashboardRouter.get("/summary", requireAuth, async (req, res) => {
     // хронологии одна, lib/callTranscripts.ts.
     // Название объекта задачи и записи ленты — по праву на контакты собственников (23.12.2026).
     tasksToday: presentInteractions(tasksToday, interactionAccess).map((task) =>
-      withMaskedClient(maskNestedPropertyTitle(task, can(req, "properties.viewOwners")), can(req, "clients.viewPhone"))
+      presentTask(maskNestedPropertyTitle(task, can(req, "properties.viewOwners")), ownAgentId, can(req, "clients.viewPhone"))
     ),
     // Срок первого звонка (см. вычисление выше) — секция «Мой фокус» на Главной
     // агента ставит самую срочную карточку первой строкой, пока крон не забрал
@@ -1054,7 +1055,7 @@ dashboardRouter.get("/summary", requireAuth, async (req, res) => {
     // старых карточек лежит именно в имени, см. lib/clientPhone.ts.
     // Записи хронологии — через presentInteractions, см. tasksToday выше (A1).
     recentActivity: presentInteractions(recentInteractions, interactionAccess).map((i) =>
-      withMaskedClient(maskNestedPropertyTitle(i, can(req, "properties.viewOwners")), can(req, "clients.viewPhone"))
+      presentTask(maskNestedPropertyTitle(i, can(req, "properties.viewOwners")), ownAgentId, can(req, "clients.viewPhone"))
     ),
     // presentProperty: include тянет ВСЕ скаляры Property — и вектор 768 float, который
     // браузеру не нужен, и контакт собственника, который положен не каждому (22.09.2026:

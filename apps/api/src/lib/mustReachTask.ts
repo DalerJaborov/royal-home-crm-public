@@ -23,6 +23,20 @@ import { alignToRedialWindow, type RedialCalendar } from "./telephony/redialSche
  */
 export const MUST_REACH_TASK_KIND = "must_reach";
 
+// 25.12.2026 — у поглощённого звонка есть и автор, и адресат.
+export function transferredTaskSubjectWhere(subjectAgentId: string) {
+  return { subjectAgentId, OR: [{ agentId: null }, { autoTaskKind: MUST_REACH_TASK_KIND }] };
+}
+
+export function taskAssigneeWhere(agentId: string) {
+  return { OR: [{ subjectAgentId: agentId }, { subjectAgentId: null, agentId }] };
+}
+
+/** Автозадача этого агента или ещё ничья: обещание перезвона система ставит без исполнителя, вторую рядом не заводим. */
+export function ownOrUnassignedTaskWhere(agentId: string) {
+  return { OR: [...taskAssigneeWhere(agentId).OR, { subjectAgentId: null, agentId: null }] };
+}
+
 /** Виды автозадач, которые задача «Дозвониться» поглощает (тот же смысл: связаться с клиентом). */
 export const MUST_REACH_ABSORBED_KINDS: ReadonlySet<string> = new Set([
   "inbound_missed_callback",
@@ -88,6 +102,7 @@ export async function absorbIntoMustReach(
   const owner = await db.client.findUnique({ where: { id: clientId },
     select: { assignedAgentId: true, assignedAgent: { select: { isActive: true, frozenAt: true } } } });
   if (!owner?.assignedAgent?.isActive || owner.assignedAgent.frozenAt) return null;
+  if (addresseeAgentId && addresseeAgentId !== owner.assignedAgentId) return null;
   if (ADDRESSED_KINDS.has(kind) && (!addresseeAgentId || addresseeAgentId !== owner.assignedAgentId)) return null;
   if (live.status === "proposed") {
     if (!CLIENT_INBOUND_KINDS.has(kind)) return live.interactionId; // напоминания прекращены

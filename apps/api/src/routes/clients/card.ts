@@ -1170,6 +1170,8 @@ cardRouter.patch("/:id", requireAuth, async (req, res) => {
   const ownAgentId = scopeToOwnAgent(req);
   const existing = await prisma.client.findUnique({ where: { id: req.params.id } });
   if (!existing) return res.status(404).json({ error: "Клиент не найден" });
+  const conflict = { error: "Карточку удалили или объединили с другой. Скопируйте правки и найдите клиента заново." };
+  if (existing.deletedAt) return res.status(409).json(conflict);
   if (ownAgentId && existing.assignedAgentId !== ownAgentId) {
     return res.status(403).json({ error: "Недостаточно прав" });
   }
@@ -1288,6 +1290,22 @@ cardRouter.patch("/:id", requireAuth, async (req, res) => {
   }
 
   const updated = await prisma.$transaction(async (tx) => {
+    // 25.12.2026 — захват до мест и истории: карточку могли удалить или объединить, пока шли проверки.
+    // Версию карточки (mutationRevision) здесь НЕ сверяем: её двигает любая системная запись (сообщение
+    // клиента, ночной проход), и человек терял бы набранное. От затирания чужой правки защищает форма:
+    // она присылает только изменённые поля (web/src/lib/clientFormDraft.ts, clientFormPatch).
+    const claimed = await tx.client.update({
+      where: { id: existing.id, deletedAt: null },
+      data: { ...data, updatedAt: new Date(),
+        ...(data.status && data.status !== existing.status ? { statusSetManuallyAt: new Date() } : {}),
+        ...(data.kind && data.kind !== existing.kind ? { dualIntentConfirmedAt: null, dualIntentConfirmedById: null } : {}),
+      },
+      select: { id: true },
+    }).catch((err: unknown) => {
+      if (err && typeof err === "object" && "code" in err && err.code === "P2025") return null;
+      throw err;
+    });
+    if (!claimed) return null;
     // Список мест ЗАМЕЩАЕТСЯ целиком, если ключ прислан (пустой массив — значит
     // «очистить»); ключ не прислан — существующий список не трогаем. Удалить
     // старые и вставить новые — в ОДНОЙ транзакции с самой карточкой ниже, иначе
@@ -1351,18 +1369,12 @@ cardRouter.patch("/:id", requireAuth, async (req, res) => {
     if (typeof data.phone === "string" && data.phone !== existing.phone) {
       await followSellerPhoneChange(tx, existing.id, existing.phone, data.phone);
     }
-    return tx.client.update({
-      where: { id: req.params.id },
-      // Ручная правка статуса замораживает автоматику на неделю: человек,
-      // который только что говорил с клиентом, знает о нём больше правил
-      // (см. lib/clientAutoStatus.ts).
-      data: { ...data,
-        ...(data.status && data.status !== existing.status ? { statusSetManuallyAt: new Date() } : {}),
-        ...(data.kind && data.kind !== existing.kind ? { dualIntentConfirmedAt: null, dualIntentConfirmedById: null } : {}),
-      },
+    return tx.client.findUniqueOrThrow({
+      where: { id: existing.id },
       include: { desiredPlaces: { orderBy: { createdAt: "asc" } } },
     });
   });
+  if (!updated) return res.status(409).json(conflict);
 
   // Royal Score: «Карточка клиента полностью заполнена» (таблица владельца, п. 10) —
   // ровно на переходе пусто→заполнено, а не при каждом сохранении уже заполненной

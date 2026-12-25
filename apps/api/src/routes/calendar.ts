@@ -1,3 +1,4 @@
+import { presentTask, taskClientAccessSelect } from "../lib/clientCardAccess.js";
 import { investigationViewerRole } from "../auth/investigations.js";
 import { visibleInteractionWhere } from "../lib/investigationPrivacy.js";
 import { Router } from "express";
@@ -6,7 +7,6 @@ import { dateRangeQuerySchema } from "@royal-home/shared";
 import { prisma } from "../db.js";
 import { can, requireAuth, scopeToOwnAgent } from "../auth/middleware.js";
 import { TASK_WHERE } from "../lib/tasks.js";
-import { withMaskedClient } from "../lib/clientPhone.js";
 import { presentInteractions, transcriptAccess } from "../lib/callTranscripts.js";
 import { maskPropertyTextForViewer } from "../lib/ownerContact.js";
 
@@ -53,7 +53,7 @@ calendarRouter.get("/tasks", requireAuth, async (req, res) => {
     ...(ownAgentId ? { OR: [{ agentId: ownAgentId }, { subjectAgentId: ownAgentId }] } : {}),
   };
   const include = {
-    client: { select: { id: true, shortId: true, fullName: true, phone: true } },
+    client: { select: { ...taskClientAccessSelect(ownAgentId), id: true, shortId: true, fullName: true, phone: true } },
     property: { select: { id: true, shortId: true, title: true } },
     agent: { select: { fullName: true } },
   } as const;
@@ -98,7 +98,7 @@ calendarRouter.get("/tasks", requireAuth, async (req, res) => {
   // Название объекта задачи — свободный текст агента: номер в нём по праву properties.viewOwners.
   const canViewOwners = can(req, "properties.viewOwners");
   res.json(presentInteractions(tasks, access).map((task) => {
-    const masked = withMaskedClient(task, canSeeFull);
+    const masked = presentTask(task, ownAgentId, canSeeFull);
     return masked.property ? { ...masked, property: { ...masked.property, title: maskPropertyTextForViewer(masked.property.title, canViewOwners) } } : masked;
   }));
 });

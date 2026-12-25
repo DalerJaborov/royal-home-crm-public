@@ -567,6 +567,7 @@ function SmsShareRow({ propertyId, clientIds }: { propertyId: string; clientIds:
 
   const skipped = result?.items.filter((i) => i.status === "skipped").length ?? 0;
   const failed = result?.items.find((i) => i.status === "failed");
+  const receiptWarning = result?.items.find(i => i.status === "sent" && i.reason)?.reason;
   const prepared = result?.items.filter(i => i.status === "prepared").length ?? 0;
 
   return (
@@ -584,6 +585,7 @@ function SmsShareRow({ propertyId, clientIds }: { propertyId: string; clientIds:
           <span className={`dot${failed ? " crit" : ""}`} />
           <span className="txt">
             Принято SMS-шлюзом: {result.sent}
+            {receiptWarning && `. ${receiptWarning}`}
             {prepared > 0 ? `, тестовых подготовок: ${prepared} (клиентам не отправлено)` : ""}
             {skipped > 0 ? `, пропущено ${skipped} (уже отправляли за неделю, чужой клиент или номер не таджикский)` : ""}
             {failed ? `. Остановлено: ${failed.reason}` : ""}

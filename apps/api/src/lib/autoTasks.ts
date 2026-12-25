@@ -1,7 +1,7 @@
 import { prisma } from "../db.js";
 import { logTimeline, type TimelineActor, type TimelineTx } from "./timeline.js";
 import type { InteractionType } from "../generated/prisma/client.js";
-import { absorbIntoMustReach } from "./mustReachTask.js";
+import { absorbIntoMustReach, MUST_REACH_ABSORBED_KINDS, ownOrUnassignedTaskWhere } from "./mustReachTask.js";
 
 /**
  * ДЕДУП И АВТОЗАКРЫТИЕ АВТОЗАДАЧ (21.09.2026).
@@ -133,11 +133,13 @@ export async function upsertAutoTask(input: UpsertAutoTaskInput): Promise<Upsert
   if (!client || client.assignmentCompletedAt) return { interactionId: null, created: false };
   // Живая задача «Дозвониться» поглощает задачи того же смысла (lib/mustReachTask.ts): одна задача на клиента.
   // Адресат задачи — её исполнитель из «актёра» (у «перезвонить» консультанта — названный агент или дежурный).
-  const addressee = input.actor.subjectAgentId ?? null;
+  const addressee = input.actor.subjectAgentId ?? (input.actor.kind === "agent" ? input.actor.agentId : null);
   const absorbed = await absorbIntoMustReach(db, input.clientId, input.kind, input.nextAction, input.nextActionDate, addressee);
   if (absorbed) return { interactionId: absorbed, created: false };
   const existing = await db.interaction.findFirst({
-    where: { clientId: input.clientId, autoTaskKind: input.kind, nextAction: { not: null }, completedAt: null, taskCancelledAt: null },
+    where: { clientId: input.clientId, autoTaskKind: input.kind, nextAction: { not: null }, completedAt: null, taskCancelledAt: null,
+      ...(addressee && MUST_REACH_ABSORBED_KINDS.has(input.kind) ? ownOrUnassignedTaskWhere(addressee) : {}),
+    },
     orderBy: { createdAt: "desc" },
     select: { id: true, type: true, actorKind: true },
   });
@@ -203,7 +205,9 @@ export async function claimAutoTaskSlot(
   const absorbed = await absorbIntoMustReach(db, clientId, kind, nextAction, nextActionDate, addresseeAgentId);
   if (absorbed) return { assignToNewRecord: false, existingInteractionId: absorbed };
   const existing = await db.interaction.findFirst({
-    where: { clientId, autoTaskKind: kind, nextAction: { not: null }, completedAt: null, taskCancelledAt: null },
+    where: { clientId, autoTaskKind: kind, nextAction: { not: null }, completedAt: null, taskCancelledAt: null,
+      ...(addresseeAgentId ? ownOrUnassignedTaskWhere(addresseeAgentId) : {}),
+    },
     orderBy: { createdAt: "desc" },
     select: { id: true },
   });

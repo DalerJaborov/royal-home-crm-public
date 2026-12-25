@@ -39,14 +39,12 @@ import { logTimeline } from "../../lib/timeline.js";
 import { logSystemError } from "../../lib/systemError.js";
 import { pickOnePartText, sendSms, smsConfigured, toSmsPhone } from "../../lib/sms/index.js";
 import { shortenUrlForSms } from "../../lib/shortLinks.js";
-import { dushanbeStartOfToday } from "../../lib/dushanbeTime.js";
+import { dailySmsWhere, recentPropertySmsWhere, SMS_SHARE_DAILY_CAP, SMS_SHARE_REPEAT_DAYS } from "../../lib/sms/shareReservation.js";
 
 export const smsShareRouter = Router();
 
 export const SMS_SHARE_MAX_RECIPIENTS = 50;
-export const SMS_SHARE_REPEAT_DAYS = 7;
-/** Сколько СМС в сутки (по Душанбе) может отправить один сотрудник. */
-export const SMS_SHARE_DAILY_CAP = 100;
+export { SMS_SHARE_DAILY_CAP, SMS_SHARE_REPEAT_DAYS };
 
 const schema = z.object({ clientIds: z.array(z.guid()).min(1).max(SMS_SHARE_MAX_RECIPIENTS) });
 
@@ -115,7 +113,7 @@ smsShareRouter.post("/:id/sms-share", requireAuth, async (req, res) => {
   // Потолок на сутки — по всем СМС сотрудника (любое назначение), а не только по
   // рассылке объектов: деньги тратятся одинаково. Сутки — по Душанбе.
   const usedToday = await prisma.smsMessage.count({
-    where: { agentId: req.agent!.id, status: { in: ["SENT", "DRY_RUN"] }, createdAt: { gte: dushanbeStartOfToday() } },
+    where: dailySmsWhere(req.agent!.id),
   });
   if (usedToday >= SMS_SHARE_DAILY_CAP) {
     return res.status(429).json({
@@ -133,15 +131,8 @@ smsShareRouter.post("/:id/sms-share", requireAuth, async (req, res) => {
   const ownAgentId = scopeToOwnAgent(req);
 
   // Кому уже отправляли этот объект за последние 7 дней — одним запросом на всех.
-  const since = new Date(Date.now() - SMS_SHARE_REPEAT_DAYS * 24 * 60 * 60 * 1000);
   const recent = await prisma.smsMessage.findMany({
-    where: {
-      propertyId: property.id,
-      clientId: { in: ids },
-      purpose: "PROPERTY_SHARE",
-      status: { in: ["SENT", "DRY_RUN"] },
-      createdAt: { gte: since },
-    },
+    where: recentPropertySmsWhere(property.id, ids),
     select: { clientId: true },
   });
   const alreadySent = new Set(recent.map((r) => r.clientId));
@@ -192,6 +183,10 @@ smsShareRouter.post("/:id/sms-share", requireAuth, async (req, res) => {
       clientId,
       propertyId: property.id,
     });
+    if (!sent.ok && sent.skipped) {
+      outcomes.push({ clientId, status: "skipped", reason: sent.error });
+      continue;
+    }
     if (!sent.ok) {
       outcomes.push({ clientId, status: "failed", reason: sent.error });
       // Номер проверен выше, значит отказал сам провайдер (баланс, блокировка,
@@ -201,21 +196,24 @@ smsShareRouter.post("/:id/sms-share", requireAuth, async (req, res) => {
       }
       break;
     }
-    // A dry-run is preparation, not customer outreach. The SMS journal is the
-    // provider acceptance receipt; no exposure is invented for preview/copy.
-    const receipt = await prisma.smsMessage.findUnique({ where: { id: sent.id }, select: { status: true, createdAt: true } });
-    if (receipt?.status !== "SENT") {
+    sentNow += 1;
+    if (sent.dryRun) {
       outcomes.push({ clientId, status: "prepared", reason: "тестовый режим: СМС подготовлено, клиенту не отправлено" });
       continue;
     }
+    if (!sent.accepted) {
+      outcomes.push({ clientId, status: "failed", reason: "Нет подтверждения шлюза. Не повторяйте отправку" });
+      break;
+    }
     await prisma.propertyExposure.upsert({ where: { id: `sms:${sent.id}` }, create: {
       id: `sms:${sent.id}`, channel: "SMS", recipientId: clientId, clientId,
-      propertyId: property.id, shortId: property.shortId, kind: "LINK", sentAt: receipt.createdAt,
+      propertyId: property.id, shortId: property.shortId, kind: "LINK", sentAt: sent.reservedAt ?? new Date(),
     }, update: {} }).catch(err => {
       void logSystemError("sms", `Принятая СМС ${sent.id}: не записана история объекта: ${err instanceof Error ? err.message : String(err)}`);
     });
-    outcomes.push({ clientId, status: "sent" });
-    sentNow += 1;
+    outcomes.push({ clientId, status: "sent",
+      ...(sent.journalError ? { reason: "Шлюз принял СМС, квитанция не сохранена. Не повторяйте отправку" } : {}),
+    });
     void recordInterest(property.id, "SHARE_SENT", clientId);
     await logTimeline({
       clientId,

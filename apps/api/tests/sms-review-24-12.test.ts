@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 /**
@@ -58,6 +59,56 @@ describe("СМС ушло, а запись в журнал не легла", () 
     await prisma.errorLog.deleteMany({ where: { message: { contains: "запись в журнал СМС не сохранена" } } });
   });
 
+  it.each(["одна пара", "разные пары", "разные отправители"])("параллельная бронь: %s", async scenario => {
+    const { sendSms, __setSmsTransportForTests } = await import("../src/lib/sms/index.js");
+    const { SMS_SHARE_DAILY_CAP } = await import("../src/lib/sms/shareReservation.js");
+    const propertyId = randomUUID();
+    const data = { phone, text: "Тест", purpose: "PROPERTY_SHARE" as const, propertyId,
+      agentId: randomUUID(), clientId: randomUUID() };
+    let calls = 0;
+    __setSmsTransportForTests(async () => {
+      calls++;
+      return { ok: true, messageId: "test-parallel", parts: 1, deliveryStatus: null };
+    });
+    try {
+      await prisma.smsMessage.createMany({ data: Array.from({ length: SMS_SHARE_DAILY_CAP - 1 }, () => ({
+        ...data, status: "SENT", clientId: null,
+      })) });
+      const results = await Promise.all([sendSms(data), sendSms({
+        ...data,
+        ...(scenario === "разные пары" ? { clientId: randomUUID() } : {}),
+        ...(scenario === "разные отправители" ? { agentId: randomUUID() } : {}),
+      })]);
+      expect(calls).toBe(1);
+      expect(results.filter(r => r.ok)).toHaveLength(1);
+      expect(await prisma.smsMessage.count({ where: { propertyId } })).toBe(SMS_SHARE_DAILY_CAP);
+    } finally {
+      await prisma.smsMessage.deleteMany({ where: { propertyId } });
+    }
+  });
+
+  it("сбой квитанции сохраняет бронь и факт принятия", async () => {
+    const { sendSms, __setSmsTransportForTests } = await import("../src/lib/sms/index.js");
+    const data = { phone, text: "Тест", purpose: "PROPERTY_SHARE" as const, propertyId: randomUUID(),
+      agentId: randomUUID(), clientId: randomUUID() };
+    let calls = 0;
+    __setSmsTransportForTests(async () => {
+      calls++;
+      return { ok: true, messageId: "test-receipt", parts: 1, deliveryStatus: null };
+    });
+    const spy = vi.spyOn(prisma.smsMessage, "update").mockRejectedValueOnce(new Error("Сбой записи"));
+    try {
+      const result = await sendSms(data);
+      expect(result).toMatchObject({ ok: true, accepted: true, dryRun: false, journalError: true });
+      expect(await sendSms(data)).toMatchObject({ ok: false, skipped: true });
+      expect(calls).toBe(1);
+      expect(await prisma.smsMessage.findFirst({ where: { propertyId: data.propertyId } })).toMatchObject({ status: "RESERVED" });
+    } finally {
+      spy.mockRestore();
+      await prisma.smsMessage.deleteMany({ where: { propertyId: data.propertyId } });
+    }
+  });
+
   it("не бросает: повтор (очередь) не отправит второе СМС", async () => {
     const { sendSms, __setSmsTransportForTests } = await import("../src/lib/sms/index.js");
     let sentCount = 0;
@@ -68,7 +119,7 @@ describe("СМС ушло, а запись в журнал не легла", () 
     const spy = vi.spyOn(prisma.smsMessage, "create").mockRejectedValueOnce(new Error("база недоступна"));
     const r = await sendSms({ phone, text: "Проверка", purpose: "TEST" });
     spy.mockRestore();
-    expect(r.ok).toBe(true);
+    expect(r).toMatchObject({ ok: true, accepted: true, journalError: true });
     expect(sentCount).toBe(1);
     const warn = await prisma.errorLog.findFirst({ where: { message: { contains: "запись в журнал СМС не сохранена" } } });
     expect(warn).not.toBeNull();

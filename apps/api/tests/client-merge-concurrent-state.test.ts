@@ -35,9 +35,11 @@ describe("merge observes committed primary edits after acquiring its row lock", 
     const addedPhone = `+99293${tail}`;
     const writerHasLock = barrier(), allowWriterCommit = barrier(), outsideReadFinished = barrier();
     let staleRead: { source: string; extraPhones: string[] } | undefined;
+    const duplicateRead = barrier();
     const realFind = prisma.client.findUnique.bind(prisma.client);
     const spy = vi.spyOn(prisma.client, "findUnique").mockImplementation(((args: Parameters<typeof prisma.client.findUnique>[0]) =>
       realFind(args).then(row => {
+        if (args.where.id === duplicate.id) duplicateRead.release();
         if (args.where.id === primary.id && row && !staleRead) {
           staleRead = { source: row.dualIntentDecisionSource, extraPhones: [...row.extraPhones] };
           outsideReadFinished.release();
@@ -46,6 +48,7 @@ describe("merge observes committed primary edits after acquiring its row lock", 
       })) as never);
     const writer = prisma.$transaction(async tx => {
       await tx.client.update({ where: { id: primary.id }, data: { dualIntentDecisionSource: "MANUAL", dualIntent: false, extraPhones: [addedPhone] } });
+      await tx.client.update({ where: { id: duplicate.id }, data: { requirementsNotes: "Правка под замком" } });
       writerHasLock.release();
       await bounded(allowWriterCommit.promise, "allow writer commit");
     }, { timeout: 15000 });
@@ -57,6 +60,7 @@ describe("merge observes committed primary edits after acquiring its row lock", 
       merge = mergeClients(primary.id, duplicate.id, actorId, "Synthetic concurrent primary edit");
       void merge.catch(() => undefined);
       await bounded(outsideReadFinished.promise, "merge's actual outside SELECT");
+      await bounded(duplicateRead.promise, "чтение дубля");
       expect(staleRead).toEqual({ source: "AUTO", extraPhones: [] });
       allowWriterCommit.release();
       await bounded(writer, "writer committed");
@@ -64,6 +68,7 @@ describe("merge observes committed primary edits after acquiring its row lock", 
       const result = await realFind({ where: { id: primary.id } });
       expect(result?.dualIntentDecisionSource).toBe("MANUAL");
       expect(result?.dualIntent).toBe(false);
+      expect(result?.requirementsNotes).toBe("Правка под замком");
       expect(result?.extraPhones).toEqual(expect.arrayContaining([addedPhone, duplicate.phone]));
     } finally {
       allowWriterCommit.release();

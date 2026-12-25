@@ -1,3 +1,4 @@
+import { reservePropertySms } from "./shareReservation.js";
 import { notDialableReasonShort } from "@royal-home/shared";
 /**
  * ОТПРАВКА СМС — одна точка на всю CRM (23.09.2026).
@@ -108,7 +109,7 @@ export async function smsConfigured(): Promise<boolean> {
   return (await loadSmsConfig()) !== null;
 }
 
-export type SendSmsResult = { ok: true; id: string; parts: number | null; dryRun?: boolean; providerMessageId?: string | null; deliveryStatus?: string | null } | { ok: false; error: string; /** Не ушло из-за запаса остатка (balanceGuard): повторять сейчас бессмысленно, пробовать после пополнения. */ reserveLow?: boolean; failureOutcome?: "refused" | "unknown" };
+export type SendSmsResult = { ok: true; id: string; parts: number | null; dryRun?: boolean; accepted: boolean; journalError?: boolean; reservedAt?: Date; providerMessageId?: string | null; deliveryStatus?: string | null } | { ok: false; error: string; /** Не ушло из-за запаса остатка (balanceGuard): повторять сейчас бессмысленно, пробовать после пополнения. */ skipped?: boolean; reserveLow?: boolean; failureOutcome?: "refused" | "unknown" };
 
 export async function sendSms(params: {
   phone: string;
@@ -151,43 +152,61 @@ export async function sendSms(params: {
     });
   }
   const dryRun = isDryRun();
+  let reservation: { id: string; createdAt: Date } | undefined;
+  if (params.purpose === "PROPERTY_SHARE") {
+    const { agentId, clientId, propertyId } = params;
+    if (!agentId || !clientId || !propertyId) return { ok: false, error: "Не указан получатель, объект или отправитель" };
+    try {
+      const attempt = await reservePropertySms({ agentId, clientId, propertyId, phone, text: params.journalText ?? text, provider: config.provider });
+      if ("skipped" in attempt) return { ok: false, skipped: true, error: attempt.skipped };
+      reservation = attempt;
+    } catch (err) {
+      void logSystemError("sms", `Бронь СМС не записана: ${describeError(err)}`);
+      return { ok: false, error: "Не удалось зарезервировать СМС. Отправка остановлена" };
+    }
+  }
   const result: ProviderSendResult = dryRun
     ? { ok: true, messageId: null, parts: null, deliveryStatus: null }
     : await (testTransport ?? realTransport)(config, phone, text, { webhookUrl: payomWebhookUrl() });
 
-  const create = () => prisma.smsMessage.create({
-    data: {
-      phone,
-      purpose: params.purpose,
-      text: params.journalText ?? text,
-      status: !result.ok ? "FAILED" : dryRun ? "DRY_RUN" : "SENT",
-      provider: config.provider,
-      providerMessageId: result.ok ? result.messageId : null,
-      parts: result.ok ? result.parts : null,
-      deliveryStatus: result.ok ? result.deliveryStatus : null,
-      error: result.ok ? null : result.error.slice(0, 1000),
-      agentId: params.agentId ?? null,
-      clientId: params.clientId ?? null,
-      propertyId: params.propertyId ?? null,
-    },
-    select: { id: true },
-  });
+  const receipt = {
+    status: result.ok ? (dryRun ? "DRY_RUN" : "SENT")
+      : reservation && result.failureOutcome !== "refused" ? "RESERVED" : "FAILED",
+    providerMessageId: result.ok ? result.messageId : null,
+    parts: result.ok ? result.parts : null,
+    deliveryStatus: result.ok ? result.deliveryStatus : null,
+    error: result.ok ? null : result.error.slice(0, 1000),
+  };
+  const acceptance = {
+    accepted: !dryRun && result.ok,
+    ...(reservation ? { dryRun, reservedAt: reservation.createdAt } : {}),
+    ...(params.includeReceipt && result.ok ? { dryRun, providerMessageId: result.messageId, deliveryStatus: result.deliveryStatus } : {}),
+  };
   let row: { id: string };
   try {
-    row = await create();
+    row = reservation
+      ? await prisma.smsMessage.update({ where: { id: reservation.id }, data: receipt, select: { id: true } })
+      : await prisma.smsMessage.create({
+          data: {
+            phone, purpose: params.purpose, text: params.journalText ?? text, provider: config.provider,
+            agentId: params.agentId ?? null, clientId: params.clientId ?? null, propertyId: params.propertyId ?? null,
+            ...receipt,
+          },
+          select: { id: true },
+        });
   } catch (err) {
     // СМС уже у провайдера, а запись в журнал не легла: бросать нельзя, иначе повтор (очередь, повторный запрос) отправит
     // второе СМС и деньги уйдут дважды. Отказ записать — в журнал ошибок, результат — «отправлено».
     if (!result.ok) throw err;
     void logSystemError("sms", `СМС «${params.purpose}» ушло к провайдеру, но запись в журнал СМС не сохранена: ${describeError(err)}`, { dedupKey: "sms-journal-write-after-send" });
-    return { ok: true, id: "", parts: result.parts, ...(params.includeReceipt ? { dryRun, providerMessageId: result.messageId, deliveryStatus: result.deliveryStatus } : {}) };
+    return { ok: true, id: reservation?.id ?? "", ...acceptance, journalError: true, parts: result.parts };
   }
 
   if (!result.ok) {
     void logSystemError("sms", `СМС не отправлено (${params.purpose}): ${result.error}`);
     return { ok: false, error: result.error, ...(params.includeReceipt ? { failureOutcome: result.failureOutcome ?? "unknown" } : {}) };
   }
-  return { ok: true, id: row.id, parts: result.parts, ...(params.includeReceipt ? { dryRun, providerMessageId: result.messageId, deliveryStatus: result.deliveryStatus } : {}) };
+  return { ok: true, id: row.id, ...acceptance, parts: result.parts };
 }
 
 export async function smsBalance(): Promise<{ ok: true; balance: number; currency: string } | { ok: false; error: string }> {

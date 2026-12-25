@@ -1,6 +1,6 @@
 import type { CallState } from "@royal-home/shared";
 import { ROBOT_CONNECT_NOTE_PREFIX } from "./outboundRedialPlan.js";
-import { prisma } from "../../db.js";
+import { prisma, type TxClient } from "../../db.js";
 import { ARCHIVE_REVIEW_NOTE_PREFIX } from "../archiveReviewCall.js";
 // Импорт напрямую из services/leads/firstCall.js, а не из бочки-реэкспорта
 // leads.js (01.09.2026, найдено проверкой циклов импортов в CI): leads.js
@@ -526,15 +526,6 @@ export async function finishCall(channelId: string): Promise<ActiveCall | undefi
      * (см. тот же порядок в routes/me.ts и комментарий в planNoAnswerStep).
      */
     const noAnswerStep = clientDidNotAnswer && !call.archiveReview && !call.redial ? await planNoAnswerStep(call.clientId, call.endedAt, { agentId: call.agentId, phone: call.clientPhone, dialStatus: call.dialStatus, source: "call" }) : null;
-    // Дедуп «Перезвонить — клиент не ответил (попытка N из M)» (21.09.2026,
-    // lib/autoTasks.ts): если у клиента уже открыта такая задача с предыдущей
-    // попытки, эта запись её не получает — claimAutoTaskSlot обновит текст/срок
-    // существующей (актуальный номер попытки), а не заведёт вторую.
-    const noAnswerRetrySlot =
-      clientDidNotAnswer && noAnswerStep && !noAnswerStep.escalated
-        ? await claimAutoTaskSlot(call.clientId, "no_answer_retry", noAnswerStep.nextAction!, noAnswerStep.nextActionDate!)
-        : null;
-
     /**
      * ОТМЕНА ДО ТОГО, КАК ТЕЛЕФОН КЛИЕНТА ЗАЗВОНИЛ, — СЛЕДА НЕ ОСТАВЛЯЕТ.
      *
@@ -603,88 +594,99 @@ export async function finishCall(channelId: string): Promise<ActiveCall | undefi
           { dedupKey: "Звонок НЕ потерян: станция подтвердила завершение позже обычного" }
         );
       }
-      await prisma.interaction.update({
-        where: { id: call.interactionId },
-        data: {
-          notes: wasMarkedLost
-            ? `Станция подтвердила завершение позже: ${outcomeText}`
-            : call.archiveReview
-            ? `${ARCHIVE_REVIEW_NOTE_PREFIX}: ${outcomeText}`
-            : call.robotConnect
-            ? call.answeredAt
-              ? `${ROBOT_CONNECT_NOTE_PREFIX}: разговор с агентом ${formatDuration(seconds)}`
-              : `${ROBOT_CONNECT_NOTE_PREFIX}: ${robotNotConnectedText(call.robotStage).note}`
-            : pressOneUnseen
-            ? PRESS_ONE_UNSEEN_NOTE
-            : pressOneUnconfirmed
-            ? PRESS_ONE_UNCONFIRMED_NOTE
-            : call.answeredAt
-            ? `Звонок через CRM, разговор ${formatDuration(seconds)}`
-            : cancelled
-              ? // Сюда попадает только отмена, когда телефон клиента УЖЕ звонил
-                // (иначе запись удалена выше). Клиент увидит пропущенный и может
-                // перезвонить — значит в его истории это событие есть, и написано
-                // должно быть честно: отменил агент, а не «клиент не ответил».
-                "Звонок через CRM отменён агентом — телефон клиента уже звонил"
-              : clientDidNotAnswer
-                ? `Звонок через CRM: ${noAnswerReason.short}${noAnswerReason.hint ? `. ${noAnswerReason.hint}` : ""}`
-                : // Честный текст вместо прежнего «клиент не ответил»: до клиента вызов
-                  // не дошёл, и в карточке это должно читаться именно так.
-                  "Звонок через CRM не состоялся: агент не снял трубку, клиенту не звонили",
-          recordingDurationSec: seconds || null,
-          /**
-           * ЧЕМ КОНЧИЛСЯ ДОЗВОН — машиночитаемо, рядом с текстом для человека.
-           *
-           * Ровно те же четыре ветки, что и у notes выше, но не строкой: по тексту
-           * заметки отличить недозвон клиенту от «агент не снял трубку» можно лишь
-           * догадкой, а первая правка формулировки эту догадку ломает. На различии
-           * держится гейт перевода в Неактивные (lib/inactiveTrafficLight.ts):
-           * попытка дозвониться — след работы, несостоявшийся звонок агента — нет.
-           */
-          callAttempt,
-          // Факт станции «нажал 1 / не нажал» (только у звонков с подтверждением, иначе null).
-          // Итог не виден (сверка) — факт неизвестен, null.
-          ...(call.pressOne && !pressOneUnseen ? { agentConfirmed: call.pressOne === "pressed" } : {}),
-          /**
-           * НЕДОЗВОН ЧЕРЕЗ CRM — ТАКОЙ ЖЕ НЕДОЗВОН, КАК ОТМЕЧЕННЫЙ РУКАМИ.
-           *
-           * До 12.08.2026 звонок, на который клиент не ответил, оставлял в
-           * карточке только строку «клиент не ответил»: ни исхода, ни задачи
-           * перезвонить. Тот же факт, записанный агентом вручную через
-           * POST /clients/:id/interactions, ставил и то и другое — то есть
-           * последствие зависело от способа записи, а не от того, что произошло.
-           * Без исхода недозвон не видели ни `clientAutoStatus` («Не отвечает»
-           * после трёх подряд), ни выборки по исходам.
-           *
-           * НО ТОЛЬКО ЕСЛИ ТЕЛЕФОН КЛИЕНТА ЗВОНИЛ. Отслеживаемый канал — канал
-           * АГЕНТА, и звонок, оборвавшийся до стадии `ringing_client`, значит
-           * «агент не взял трубку», а не «клиент не ответил». Записывать такое
-           * клиенту нельзя вдвойне: три подряд — и `clientAutoStatus` объявит
-           * живого клиента «Не отвечает» за то, чего он не делал.
-           *
-           * ЦЕПОЧКА ПЕРЕЗВОНОВ СЧИТАЕТСЯ ЗДЕСЬ ЖЕ, БЕЗ УЧАСТИЯ АГЕНТА (13.08.2026).
-           * Раньше здесь стоял фиксированный перезвон через 15 минут
-           * (lib/noAnswerFollowUp.ts, удалён 14.08.2026), а настраиваемая серия попыток с эскалацией
-           * руководителю (lib/noAnswerStreak.ts, ТЗ п.23) запускалась только когда
-           * агент подтверждал исход руками. Ради этого подтверждения после недозвона
-           * открывалось окно «Как прошёл звонок» — и владелец справедливо возразил:
-           * спрашивать «как прошло» там, где трубку не подняли, значит приучить
-           * закрывать окно не глядя. Теперь серия считается сама, окна нет.
-           */
-          ...(clientDidNotAnswer && noAnswerStep
-            ? {
-                outcome: "NO_ANSWER",
-                // На последней разрешённой попытке задачи агенту НЕ ставим: дальше
-                // решает руководитель (см. notifyNoAnswerEscalation ниже), и лишняя
-                // задача «перезвонить» спорила бы с этим решением.
-                ...(noAnswerStep.escalated || !noAnswerRetrySlot?.assignToNewRecord
-                  ? {}
-                  : { nextAction: noAnswerStep.nextAction, nextActionDate: noAnswerStep.nextActionDate, autoTaskKind: "no_answer_retry" }),
-              }
-            : {}),
-        },
-      });
-      // Дальше только хуки: их сбой повторять не нужно, исход уже лежит в базе.
+      // 25.12.2026 — между выбором задачи и записью звонка тик не должен создать вторую.
+      const interactionId = call.interactionId;
+      const writeOutcome = async (tx: TxClient) => {
+        const slot = noAnswerStep && !noAnswerStep.escalated
+          ? await claimAutoTaskSlot(call.clientId, "no_answer_retry", noAnswerStep.nextAction!, noAnswerStep.nextActionDate!, tx, call.agentId)
+          : null;
+        await tx.interaction.update({
+          where: { id: interactionId },
+          data: {
+            notes: wasMarkedLost
+              ? `Станция подтвердила завершение позже: ${outcomeText}`
+              : call.archiveReview
+              ? `${ARCHIVE_REVIEW_NOTE_PREFIX}: ${outcomeText}`
+              : call.robotConnect
+              ? call.answeredAt
+                ? `${ROBOT_CONNECT_NOTE_PREFIX}: разговор с агентом ${formatDuration(seconds)}`
+                : `${ROBOT_CONNECT_NOTE_PREFIX}: ${robotNotConnectedText(call.robotStage).note}`
+              : pressOneUnseen
+              ? PRESS_ONE_UNSEEN_NOTE
+              : pressOneUnconfirmed
+              ? PRESS_ONE_UNCONFIRMED_NOTE
+              : call.answeredAt
+              ? `Звонок через CRM, разговор ${formatDuration(seconds)}`
+              : cancelled
+                ? // Сюда попадает только отмена, когда телефон клиента УЖЕ звонил
+                  // (иначе запись удалена выше). Клиент увидит пропущенный и может
+                  // перезвонить — значит в его истории это событие есть, и написано
+                  // должно быть честно: отменил агент, а не «клиент не ответил».
+                  "Звонок через CRM отменён агентом — телефон клиента уже звонил"
+                : clientDidNotAnswer
+                  ? `Звонок через CRM: ${noAnswerReason.short}${noAnswerReason.hint ? `. ${noAnswerReason.hint}` : ""}`
+                  : // Честный текст вместо прежнего «клиент не ответил»: до клиента вызов
+                    // не дошёл, и в карточке это должно читаться именно так.
+                    "Звонок через CRM не состоялся: агент не снял трубку, клиенту не звонили",
+            recordingDurationSec: seconds || null,
+            /**
+             * ЧЕМ КОНЧИЛСЯ ДОЗВОН — машиночитаемо, рядом с текстом для человека.
+             *
+             * Ровно те же четыре ветки, что и у notes выше, но не строкой: по тексту
+             * заметки отличить недозвон клиенту от «агент не снял трубку» можно лишь
+             * догадкой, а первая правка формулировки эту догадку ломает. На различии
+             * держится гейт перевода в Неактивные (lib/inactiveTrafficLight.ts):
+             * попытка дозвониться — след работы, несостоявшийся звонок агента — нет.
+             */
+            callAttempt,
+            // Факт станции «нажал 1 / не нажал» (только у звонков с подтверждением, иначе null).
+            // Итог не виден (сверка) — факт неизвестен, null.
+            ...(call.pressOne && !pressOneUnseen ? { agentConfirmed: call.pressOne === "pressed" } : {}),
+            /**
+             * НЕДОЗВОН ЧЕРЕЗ CRM — ТАКОЙ ЖЕ НЕДОЗВОН, КАК ОТМЕЧЕННЫЙ РУКАМИ.
+             *
+             * До 12.08.2026 звонок, на который клиент не ответил, оставлял в
+             * карточке только строку «клиент не ответил»: ни исхода, ни задачи
+             * перезвонить. Тот же факт, записанный агентом вручную через
+             * POST /clients/:id/interactions, ставил и то и другое — то есть
+             * последствие зависело от способа записи, а не от того, что произошло.
+             * Без исхода недозвон не видели ни `clientAutoStatus` («Не отвечает»
+             * после трёх подряд), ни выборки по исходам.
+             *
+             * НО ТОЛЬКО ЕСЛИ ТЕЛЕФОН КЛИЕНТА ЗВОНИЛ. Отслеживаемый канал — канал
+             * АГЕНТА, и звонок, оборвавшийся до стадии `ringing_client`, значит
+             * «агент не взял трубку», а не «клиент не ответил». Записывать такое
+             * клиенту нельзя вдвойне: три подряд — и `clientAutoStatus` объявит
+             * живого клиента «Не отвечает» за то, чего он не делал.
+             *
+             * ЦЕПОЧКА ПЕРЕЗВОНОВ СЧИТАЕТСЯ ЗДЕСЬ ЖЕ, БЕЗ УЧАСТИЯ АГЕНТА (13.08.2026).
+             * Раньше здесь стоял фиксированный перезвон через 15 минут
+             * (lib/noAnswerFollowUp.ts, удалён 14.08.2026), а настраиваемая серия попыток с эскалацией
+             * руководителю (lib/noAnswerStreak.ts, ТЗ п.23) запускалась только когда
+             * агент подтверждал исход руками. Ради этого подтверждения после недозвона
+             * открывалось окно «Как прошёл звонок» — и владелец справедливо возразил:
+             * спрашивать «как прошло» там, где трубку не подняли, значит приучить
+             * закрывать окно не глядя. Теперь серия считается сама, окна нет.
+             */
+            ...(clientDidNotAnswer && noAnswerStep
+              ? {
+                  outcome: "NO_ANSWER",
+                  // На последней разрешённой попытке задачи агенту НЕ ставим: дальше
+                  // решает руководитель (см. notifyNoAnswerEscalation ниже), и лишняя
+                  // задача «перезвонить» спорила бы с этим решением.
+                  ...(noAnswerStep.escalated || !slot?.assignToNewRecord
+                    ? {}
+                    : { nextAction: noAnswerStep.nextAction, nextActionDate: noAnswerStep.nextActionDate, autoTaskKind: "no_answer_retry" }),
+                }
+              : {}),
+          },
+        });
+        // Дальше только хуки: их сбой повторять не нужно, исход уже лежит в базе.
+        return slot;
+      };
+      const noAnswerRetrySlot = noAnswerStep && !noAnswerStep.escalated
+        ? await prisma.$transaction(writeOutcome)
+        : await writeOutcome(prisma);
       outcomeWritten = true;
 
       // Троттлинг повторного набора + счётчик серии недозвонов АГЕНТА
