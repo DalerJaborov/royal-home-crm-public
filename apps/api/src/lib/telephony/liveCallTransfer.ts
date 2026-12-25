@@ -164,7 +164,7 @@ export async function transferLiveCallToAgent(input: {
   requireWorkingHours: boolean;
   /** Звонок отдан станции (канал консультанта ушёл в Dial к агенту) — ещё ДО конца
    *  сессии моста, которая ждёт запись разговора и базу. Только для kind "consultant". */
-  onMoved?: () => void;
+  onMoved?: (viaMobile: boolean) => void;
   /** Вызов перевода отменён моделью или упёрся в потолок: канал к агенту не уводим (LIVE05). */
   isCancelled?: () => boolean;
   /**
@@ -231,7 +231,7 @@ export async function transferLiveCallToAgent(input: {
           failLabel,
           route: input.route,
         });
-        if (moved) input.onMoved?.();
+        if (moved) input.onMoved?.(dial.viaMobile);
         return moved;
       },
       // Получатель — чтобы второй перевод ДРУГОМУ агенту не получил «ок» первого.

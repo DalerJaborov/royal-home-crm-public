@@ -44,6 +44,12 @@ export function hasSearchableTail(phone: string): boolean {
   return phoneTail(phone).length === PHONE_TAIL_LEN;
 }
 
+export function cardHasPhone(card: Pick<PhoneOwnerRow, "phone" | "whatsappPhone" | "extraPhones">, phone: string): boolean {
+  const tail = phoneTail(phone);
+  return tail.length === PHONE_TAIL_LEN &&
+    [card.phone, card.whatsappPhone, ...card.extraPhones].some((value) => value && phoneTail(value) === tail);
+}
+
 /**
  * Убирает повторы и всё, что совпадает с уже известными номерами карточки.
  * Сравнение — по хвосту, а не по строке: «+992940001011» и «940001011» это один

@@ -10,7 +10,7 @@ import { logTimeline } from "../timeline.js";
 import { beginOrigination, endOrigination, hasLiveCall } from "./callTracker.js";
 import { AUTO_CONNECT_MAX_AGE_MS, callbackHoldFor, dialOperatorThenClient, loadDutyOperator } from "./callbackConnect.js";
 import { isCompanyPhone } from "./missedCallFollowup.js";
-import { phoneTail } from "../clientPhones.js";
+import { cardHasPhone, phoneTail } from "../clientPhones.js";
 import { computeNextAttemptAt, REDIAL_OPERATOR_NO_PICKUP_RETRY_MS } from "./redialSchedule.js";
 import { outboundRedialRecentlyDialed } from "./redialCrossQueue.js";
 import { mustReachTaskBusy } from "../mustReachTask.js";
@@ -444,10 +444,14 @@ export async function runMissedCallRedialTick(now: Date = new Date()): Promise<R
       (row.incomingCallId ? (await prisma.incomingCall.findUnique({ where: { id: row.incomingCallId }, select: { clientId: true } }))?.clientId : null) ??
       null;
     const client = cardId
-      ? await prisma.client.findFirst({ where: { id: cardId, deletedAt: null }, select: { id: true, shortId: true, fullName: true } })
+      ? await prisma.client.findFirst({ where: { id: cardId, deletedAt: null }, select: { id: true, shortId: true, fullName: true, phone: true, whatsappPhone: true, extraPhones: true } })
       : null;
     if (cardId && !client) {
       await closeRow(row.id, "skipped", "client_deleted");
+      return "closed";
+    }
+    if (client && !cardHasPhone(client, row.phone)) {
+      await closeRow(row.id, "skipped", "phone_changed");
       return "closed";
     }
 

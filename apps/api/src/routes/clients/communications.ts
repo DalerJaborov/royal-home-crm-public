@@ -41,7 +41,7 @@ import { outgoingWhisper } from "../../lib/telephony/whisperSync.js";
 import { beginOrigination, endOrigination, hasLiveCall, trackCall } from "../../lib/telephony/callTracker.js";
 import { secondsUntilRedialAllowed } from "../../lib/telephony/agentNoPickupGuard.js";
 import { findClientByPhoneDigits } from "../../lib/whatsappPhone.js";
-import { phoneTail } from "../../lib/clientPhones.js";
+import { cardHasPhone, phoneTail } from "../../lib/clientPhones.js";
 import { findStaffPhone, staffPhoneError, STAFF_PHONE_ERROR_CODE } from "../../lib/staffPhoneGuard.js";
 import { anyParams } from "../../lib/routeParams.js";
 import { originateLiveVoiceCallToClient } from "../../lib/telephony/liveVoiceBridge.js";
@@ -482,9 +482,7 @@ communicationsRouter.post("/:id/call", requireAuth, async (req, res) => {
   let phoneOverride: string | undefined;
   if (requestedPhone) {
     const requestedTail = phoneTail(requestedPhone);
-    const knownTail = requestedTail === phoneTail(client.phone) || requestedTail === phoneTail(client.whatsappPhone ?? "");
-    const matchesExtra = client.extraPhones.some((p) => phoneTail(p) === requestedTail);
-    if (!knownTail && !matchesExtra) {
+    if (!cardHasPhone(client, requestedPhone)) {
       return res.status(400).json({ error: "Этот номер не принадлежит карточке клиента" });
     }
     if (!isDialableTajikNumber(requestedPhone)) {

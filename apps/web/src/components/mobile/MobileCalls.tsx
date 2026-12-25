@@ -25,7 +25,7 @@ import {
 import { useAgents } from "../../hooks/useAgents";
 import { useSettings } from "../../hooks/useSettings";
 import { CallClientButton } from "../CallClientButton";
-import { CallDetails, TranscriptionStatus, formatCallDuration, scoreTone } from "../CallDetails";
+import { CallDetails, useIncomingDetails, TranscriptionStatus, formatCallDuration, scoreTone } from "../CallDetails";
 import { DialPadModal } from "../DialPad";
 import { Rh2Sheet } from "../rh2/Rh2Sheet";
 import { BlockCallerButton } from "../IncomingCallTools";
@@ -119,6 +119,7 @@ function MhJournalRow({ call, showAgent, royal = false }: { call: CallRow; showA
   // как пропущенный, а не как разговор с «0:00» и вечным «разбор готовится».
   const noAnswer = !!call.callAttempt && call.callAttempt !== "TALKED";
   const attemptLabel = noAnswer ? callAttemptLabel(call) : null;
+  const direction = call.incoming ? "Входящий" : "Исходящий";
   const expandable = !noAnswer && (call.hasRecording || !!call.transcript || !!analysis);
   const name = (call.client ? clientDisplayName(call.client) : "Клиент удалён");
 
@@ -133,11 +134,11 @@ function MhJournalRow({ call, showAgent, royal = false }: { call: CallRow; showA
       : <CallClientButton clientId={call.client.id} phone="" variant="icon" label={noAnswer ? "Перезвонить" : "Позвонить"} title={noAnswer ? "Перезвонить через CRM" : "Позвонить через CRM"} className="ry-call-round" />);
     return (
       <RoyalCallRow
-        dir={noAnswer ? "missed" : "out"}
-        dirLabel={noAnswer ? attemptLabel! : "Исходящий"}
+        dir={noAnswer ? "missed" : call.incoming ? "in" : "out"}
+        dirLabel={noAnswer ? attemptLabel! : direction}
         title={call.client ? <Link className="ry-call-name" to={`/clients/${call.client.shortId}`}>{name}</Link> : name}
         meta={[
-          noAnswer ? attemptLabel : "Исходящий",
+          noAnswer ? attemptLabel : direction,
           dushanbeTime(call.createdAt),
           noAnswer ? null : formatCallDuration(call.durationSec),
           showAgent && call.agent ? call.agent.fullName : null,
@@ -178,7 +179,7 @@ function MhJournalRow({ call, showAgent, royal = false }: { call: CallRow; showA
         Boolean
       ) as string[]
     : [
-        `Исходящий · ${dushanbeTime(call.createdAt)}`,
+        `${direction} · ${dushanbeTime(call.createdAt)}`,
         formatCallDuration(call.durationSec),
         showAgent && call.agent ? call.agent.fullName : null,
         analysis
@@ -191,7 +192,7 @@ function MhJournalRow({ call, showAgent, royal = false }: { call: CallRow; showA
   return (
     <>
       <div className="row">
-        <DirPlate dir={noAnswer ? "missed" : "out"} label={noAnswer ? attemptLabel! : "Исходящий"} />
+        <DirPlate dir={noAnswer ? "missed" : call.incoming ? "in" : "out"} label={noAnswer ? attemptLabel! : direction} />
         <button
           type="button"
           className="t"
@@ -265,6 +266,7 @@ function MhJournalRow({ call, showAgent, royal = false }: { call: CallRow; showA
 /** Строка входящего: то же тело, но без автора и разбора — у входящего своей
  *  записи в CRM нет. Действия («Перезвонить», «больше не звонить») остаются те же. */
 function MhIncomingRow({ call, royal = false }: { call: IncomingCallRow; royal?: boolean }) {
+  const conversation = useIncomingDetails(call, royal);
   // Метки «без разбора» в строке нет (владелец 21.11.2026): это внутренний учёт, а не факт о звонке;
   // неразобранные входящие — отдельным срезом «Без разбора» над списком.
   const staff = call.staff ?? null;
@@ -296,9 +298,10 @@ function MhIncomingRow({ call, royal = false }: { call: IncomingCallRow; royal?:
         </>}
         // Кнопка звонка одного вида (владелец 21.11.2026): у незнакомого номера карточки нет,
         // CRM ему не позвонит — бледной неработающей трубки не рисуем, «в базе нет» уже сказано.
-        action={!call.answered && call.client && (
+        details={conversation?.details}
+        action={conversation?.action ?? (!call.answered && call.client && (
           <CallClientButton clientId={call.client.id} phone={call.phone} variant="icon" label="Перезвонить" title="Перезвонить через CRM" className="ry-call-round" />
-        )}
+        ))}
       />
     );
   }
@@ -312,55 +315,59 @@ function MhIncomingRow({ call, royal = false }: { call: IncomingCallRow; royal?:
   ].filter(Boolean) as string[];
 
   return (
-    <div className="row">
-      <DirPlate
-        dir={call.answered ? "in" : "missed"}
-        label={call.answered ? "Входящий" : "Пропущенный входящий"}
-      />
-      <span className="b">
-        <span className="n">
-          <span className="nm">
-            {call.client ? (
-              <Link className="lk" to={`/clients/${call.client.shortId}`}>
-                {name}
-              </Link>
-            ) : (
-              name
-            )}
-          </span>
-          <CallSourceMark source={call.source} brand={call.brand} look="chip-xs" />
-          {call.irrelevant && <span className="chip lav xs">не по делу</span>}
-          {staff && <span className="chip lav xs">свой номер, не клиент</span>}
-          {!call.answered && !staff &&
-            (call.callbackAgent ? (
-              <span className="chip warn xs">перезвонит {call.callbackAgent.fullName}</span>
-            ) : (
-              <span className="chip crit xs">никто не перезвонил</span>
-            ))}
-          {/* Бейдж «без перезвона» (Пачка 18, 12.09.2026) — см. Calls.tsx. */}
-          {call.missingCallback && <span className="chip crit xs">без перезвона {call.missedCallbackHours}ч+</span>}
-        </span>
-        <span className={call.answered ? "s" : "s crit"}>
-          {parts.map((p, i) => (
-            <span key={i} className="tx">
-              {i > 0 ? `· ${p}` : p}
-            </span>
-          ))}
-        </span>
-      </span>
-      {/* «Перезвонить» — только по пропущенному (правило владельца). */}
-      {!call.answered && (
-        <CallClientButton
-          clientId={call.client?.id}
-          phone={call.phone}
-          variant="full"
-          label="Перезвонить"
-          title="Перезвонить через CRM"
-          className="btn pill sm"
+    <>
+      <div className="row">
+        <DirPlate
+          dir={call.answered ? "in" : "missed"}
+          label={call.answered ? "Входящий" : "Пропущенный входящий"}
         />
-      )}
-      {!staff && <BlockCallerButton callId={call.id} known={!!call.client} />}
-    </div>
+        <span className="b">
+          <span className="n">
+            <span className="nm">
+              {call.client ? (
+                <Link className="lk" to={`/clients/${call.client.shortId}`}>
+                  {name}
+                </Link>
+              ) : (
+                name
+              )}
+            </span>
+            <CallSourceMark source={call.source} brand={call.brand} look="chip-xs" />
+            {call.irrelevant && <span className="chip lav xs">не по делу</span>}
+            {staff && <span className="chip lav xs">свой номер, не клиент</span>}
+            {!call.answered && !staff &&
+              (call.callbackAgent ? (
+                <span className="chip warn xs">перезвонит {call.callbackAgent.fullName}</span>
+              ) : (
+                <span className="chip crit xs">никто не перезвонил</span>
+              ))}
+            {/* Бейдж «без перезвона» (Пачка 18, 12.09.2026) — см. Calls.tsx. */}
+            {call.missingCallback && <span className="chip crit xs">без перезвона {call.missedCallbackHours}ч+</span>}
+          </span>
+          <span className={call.answered ? "s" : "s crit"}>
+            {parts.map((p, i) => (
+              <span key={i} className="tx">
+                {i > 0 ? `· ${p}` : p}
+              </span>
+            ))}
+          </span>
+        </span>
+          {conversation?.action}
+        {/* «Перезвонить» — только по пропущенному (правило владельца). */}
+        {!call.answered && (
+          <CallClientButton
+            clientId={call.client?.id}
+            phone={call.phone}
+            variant="full"
+            label="Перезвонить"
+            title="Перезвонить через CRM"
+            className="btn pill sm"
+          />
+        )}
+        {!staff && <BlockCallerButton callId={call.id} known={!!call.client} />}
+      </div>
+      {conversation?.details}
+    </>
   );
 }
 
@@ -1147,7 +1154,7 @@ function FeedRow({ call, royal = false }: { call: CallFeedRow; royal?: boolean }
   const outNoAnswer = call.kind === "OUT" && !!call.callAttempt && call.callAttempt !== "TALKED";
   const attemptLabel = outNoAnswer ? callAttemptLabel(call) : null;
   const missedLook = kind.dir === "missed" || outNoAnswer;
-  const expandable = call.kind === "OUT" && !outNoAnswer && (call.hasRecording || !!call.transcript || !!call.analysis);
+  const expandable = call.kind !== "MISSED" && !outNoAnswer && (call.hasRecording || !!call.transcript || !!call.analysis);
   const name = call.client ? clientDisplayName(call.client) : (call.staff ? `Сотрудник · ${call.staff.fullName}` : (call.phone ?? "Номера нет"));
   const analysis = call.analysis ?? null;
   const detailsId = `mfeed-${call.id}`;
@@ -1181,7 +1188,7 @@ function FeedRow({ call, royal = false }: { call: CallFeedRow; royal?: boolean }
         details={open && (
           <div className="ry-call-details" id={detailsId}>
             <CallDetails
-              interactionId={call.id}
+              interactionId={call.interactionId ?? call.id}
               createdAt={call.at}
               hasRecording={call.hasRecording}
               canHear={call.canHear}
@@ -1247,7 +1254,7 @@ function FeedRow({ call, royal = false }: { call: CallFeedRow; royal?: boolean }
       {open && (
         <div className="card-s" id={detailsId} style={{ margin: "0 14px 12px" }}>
           <CallDetails
-            interactionId={call.id}
+            interactionId={call.interactionId ?? call.id}
             createdAt={call.at}
             hasRecording={call.hasRecording}
             canHear={call.canHear}

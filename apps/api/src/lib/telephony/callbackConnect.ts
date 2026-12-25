@@ -172,7 +172,7 @@ const DIAL_CLOCK_SLACK_MS = 60_000;
 /** Сколько ждём итог набора просьбы, прежде чем признать его невидимым (как у обеих очередей автоперезвона). */
 export const CALLBACK_OUTCOME_WAIT_MS = 15 * 60_000;
 
-type CallbackDialFacts = { clientId: string | null; lastDialAt: Date | null; dialAttempts: number };
+type CallbackDialFacts = { clientId: string | null; lastDialAt: Date | null; lastInteractionId: string | null; dialAttempts: number };
 
 /**
  * ЧТО СТАНЦИЯ ЕЩЁ СДЕЛАЕТ С ПРОСЬБОЙ (25.12.2026, аудит часть 5, №8 и ревью). Одна дверь для трёх вопросов: набирать ли
@@ -191,10 +191,9 @@ export type CallbackDialState = "active" | "pending" | "talked" | "over";
 export async function callbackDialState(request: CallbackDialFacts, now: Date = new Date()): Promise<CallbackDialState> {
   // Станция не приняла ни одной команды: дозвона не было, повтор безопасен.
   if (!request.lastDialAt || request.dialAttempts === 0) return "active";
-  const last = request.clientId
+  const last = request.lastInteractionId && request.clientId
     ? await prisma.interaction.findFirst({
-        where: { clientId: request.clientId, type: "CALL", notes: { startsWith: CALLBACK_CALL_NOTE_PREFIX }, createdAt: { gte: new Date(request.lastDialAt.getTime() - DIAL_CLOCK_SLACK_MS) } },
-        orderBy: { createdAt: "desc" },
+        where: { id: request.lastInteractionId, clientId: request.clientId, type: "CALL" },
         select: { callAttempt: true },
       })
     : null;
@@ -223,7 +222,7 @@ export async function callbackDialAllowed(request: CallbackDialFacts, now: Date 
 export async function callbackHoldFor(clientId: string | null, tail: string, now: Date = new Date()): Promise<"busy" | "wait" | "free"> {
   const open = await prisma.callbackRequest.findMany({
     where: { doneAt: null, OR: [{ phone: { endsWith: tail } }, ...(clientId ? [{ clientId }] : [])] },
-    select: { clientId: true, lastDialAt: true, dialAttempts: true, channel: true, byClientRequest: true, autoEndedAt: true },
+    select: { clientId: true, lastDialAt: true, lastInteractionId: true, dialAttempts: true, channel: true, byClientRequest: true, autoEndedAt: true },
     take: 20,
   });
   let hold: "wait" | "free" = "free";
@@ -247,7 +246,7 @@ export async function handOverExhaustedCallbacks(now: Date = new Date()): Promis
     where: { doneAt: null, autoEndedAt: null, lastDialAt: { not: null }, byClientRequest: true, channel: { in: [...OPERATOR_CALLBACK_CHANNELS] } },
     orderBy: { requestedAt: "asc" },
     take: 50,
-    select: { id: true, clientId: true, phone: true, lastDialAt: true, dialAttempts: true },
+    select: { id: true, clientId: true, phone: true, lastDialAt: true, lastInteractionId: true, dialAttempts: true },
   });
   let handed = 0;
   for (const row of rows) {
@@ -334,9 +333,10 @@ export async function connectCallbackToOperator(requestId: string): Promise<Call
 
       // Время набора пишем ДО команды станции и условно: второй параллельный вызов по той же просьбе увидит чужую
       // отметку и не наберёт, а сбой базы после набора не приведёт к повтору каждые 10 минут.
+    const dialAt = new Date();
       const claimed = await prisma.callbackRequest.updateMany({
         where: { id: request.id, doneAt: null, lastDialAt: request.lastDialAt },
-        data: { lastDialAt: new Date(), dialAttempts: { increment: 1 } },
+      data: { lastDialAt: dialAt, lastInteractionId: null, dialAttempts: { increment: 1 } },
       });
       if (claimed.count === 0) return "too_soon";
 
@@ -349,10 +349,19 @@ export async function connectCallbackToOperator(requestId: string): Promise<Call
       });
       if (dialed.outcome !== "connected") {
         // Станция не набрала: предел наборов это не тратит, пауза остаётся.
-        await prisma.callbackRequest.updateMany({ where: { id: request.id }, data: { dialAttempts: { decrement: 1 } } });
+      await prisma.callbackRequest.updateMany({
+        where: { id: request.id, lastDialAt: dialAt },
+        data: { dialAttempts: { decrement: 1 }, lastInteractionId: request.lastInteractionId },
+      });
         return dialed.outcome;
       }
       // Просьба остаётся открытой: закроет её итог разговора (closeSettledCallbackRequests), а не гудок в трубке.
+    if (dialed.interactionId) {
+      await prisma.callbackRequest.updateMany({
+        where: { id: request.id, lastDialAt: dialAt },
+        data: { lastInteractionId: dialed.interactionId },
+      });
+    }
       return "connected";
     } finally {
       endOrigination(operator.id);
@@ -393,7 +402,7 @@ export async function autoConnectDueCallback(): Promise<CallbackConnectOutcome |
       channel: { in: [...OPERATOR_CALLBACK_CHANNELS] },
     },
     orderBy: { requestedAt: "asc" },
-    select: { id: true, clientId: true, phone: true, lastDialAt: true, dialAttempts: true },
+    select: { id: true, clientId: true, phone: true, lastDialAt: true, lastInteractionId: true, dialAttempts: true },
     // Небольшой запас: карточка могла уехать в Корзину, пока просьба ждала
     // очереди (27.08.2026) — без этого крон дозванивался бы до удалённых людей.
     // CallbackRequest.clientId — обычная строка без relation (см. schema.prisma),

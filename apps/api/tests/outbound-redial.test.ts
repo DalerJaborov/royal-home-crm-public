@@ -170,6 +170,38 @@ describe("задача агенту и рубильник", () => {
 });
 
 describe("звонок: сначала агент", () => {
+  it.each([false, true])("после PATCH старый номер не набирается, сначала клиент = %s", async (clientFirst) => {
+    const { app } = await import("../src/app.js");
+    const { signAccessToken } = await import("../src/auth/jwt.js");
+    const { default: request } = await import("supertest");
+    const director = await prisma.agent.create({ data: {
+      fullName: "Тест правки", role: "DIRECTOR", passwordHash: "x", phone: `+99297${stamp}0${Number(clientFirst)}`,
+    } });
+    madeAgents.push(director.id);
+    await setSettings({ outboundRedialClientFirst: clientFirst });
+    const c = await client();
+    await dueRow(c);
+    const token = signAccessToken({ sub: director.id, role: "DIRECTOR" });
+    await request(app).patch(`/api/v1/clients/${c.id}`).set("Authorization", `Bearer ${token}`)
+      .send({ phone: c.phone.replace("+99290", "+99292") }).expect(200);
+    expect(await runOutboundRedialTick(DAY)).toBe("closed");
+    expect(dialMock).not.toHaveBeenCalled();
+    expect(clientFirstMock).not.toHaveBeenCalled();
+    expect(await rowFor(c.id)).toMatchObject({ closedReason: "phone_changed", attempts: 0 });
+    expect((await taskOf(c.id))?.nextAction).toContain("Номер изменился");
+  });
+
+  it.each(["extraPhones", "whatsappPhone"])("номер остался в %s", async field => {
+    const c = await client();
+    await dueRow(c);
+    const other = c.phone.replace("+99290", "+99292");
+    await prisma.client.update({ where: { id: c.id }, data: {
+      phone: other, ...(field === "extraPhones" ? { extraPhones: [c.phone] } : { whatsappPhone: c.phone }),
+    } });
+    expect(await runOutboundRedialTick(DAY)).toBe("dialed");
+    expect(dialMock.mock.calls[0][0].phone).toBe(c.phone);
+  });
+
   it("звонит агенту этого клиента (не дежурному), с пометкой автодозвона", async () => {
     const c = await client();
     const row = await dueRow(c);
@@ -345,6 +377,18 @@ describe("итоги попыток", () => {
     const row = await dueRow(c, { reason, attempts: 1, lastAttemptAt: min(DAY, -5), mode: "agent_first", ...extra });
     return { c, row };
   }
+  it("повтор переносит задачу и сохраняет заметку агента", async () => {
+    const { c, row } = await dialedRow("NOANSWER");
+    const notes = `Уточнить цену ${row.id}`;
+    const original = await prisma.interaction.create({ data: {
+      clientId: c.id, agentId, actorKind: "AGENT", type: "CALL", outcome: "NO_ANSWER", notes,
+      nextAction: "Перезвонить", nextActionDate: DAY, autoTaskKind: "no_answer_retry",
+    } });
+    await recordOutboundRedialOutcome({ redialId: row.id, outcome: "no_answer", dialStatus: "NOANSWER" });
+    await runOutboundRedialTick(DAY);
+    expect(await taskOf(c.id)).toMatchObject({ id: original.id, notes, nextActionDate: min(row.lastAttemptAt!, 120) });
+  });
+
   it("клиент не ответил: следующий звонок по паузам причины (не ответил: 2 часа), задача обновлена", async () => {
     const { c, row } = await dialedRow("NOANSWER");
     await recordOutboundRedialOutcome({ redialId: row.id, outcome: "no_answer", dialStatus: "NOANSWER" });
