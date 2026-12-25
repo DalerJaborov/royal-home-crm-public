@@ -76,7 +76,7 @@ export const OPERATOR_PHRASE_KEYS = [
   // «Есть что-нибудь за 400 000?» (живые случаи 24.12.2026): честный ответ из живого каталога (lib/operatorCatalogAnswer.ts) —
   // есть (номер и два факта), точно такого нет и ближайший, нет совсем, каталог недоступен; «вы строите дома?» — кто мы;
   // «дам номер другого человека» — просим ЕГО номер, а не свой; вопрос без готового ответа — честное «скажет специалист».
-  "catalog_match", "catalog_nearest", "catalog_none", "catalog_none_budget", "catalog_unknown", "developer_answer", "other_person_ask", "third_party_received", "honest_by_specialist",
+  "catalog_match", "catalog_nearest", "catalog_none", "catalog_none_budget", "catalog_unknown", "catalog_districts", "developer_answer", "other_person_ask", "third_party_received", "honest_by_specialist",
   // Номер с неверным числом цифр (24.12.2026, «+992» и восемь цифр): не «номер получил», а вежливая просьба проверить номер.
   "phone_check_short", "phone_check_other",
   // «Где ваш офис?», «адрестон партоен» (аудит личек 09.12.2026): адрес офиса агентства.
@@ -330,6 +330,9 @@ export interface Understanding {
   catalogQuestion?: boolean;
   /** Что именно спросили у каталога (только названное клиентом). */
   catalogQuery?: OperatorCatalogQuery;
+  /** «В каких районах у вас есть?», «кадом ноҳия доред?» (код, 25.12.2026): районы наличия. Ход меняется, только когда каталог
+   *  назвал районы (understand.ts::districtsTurn); каталог пуст, выключен или молчит — прежний ответ. */
+  districtsQuery?: OperatorCatalogQuery;
   /** «Сначала узнать, потом номер», «аввал гӯед, баъд рақам» (код, 24.12.2026): в этом ходе номер не просим. */
   answerFirst?: boolean;
   /** «Дам номер другого человека, который хочет купить» (код, 24.12.2026): просим ЕГО номер, свой не просим. */
@@ -480,6 +483,8 @@ export interface OperatorContext {
 export type OperatorCatalogFacts =
   | { status: "match" | "nearest"; id: number; what: { ru: string; tg: string }; price: { ru: string; tg: string } }
   /** `none_budget` — названа сумма, а ближе всего дороже неё больше чем на OPERATOR_NEAREST_OVER_BUDGET (20%): объект не называем. */
+  /** Районы наличия (не больше OPERATOR_DISTRICTS_MAX), где больше вариантов — первым. Число объектов вслух не говорим. */
+  | { status: "districts"; districts: { ru: readonly string[]; tg: readonly string[] } }
   | { status: "any" | "none" | "none_budget" | "unavailable" };
 
 /** Что клиент спросил у каталога: только названное им самим (код, ai/operator/turnAsks.ts). */
@@ -497,6 +502,8 @@ export interface OperatorCatalogQuery {
   districtName?: string | null;
   placeText?: string | null;
   renovation?: "with" | "without" | null;
+  /** Спросили, в каких районах есть (а не какой объект): ответ — `districts`. */
+  districts?: boolean;
 }
 
 export interface OperatorStepOut { key: PhraseKey; vars: PhraseVars; variant: number }
