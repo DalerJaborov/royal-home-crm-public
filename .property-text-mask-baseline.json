@@ -1312,8 +1312,8 @@
     },
     "apps/api/src/routes/properties/crud.ts": {
       "count": 10,
-      "danger": 36,
-      "reason": "учтено при вводе сторожа: ответ REST"
+      "danger": 38,
+      "reason": "учтено при вводе сторожа: ответ REST; +2 (26.12.2026) этап и ссылка Instagram из формы идут только в проверку перехода по базе (statusStillAllowed), наружу не выходят"
     },
     "apps/api/src/routes/properties/deleteRequests.ts": {
       "count": 2,

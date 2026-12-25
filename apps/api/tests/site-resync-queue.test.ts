@@ -79,7 +79,8 @@ describe("site resync queue delivery", () => {
       return ok(item);
     });
     await syncPropertiesToSite([property], "publish");
-    await runBackgroundJobsTick();
+    // За один тик очередь может взять чужие задания: в общей базе их оставляют другие тесты.
+    for (let i = 0; i < 10 && sent.length < 2; i++) await runBackgroundJobsTick();
     expect(sent).toEqual(["publish", "unpublish"]);
     expect((await prisma.property.findUniqueOrThrow({ where: { id: propertyId } })).publishedOnSite).toBe(false);
   });

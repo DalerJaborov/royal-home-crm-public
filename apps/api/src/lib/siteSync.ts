@@ -407,7 +407,9 @@ async function confirmSitePublication(
 }
 
 async function sendSiteItems(items: unknown[]): Promise<SiteSyncResult> {
-  if (!SITE_SYNC_URL || !SITE_SYNC_API_KEY) return { ok: false, error: "Синхронизация с сайтом не настроена", retryable: false };
+  if (!SITE_SYNC_URL || !SITE_SYNC_API_KEY) {
+    return { ok: false, error: "Синхронизация с сайтом не настроена", retryable: false };
+  }
 
   // 8с фиксированного таймаута хватало на 1 объект, но при массовой публикации
   // (до 50 сразу) сайт обрабатывает их последовательно (транзакция на объект) —

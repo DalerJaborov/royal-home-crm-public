@@ -878,7 +878,7 @@ async function createPropertyImpl(req: PropertyCreateInput) {
        * нужно только после того, как переезд подтверждён.
        */
       if (property.status === "AWAITING_PHOTOS" && property.photos.length >= MIN_PROPERTY_PHOTOS) {
-        const next = await advanceAfterPhotos(property);
+        const next = await advanceAfterPhotos({ id: property.id, offSite: property.offSite });
         if (next) property.status = next;
       }
     }
@@ -1315,7 +1315,7 @@ crudRouter.patch("/:id", requireAuth, async (req, res) => {
     ({ updated, priceBefore, priceDelivery } = await prisma.$transaction(async (tx) => {
       // The price, its audit record and outbound work use the same locked predecessor.
       if (data.status !== undefined) {
-        if (!await statusStillAllowed(tx, existing, data.status, can(req, "properties.moderate"), data.instagramUrl)) {
+        if (!await statusStillAllowed(tx, { id: existing.id, status: existing.status }, data.status, can(req, "properties.moderate"), data.instagramUrl)) {
           throw new PropertyConflictError();
         }
       } else if (writesPrice) await tx.$queryRaw`SELECT id FROM "Property" WHERE id = ${existing.id} FOR NO KEY UPDATE`;

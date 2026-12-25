@@ -36,7 +36,8 @@ const { trackCall, resetCalls } = await import("../src/lib/telephony/callTracker
  */
 
 const runId = Date.now();
-const clientPhone = `+9929${String(runId).slice(-8)}`;
+// Свой префикс: восемь цифр времени каждые сутки совпадали с номерами агентов ниже.
+const clientPhone = `+99291${String(runId).slice(-7)}`;
 let agentId = "";
 let clientId = "";
 let directorId = "";

@@ -16,11 +16,11 @@
   "paths": 835,
   "cron": 176,
   "jobs": 40,
-  "conditions": 4835,
-  "untranslatedUnique": 600,
-  "untranslatedTotal": 749,
-  "partialUnique": 1289,
-  "translatedShare": 85
+  "conditions": 4843,
+  "untranslatedUnique": 603,
+  "untranslatedTotal": 752,
+  "partialUnique": 1287,
+  "translatedShare": 84
  },
  "untranslated": [
   "!(\"deal\" in outcome)",
@@ -90,6 +90,7 @@
   "!availabilityOf(agent).pausedUntil",
   "!await assignmentSourceEpochIsCurrent(prisma, { clientId: row.clientId, subjectAgentId: row.agentId, assignme…",
   "!await current(row, true)",
+  "!await statusStillAllowed(tx, { id: existing.id, status: existing.status }, data.status, can(req, \"properties…",
   "!beforeTurn && !(await customerConversationSettled(conversation.id))",
   "!beginOrigination(req.agent!.id)",
   "!body.id && !body.token?.trim()",
@@ -102,7 +103,6 @@
   "!client || (await resolveClientCardAccess(req, client)) !== \"full\"",
   "!client || client.customerIntakeActionId !== actionId || client.deletedAt",
   "!client.requirementsNotes?.trim()",
-  "!clientPropertyEligible(c, facts, money, policy)",
   "!commandFailed(res, err)",
   "!commandFailed(res, error)",
   "!confirmedClientIntents(client).buys",
@@ -248,6 +248,7 @@
   "Object.keys(extraPostIds).length > 0",
   "[\"giphyApiKey\", \"shabnamStickerSets\"].some((k) => Object.prototype.hasOwnProperty.call(req.body ?? {}, k)) &&…",
   "accountsCache && Date.now() - accountsCache.fetchedAt < 30 * 60 * 1000",
+  "action === \"unsold\" && properties.some(p => p.deletedAt || p.offSite || !p.publishedOnSite || ![\"AVAILABLE\", …",
   "action === 'facts' && properties.some(p => p.offSite || p.deletedAt || !p.publishedOnSite || !isSiteListedSta…",
   "actions.some((a) => (a.status !== \"PENDING\" && a.status !== \"EXPIRED\") || a.expiresAt > now)",
   "agent.id === actor.id",
@@ -264,6 +265,7 @@
   "attempted >= LAYOUT_MIN_SAMPLE && layoutBad / attempted > LAYOUT_BAD_RATIO",
   "await abortLocalUploadSession(s.id)",
   "await abortLocalUploadSession(session.id)",
+  "await advanceAfterPhotos(property) === \"PENDING_REVIEW\"",
   "await agentHasCascadeHistory(targetId)",
   "await alertExpenseOverrun()",
   "await blockDuplicateFinalBeforePublish(property.id, property.shortId, diskPath)",
@@ -516,6 +518,7 @@
   "properties.length === MAX_PROPERTIES_PER_SWEEP",
   "properties.some((p) => !p.district)",
   "properties.some((p) => p.currency === \"USD\")",
+  "properties.some(p => !isSiteListedStatus(p.status) || (p.deletedAt && mode !== \"restore\"))",
   "property && property.currency !== existing.currency",
   "property.clipVideoUrl && property.clipVideoUrl !== targetUrl",
   "property.deletedAt && !canOpenTrashedPropertyPage({ agentId: req.agent!.id, can: (permission) => can(req, per…",
@@ -44172,10 +44175,25 @@
      ]
     },
     {
-     "t": "меняет: объект фото",
+     "t": "все изменения разом: либо всё, либо ничего",
      "k": "do",
-     "a": [],
-     "c": []
+     "a": [
+      "меняет: объект фото"
+     ],
+     "c": [
+      {
+       "t": "меняет: объект фото",
+       "k": "do",
+       "a": [],
+       "c": []
+      },
+      {
+       "t": "если есть количество",
+       "k": "if",
+       "a": [],
+       "c": []
+      }
+     ]
     },
     {
      "t": "если количество — «0»",
@@ -44917,9 +44935,10 @@
      ]
     },
     {
-     "t": "заводит: объект фото",
+     "t": "все изменения разом: либо всё, либо ничего",
      "k": "do",
      "a": [
+      "заводит: объект фото",
       "запись в журнал ошибок"
      ],
      "c": [
@@ -44943,9 +44962,11 @@
        ]
       },
       {
-       "t": "заводит: объект фото",
+       "t": "все изменения разом: либо всё, либо ничего",
        "k": "do",
-       "a": [],
+       "a": [
+        "заводит: объект фото"
+       ],
        "c": []
       }
      ]
@@ -45062,33 +45083,28 @@
      "raw": "created.length > 0 && !property.offSite && property.status !== \"PENDING_REVIEW\" && property.status !== \"AWAIT…"
     },
     {
+     "t": "если заведён количество больше 0",
+     "k": "if",
+     "a": [],
+     "c": []
+    },
+    {
      "t": "если created.length > 0 && property.status === \"AWAITING_PHOTOS\" && currentCount + created.length >= MIN_PROPERTY_…",
      "k": "if",
      "a": [],
      "c": [
       {
-       "t": "меняет: объект",
-       "k": "do",
-       "a": [],
-       "c": []
-      },
-      {
-       "t": "если нет: off сайт",
+       "t": "если await advanceAfterPhotos(property) === \"PENDING_REVIEW\"",
        "k": "if",
        "a": [],
-       "c": []
+       "c": [],
+       "raw": "await advanceAfterPhotos(property) === \"PENDING_REVIEW\""
       }
      ],
      "raw": "created.length > 0 && property.status === \"AWAITING_PHOTOS\" && currentCount + created.length >= MIN_PROPERTY_…"
     },
     {
      "t": "если заведён количество больше 0 и статус (объект) — «PENDING_REVIEW»",
-     "k": "if",
-     "a": [],
-     "c": []
-    },
-    {
-     "t": "если заведён количество больше 0",
      "k": "if",
      "a": [],
      "c": []
@@ -47541,9 +47557,11 @@
      ]
     },
     {
-     "t": "удаляет: объект видео",
+     "t": "все изменения разом: либо всё, либо ничего",
      "k": "do",
-     "a": [],
+     "a": [
+      "удаляет: объект видео"
+     ],
      "c": []
     },
     {
@@ -47762,9 +47780,10 @@
      "a": [],
      "c": [
       {
-       "t": "удаляет: видео загрузка сеанс",
+       "t": "все изменения разом: либо всё, либо ничего",
        "k": "do",
        "a": [
+        "удаляет: видео загрузка сеанс",
         "заводит: объект видео"
        ],
        "c": [
@@ -47800,10 +47819,13 @@
          "a": [],
          "c": [
           {
-           "t": "заводит: объект видео",
+           "t": "все изменения разом: либо всё, либо ничего",
            "k": "do",
-           "a": [],
-           "c": []
+           "a": [
+            "заводит: объект видео"
+           ],
+           "c": [],
+           "more": true
           }
          ]
         },
@@ -47839,12 +47861,6 @@
         {
          "t": "удаляет: видео загрузка сеанс",
          "k": "do",
-         "a": [],
-         "c": []
-        },
-        {
-         "t": "если нет: is montajer source",
-         "k": "if",
          "a": [],
          "c": []
         },
@@ -48688,6 +48704,12 @@
          "c": []
         }
        ]
+      },
+      {
+       "t": "если есть заведён количество",
+       "k": "if",
+       "a": [],
+       "c": []
       }
      ]
     },
@@ -48720,7 +48742,21 @@
      "t": "если заведён количество больше 0",
      "k": "if",
      "a": [],
-     "c": []
+     "c": [
+      {
+       "t": "внутри этого шага",
+       "k": "do",
+       "a": [],
+       "c": [
+        {
+         "t": "если есть ожидает",
+         "k": "if",
+         "a": [],
+         "c": []
+        }
+       ]
+      }
+     ]
     },
     {
      "t": "если заведён количество больше 0",
@@ -49347,8 +49383,23 @@
        ],
        "c": [
         {
-         "t": "если есть writes цена",
+         "t": "если статус задан",
          "k": "if",
+         "a": [],
+         "c": [
+          {
+           "t": "если !await statusStillAllowed(tx, { id: existing.id, status: existing.status }, data.status, can(req, \"properties…",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "raw": "!await statusStillAllowed(tx, { id: existing.id, status: existing.status }, data.status, can(req, \"properties…",
+           "more": true
+          }
+         ]
+        },
+        {
+         "t": "иначе если есть writes цена",
+         "k": "elseif",
          "a": [],
          "c": []
         },
@@ -49689,10 +49740,17 @@
      "a": [],
      "c": [
       {
-       "t": "меняет: объект",
-       "k": "do",
+       "t": "если действие — «unpublish»",
+       "k": "if",
        "a": [],
-       "c": []
+       "c": [
+        {
+         "t": "меняет: объект",
+         "k": "do",
+         "a": [],
+         "c": []
+        }
+       ]
       }
      ]
     },
@@ -91794,10 +91852,24 @@
        "raw": "action === 'facts' && properties.some(p => p.offSite || p.deletedAt || !p.publishedOnSite || !isSiteListedSta…"
       },
       {
+       "t": "если action === \"unsold\" && properties.some(p => p.deletedAt || p.offSite || !p.publishedOnSite || ![\"AVAILABLE\", …",
+       "k": "if",
+       "a": [],
+       "c": [],
+       "raw": "action === \"unsold\" && properties.some(p => p.deletedAt || p.offSite || !p.publishedOnSite || ![\"AVAILABLE\", …"
+      },
+      {
        "t": "если действие — «publish»",
        "k": "if",
        "a": [],
        "c": [
+        {
+         "t": "если properties.some(p => !isSiteListedStatus(p.status) || (p.deletedAt && mode !== \"restore\"))",
+         "k": "if",
+         "a": [],
+         "c": [],
+         "raw": "properties.some(p => !isSiteListedStatus(p.status) || (p.deletedAt && mode !== \"restore\"))"
+        },
         {
          "t": "если off сайт ones количество больше 0",
          "k": "if",
@@ -91862,61 +91934,22 @@
        ]
       },
       {
-       "t": "пробует сделать",
-       "k": "try",
+       "t": "если не получилось",
+       "k": "if",
        "a": [],
-       "c": [
-        {
-         "t": "запрос наружу (fetch)",
-         "k": "do",
-         "a": [],
-         "c": []
-        },
-        {
-         "t": "если нет: получилось",
-         "k": "if",
-         "a": [],
-         "c": [
-          {
-           "t": "всё хорошо, отвечает данными",
-           "k": "do",
-           "a": [],
-           "c": []
-          },
-          {
-           "t": "запись в журнал ошибок",
-           "k": "do",
-           "a": [],
-           "c": []
-          }
-         ]
-        },
-        {
-         "t": "всё хорошо, отвечает данными",
-         "k": "do",
-         "a": [],
-         "c": []
-        },
-        {
-         "t": "если нет: success",
-         "k": "if",
-         "a": [],
-         "c": []
-        }
-       ]
+       "c": []
       },
       {
-       "t": "если не получилось",
-       "k": "catch",
+       "t": "если действие — «unsold»",
+       "k": "if",
        "a": [],
-       "c": [
-        {
-         "t": "запись в журнал ошибок",
-         "k": "do",
-         "a": [],
-         "c": []
-        }
-       ]
+       "c": []
+      },
+      {
+       "t": "если действие не «publish»",
+       "k": "if",
+       "a": [],
+       "c": []
       }
      ]
     },
@@ -92237,53 +92270,17 @@
        "c": []
       },
       {
-       "t": "если candidates количество — «200»",
-       "k": "if",
-       "a": [],
-       "c": [
-        {
-         "t": "запись в журнал ошибок",
-         "k": "do",
-         "a": [],
-         "c": []
-        }
-       ]
-      },
-      {
-       "t": "если candidates количество — «0»",
-       "k": "if",
-       "a": [],
-       "c": []
-      },
-      {
        "t": "и так по каждому",
        "k": "loop",
        "a": [],
        "c": [
         {
-         "t": "если !clientPropertyEligible(c, facts, money, policy)",
-         "k": "if",
-         "a": [],
-         "c": [],
-         "raw": "!clientPropertyEligible(c, facts, money, policy)"
-        }
-       ]
-      },
-      {
-       "t": "если with distance количество — «0»",
-       "k": "if",
-       "a": [],
-       "c": []
-      },
-      {
-       "t": "пробует сделать",
-       "k": "try",
-       "a": [],
-       "c": [
-        {
          "t": "все изменения разом: либо всё, либо ничего",
          "k": "do",
-         "a": [],
+         "a": [
+          "push-уведомление",
+          "запись в журнал ошибок"
+         ],
          "c": [
           {
            "t": "и так по каждому",
@@ -92298,53 +92295,6 @@
            "a": [],
            "c": [],
            "more": true
-          }
-         ]
-        }
-       ]
-      },
-      {
-       "t": "если не получилось",
-       "k": "catch",
-       "a": [],
-       "c": [
-        {
-         "t": "запись в журнал ошибок",
-         "k": "do",
-         "a": [],
-         "c": []
-        }
-       ]
-      },
-      {
-       "t": "если в notify количество — «0»",
-       "k": "if",
-       "a": [],
-       "c": []
-      },
-      {
-       "t": "и так по каждому",
-       "k": "loop",
-       "a": [],
-       "c": []
-      },
-      {
-       "t": "и так по каждому",
-       "k": "loop",
-       "a": [],
-       "c": [
-        {
-         "t": "push-уведомление",
-         "k": "do",
-         "a": [
-          "запись в журнал ошибок"
-         ],
-         "c": [
-          {
-           "t": "запись в журнал ошибок",
-           "k": "do",
-           "a": [],
-           "c": []
           }
          ]
         }
@@ -94320,6 +94270,33 @@
      "k": "do",
      "a": [],
      "c": [
+      {
+       "t": "если есть remove",
+       "k": "if",
+       "a": [],
+       "c": [
+        {
+         "t": "если есть опубликованные on сайт и нет: удалён at и нет: off сайт и это сайт listed статус",
+         "k": "if",
+         "a": [],
+         "c": [
+          {
+           "t": "если статус (объект) — «SOLD»",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          }
+         ]
+        },
+        {
+         "t": "меняет: объект",
+         "k": "do",
+         "a": [],
+         "c": []
+        }
+       ]
+      },
       {
        "t": "если нет: опубликованные on сайт",
        "k": "if",

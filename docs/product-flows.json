@@ -2,7 +2,7 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 835,
-  "forks": 4874,
+  "forks": 4882,
   "mounts": 93,
   "cron": 176,
   "jobs": 40,
@@ -54216,11 +54216,36 @@
     },
     {
      "k": "do",
-     "t": "const claimed = await prisma.propertyPhoto.updateMany({ where: { id: photo.id, enhancedUrl: photo.enhancedUrl…",
+     "t": "const claimed = await prisma.$transaction(async tx",
      "a": [
+      "всё внутри — одной транзакцией",
       "меняет в базе: propertyPhoto"
      ],
-     "c": []
+     "c": [
+      {
+       "k": "do",
+       "t": "const updated = await tx.propertyPhoto.updateMany({ where: { id: photo.id, enhancedUrl: photo.enhancedUrl, en…",
+       "a": [
+        "меняет в базе: propertyPhoto"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "updated.count",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "await resetSourceApproval(tx, property.id, \"photos\");",
+         "a": [
+          "зовёт resetSourceApproval()"
+         ],
+         "c": []
+        }
+       ]
+      }
+     ]
     },
     {
      "k": "if",
@@ -54842,14 +54867,6 @@
     },
     {
      "k": "do",
-     "t": "void notifySourceFilesChanged(property.id, \"photos\", \"удалено 1\", req.agent!.id);",
-     "a": [
-      "зовёт notifySourceFilesChanged()"
-     ],
-     "c": []
-    },
-    {
-     "k": "do",
      "t": "res.status(204).send();",
      "a": [
       "ответ 204"
@@ -55356,6 +55373,7 @@
      "k": "do",
      "t": "const createdPhotos = await mapWithConcurrency(toProcess, PHOTO_UPLOAD_CONCURRENCY, async (item)",
      "a": [
+      "всё внутри — одной транзакцией",
       "создаёт в базе: propertyPhoto",
       "запись в журнал ошибок"
      ],
@@ -55392,8 +55410,9 @@
       },
       {
        "k": "do",
-       "t": "const photo = await prisma.propertyPhoto.create({ data: { propertyId: property.id, url: `/uploads/${filename}…",
+       "t": "const [photo, reset] = await prisma.$transaction([ prisma.propertyPhoto.create({ data: { propertyId: property…",
        "a": [
+        "всё внутри — одной транзакцией",
         "создаёт в базе: propertyPhoto"
        ],
        "c": []
@@ -55613,20 +55632,27 @@
     },
     {
      "k": "if",
-     "t": "created.length > 0 && property.status === \"AWAITING_PHOTOS\" && currentCount + created.length >= MIN_PROPERTY_…",
+     "t": "created.length > 0",
      "a": [],
      "c": [
       {
        "k": "do",
-       "t": "await prisma.property.update({ where: { id: property.id }, data: { status: nextStatus, stageEnteredAt: new Da…",
+       "t": "void notifySourceFilesChanged(property.id, \"photos\", `добавлено ${created.length}`, req.agent!.id, createdPho…",
        "a": [
-        "меняет в базе: property"
+        "зовёт notifySourceFilesChanged()"
        ],
        "c": []
-      },
+      }
+     ]
+    },
+    {
+     "k": "if",
+     "t": "created.length > 0 && property.status === \"AWAITING_PHOTOS\" && currentCount + created.length >= MIN_PROPERTY_…",
+     "a": [],
+     "c": [
       {
        "k": "if",
-       "t": "!property.offSite",
+       "t": "await advanceAfterPhotos(property) === \"PENDING_REVIEW\"",
        "a": [],
        "c": [
         {
@@ -55651,21 +55677,6 @@
        "t": "void autoApproveIfRawReviewOff(property.id).catch((err)",
        "a": [
         "зовёт autoApproveIfRawReviewOff()"
-       ],
-       "c": []
-      }
-     ]
-    },
-    {
-     "k": "if",
-     "t": "created.length > 0",
-     "a": [],
-     "c": [
-      {
-       "k": "do",
-       "t": "void notifySourceFilesChanged(property.id, \"photos\", `добавлено ${created.length}`, req.agent!.id);",
-       "a": [
-        "зовёт notifySourceFilesChanged()"
        ],
        "c": []
       }
@@ -59309,8 +59320,9 @@
     },
     {
      "k": "do",
-     "t": "await prisma.propertyVideo.delete({ where: { id: video.id } });",
+     "t": "const [, reset] = await prisma.$transaction([ prisma.propertyVideo.delete({ where: { id: video.id } }), reset…",
      "a": [
+      "всё внутри — одной транзакцией",
       "удаляет в базе: propertyVideo"
      ],
      "c": []
@@ -59333,7 +59345,7 @@
     },
     {
      "k": "do",
-     "t": "void notifySourceFilesChanged(property.id, \"video\", `удалён ${video.filename}`, req.agent!.id);",
+     "t": "void notifySourceFilesChanged(property.id, \"video\", `удалён ${video.filename}`, req.agent!.id, reset.count > …",
      "a": [
       "зовёт notifySourceFilesChanged()"
      ],
@@ -59663,6 +59675,7 @@
        "t": "await runUploadCompletion({ req, res, sessionId: session.id, owner, what: session.purpose === \"HANDOFF\" ? \"ро…",
        "a": [
         "пробрасывает ошибку дальше",
+        "всё внутри — одной транзакцией",
         "удаляет в базе: videoUploadSession",
         "читает в базе: agent",
         "создаёт в базе: propertyVideo",
@@ -59812,11 +59825,36 @@
          "c": [
           {
            "k": "do",
-           "t": "video = await prisma.propertyVideo.create({ data: { propertyId: property.id, storageKey: session.storageKey, …",
+           "t": "video = await prisma.$transaction(async tx",
            "a": [
+            "всё внутри — одной транзакцией",
             "создаёт в базе: propertyVideo"
            ],
-           "c": []
+           "c": [
+            {
+             "k": "do",
+             "t": "const created = await tx.propertyVideo.create({ data: { propertyId: property.id, storageKey: session.storageK…",
+             "a": [
+              "создаёт в базе: propertyVideo"
+             ],
+             "c": []
+            },
+            {
+             "k": "if",
+             "t": "!isMontajerSource",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "approvalReset = (await resetSourceApproval(tx, property.id, \"video\")).count > 0;",
+               "a": [
+                "зовёт resetSourceApproval()"
+               ],
+               "c": []
+              }
+             ]
+            }
+           ]
           }
          ]
         },
@@ -59896,11 +59934,33 @@
          "c": [
           {
            "k": "do",
-           "t": "void revertToReviewAfterVideoUpload(property) .then(()",
+           "t": "void notifySourceFilesChanged(property.id, \"video\", \"добавлен 1\", req.agent!.id, approvalReset);",
            "a": [
-            "зовёт revertToReviewAfterVideoUpload()"
+            "зовёт notifySourceFilesChanged()"
            ],
            "c": []
+          },
+          {
+           "k": "do",
+           "t": "void revertToReviewAfterVideoUpload(property) .then(async (pending)",
+           "a": [],
+           "c": [
+            {
+             "k": "if",
+             "t": "pending",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "await autoApproveIfRawReviewOff(property.id);",
+               "a": [
+                "зовёт autoApproveIfRawReviewOff()"
+               ],
+               "c": []
+              }
+             ]
+            }
+           ]
           }
          ]
         },
@@ -59911,21 +59971,6 @@
           "зовёт logAudit()"
          ],
          "c": []
-        },
-        {
-         "k": "if",
-         "t": "!isMontajerSource",
-         "a": [],
-         "c": [
-          {
-           "k": "do",
-           "t": "void notifySourceFilesChanged(property.id, \"video\", \"добавлен 1\", req.agent!.id);",
-           "a": [
-            "зовёт notifySourceFilesChanged()"
-           ],
-           "c": []
-          }
-         ]
         },
         {
          "k": "do",
@@ -61255,6 +61300,21 @@
          "c": []
         }
        ]
+      },
+      {
+       "k": "if",
+       "t": "created.length",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "approvalReset = (await resetSourceApproval(tx, property.id, \"video\")).count > 0;",
+         "a": [
+          "зовёт resetSourceApproval()"
+         ],
+         "c": []
+        }
+       ]
       }
      ]
     },
@@ -61310,11 +61370,33 @@
      "c": [
       {
        "k": "do",
-       "t": "void revertToReviewAfterVideoUpload(property) .then(()",
+       "t": "void notifySourceFilesChanged(property.id, \"video\", `добавлено ${created.length}`, req.agent!.id, approvalRes…",
        "a": [
-        "зовёт revertToReviewAfterVideoUpload()"
+        "зовёт notifySourceFilesChanged()"
        ],
        "c": []
+      },
+      {
+       "k": "do",
+       "t": "void revertToReviewAfterVideoUpload(property) .then(async (pending)",
+       "a": [],
+       "c": [
+        {
+         "k": "if",
+         "t": "pending",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "await autoApproveIfRawReviewOff(property.id);",
+           "a": [
+            "зовёт autoApproveIfRawReviewOff()"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ]
       }
      ]
     },
@@ -61328,14 +61410,6 @@
        "t": "logAudit(req, \"PROPERTY_VIDEOS_ADDED\", \"Property\", property.id, { shortId: property.shortId, count: created.l…",
        "a": [
         "зовёт logAudit()"
-       ],
-       "c": []
-      },
-      {
-       "k": "do",
-       "t": "void notifySourceFilesChanged(property.id, \"video\", `добавлено ${created.length}`, req.agent!.id);",
-       "a": [
-        "зовёт notifySourceFilesChanged()"
        ],
        "c": []
       }
@@ -62266,6 +62340,28 @@
        "c": [
         {
          "k": "if",
+         "t": "data.status !== undefined",
+         "a": [],
+         "c": [
+          {
+           "k": "if",
+           "t": "!await statusStillAllowed(tx, { id: existing.id, status: existing.status }, data.status, can(req, \"properties…",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "throw new PropertyConflictError();",
+             "a": [
+              "ошибка PropertyConflictError"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "k": "elseif",
          "t": "writesPrice",
          "a": [],
          "c": [
@@ -62895,12 +62991,19 @@
      "a": [],
      "c": [
       {
-       "k": "do",
-       "t": "await prisma.property.updateMany({ where: { id: { in: okIds } }, data: { publishedOnSite: action === \"publish…",
-       "a": [
-        "меняет в базе: property"
-       ],
-       "c": []
+       "k": "if",
+       "t": "action === \"unpublish\"",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "await prisma.property.updateMany({ where: { id: { in: okIds } }, data: { publishedOnSite: false } });",
+         "a": [
+          "меняет в базе: property"
+         ],
+         "c": []
+        }
+       ]
       },
       {
        "k": "do",
@@ -127992,7 +128095,7 @@
          "c": [
           {
            "k": "do",
-           "t": "const pending = await prisma.somonSeenAdvert.findMany({ where: { status: \"PENDING\", baseline: false }, orderB…",
+           "t": "const pending = await prisma.somonSeenAdvert.findMany({ where: { status: \"PENDING\", baseline: false, OR: [{ p…",
            "a": [
             "читает в базе: somonSeenAdvert"
            ],
@@ -148198,9 +148301,39 @@
       },
       {
        "k": "if",
+       "t": "action === \"unsold\" && properties.some(p => p.deletedAt || p.offSite || !p.publishedOnSite || ![\"AVAILABLE\", …",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return { ok: false, error: \"Объект больше не в продаже\", retryable: false };",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
        "t": "action === \"publish\"",
        "a": [],
        "c": [
+        {
+         "k": "if",
+         "t": "properties.some(p => !isSiteListedStatus(p.status) || (p.deletedAt && mode !== \"restore\"))",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return { ok: false, error: \"Объект больше нельзя публиковать\", retryable: false };",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
         {
          "k": "if",
          "t": "offSiteOnes.length > 0",
@@ -148347,77 +148480,45 @@
        "c": []
       },
       {
-       "k": "try",
-       "t": "пробует",
+       "k": "if",
+       "t": "!result.ok",
        "a": [],
        "c": [
         {
          "k": "do",
-         "t": "const res = await fetch(`${SITE_SYNC_URL}/listings`, { method: \"POST\", headers: { \"Content-Type\": \"applicatio…",
+         "t": "return result;",
          "a": [
-          "запрос наружу (fetch)"
+          "дословно из кода"
          ],
          "c": []
-        },
-        {
-         "k": "if",
-         "t": "!res.ok",
-         "a": [],
-         "c": [
-          {
-           "k": "do",
-           "t": "const body = await res.json().catch(()",
-           "a": [
-            "ответ 200"
-           ],
-           "c": []
-          },
-          {
-           "k": "do",
-           "t": "void logSystemError(\"site-sync\", `Синхронизация объектов с сайтом отклонена: ${reason}`);",
-           "a": [
-            "запись в журнал ошибок"
-           ],
-           "c": []
-          }
-         ]
-        },
-        {
-         "k": "do",
-         "t": "const body = siteResponseSchema.safeParse(await res.json());",
-         "a": [
-          "ответ 200",
-          "проверяет данные схемой siteResponseSchema"
-         ],
-         "c": []
-        },
-        {
-         "k": "if",
-         "t": "!body.success",
-         "a": [],
-         "c": [
-          {
-           "k": "do",
-           "t": "return { ok: false, error: \"Сайт не подтвердил синхронизацию объектов\" };",
-           "a": [
-            "дословно из кода"
-           ],
-           "c": []
-          }
-         ]
         }
        ]
       },
       {
-       "k": "catch",
-       "t": "если сорвалось",
+       "k": "if",
+       "t": "action === \"unsold\"",
        "a": [],
        "c": [
         {
          "k": "do",
-         "t": "void logSystemError(\"site-sync\", `Синхронизация объектов с сайтом не удалась (${properties.length} объектов):…",
+         "t": "return confirmSitePublication(properties, result.results, \"refresh\");",
          "a": [
-          "запись в журнал ошибок"
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "action !== \"publish\"",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return result;",
+         "a": [
+          "дословно из кода"
          ],
          "c": []
         }
@@ -149243,98 +149344,25 @@
       },
       {
        "k": "do",
-       "t": "const candidates = await prisma.client.findMany({ where: { ...waiting, ...(sellerClientId ? { id: { not: sell…",
+       "t": "const pages = matchPages(200, \"asc\", (page)",
        "a": [
         "читает в базе: client"
        ],
        "c": []
       },
       {
-       "k": "if",
-       "t": "candidates.length === 200",
-       "a": [],
-       "c": [
-        {
-         "k": "do",
-         "t": "void logSystemError( \"matching\", `Автоподбор объекта №${property.shortId}: кандидатов-клиентов ≥200, список о…",
-         "a": [
-          "запись в журнал ошибок"
-         ],
-         "c": []
-        }
-       ]
-      },
-      {
-       "k": "if",
-       "t": "candidates.length === 0",
-       "a": [],
-       "c": [
-        {
-         "k": "do",
-         "t": "return;",
-         "a": [
-          "дальше не идёт, ничего не меняя"
-         ],
-         "c": []
-        }
-       ]
-      },
-      {
        "k": "loop",
-       "t": "для каждого: const c of candidates",
-       "a": [],
-       "c": [
-        {
-         "k": "if",
-         "t": "!clientPropertyEligible(c, facts, money, policy)",
-         "a": [],
-         "c": [
-          {
-           "k": "do",
-           "t": "continue;",
-           "a": [
-            "переходит к следующему"
-           ],
-           "c": []
-          }
-         ]
-        },
-        {
-         "k": "do",
-         "t": "const nearestPlace = hasPoint && c.desiredPlaces.length > 0 ? nearestDesiredPlace(propertyLat!, propertyLng!,…",
-         "a": [
-          "зовёт nearestDesiredPlace()"
-         ],
-         "c": []
-        }
-       ]
-      },
-      {
-       "k": "if",
-       "t": "withDistance.length === 0",
+       "t": "для каждого: ",
        "a": [],
        "c": [
         {
          "k": "do",
-         "t": "return;",
-         "a": [
-          "дальше не идёт, ничего не меняя"
-         ],
-         "c": []
-        }
-       ]
-      },
-      {
-       "k": "try",
-       "t": "пробует",
-       "a": [],
-       "c": [
-        {
-         "k": "do",
-         "t": "toNotify = await prisma.$transaction(async (tx)",
+         "t": "await (const candidates of pages) { const withDistance: Array<(typeof candidates)[number] & { nearestPlace: R…",
          "a": [
           "всё внутри — одной транзакцией",
-          "обращается к базе своим SQL"
+          "обращается к базе своим SQL",
+          "push-уведомление",
+          "запись в журнал ошибок"
          ],
          "c": [
           {
@@ -149413,108 +149441,6 @@
              "c": []
             }
            ]
-          }
-         ]
-        }
-       ]
-      },
-      {
-       "k": "catch",
-       "t": "если сорвалось",
-       "a": [],
-       "c": [
-        {
-         "k": "do",
-         "t": "console.error(\"[автоподбор] дедуп/запись хронологии:\", err instanceof Error ? err.message : err);",
-         "a": [
-          "пишет строку в журнал сервера"
-         ],
-         "c": []
-        },
-        {
-         "k": "do",
-         "t": "void logSystemError( \"matching\", `Автоподбор объекта №${property.shortId}: транзакция дедупа упала — ${err in…",
-         "a": [
-          "запись в журнал ошибок"
-         ],
-         "c": []
-        },
-        {
-         "k": "do",
-         "t": "return;",
-         "a": [
-          "дальше не идёт, ничего не меняя"
-         ],
-         "c": []
-        }
-       ]
-      },
-      {
-       "k": "if",
-       "t": "toNotify.length === 0",
-       "a": [],
-       "c": [
-        {
-         "k": "do",
-         "t": "return;",
-         "a": [
-          "дальше не идёт, ничего не меняя"
-         ],
-         "c": []
-        }
-       ]
-      },
-      {
-       "k": "loop",
-       "t": "для каждого: const client of toNotify",
-       "a": [],
-       "c": [
-        {
-         "k": "do",
-         "t": "void recordInterest(property.id, \"MATCH_SENT\", client.id);",
-         "a": [
-          "зовёт recordInterest()"
-         ],
-         "c": []
-        }
-       ]
-      },
-      {
-       "k": "loop",
-       "t": "для каждого: const client of deferred",
-       "a": [],
-       "c": [
-        {
-         "k": "do",
-         "t": "const distanceSuffix = client.nearestPlace ? ` — ${describeNearestPlace(client.nearestPlace)}` : \"\";",
-         "a": [
-          "зовёт describeNearestPlace()"
-         ],
-         "c": []
-        },
-        {
-         "k": "do",
-         "t": "void sendPushToAgent(client.assignedAgentId!, { title: client.isPriceDrop ? \"📍 Отложенному клиенту — снижена…",
-         "a": [
-          "push-уведомление",
-          "запись в журнал ошибок"
-         ],
-         "c": [
-          {
-           "k": "do",
-           "t": "console.error(\"[push] автоподбор нового объекта (отложенный):\", err);",
-           "a": [
-            "пишет строку в журнал сервера"
-           ],
-           "c": []
-          },
-          {
-           "k": "do",
-           "t": "void logSystemError( \"matching\", `Пуш отложенному клиенту №${client.shortId} по объекту №${property.shortId} …",
-           "a": [
-            "запись в журнал ошибок"
-           ],
-           "c": []
           }
          ]
         }
@@ -153796,7 +153722,7 @@
    "tree": [
     {
      "k": "do",
-     "t": "runSiteResyncAttempt(payload.propertyId, payload.context)",
+     "t": "runSiteResyncAttempt(payload.propertyId, payload.context, payload.remove)",
      "a": [
       "зовёт runSiteResyncAttempt()"
      ],
@@ -153808,6 +153734,59 @@
         "читает в базе: property"
        ],
        "c": []
+      },
+      {
+       "k": "if",
+       "t": "remove",
+       "a": [],
+       "c": [
+        {
+         "k": "if",
+         "t": "property?.publishedOnSite && !property.deletedAt && !property.offSite && isSiteListedStatus(property.status)",
+         "a": [],
+         "c": [
+          {
+           "k": "if",
+           "t": "property.status === \"SOLD\"",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "requireSiteAcknowledgement(await syncPropertiesToSite([property], \"sold\"), propertyId, context);",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "return;",
+           "a": [
+            "дальше не идёт, ничего не меняя"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "await prisma.property.updateMany({ where: { id: propertyId, OR: [{ deletedAt: { not: null } }, { offSite: tru…",
+         "a": [
+          "меняет в базе: property"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "return;",
+         "a": [
+          "дальше не идёт, ничего не меняя"
+         ],
+         "c": []
+        }
+       ]
       },
       {
        "k": "if",
@@ -153872,7 +153851,7 @@
       },
       {
        "k": "do",
-       "t": "const result = await syncPropertiesToSite([property], \"publish\");",
+       "t": "const result = property.status === \"SOLD\" ? await syncPropertiesToSite([property], \"sold\") : await syncProper…",
        "a": [
         "зовёт syncPropertiesToSite()"
        ],
