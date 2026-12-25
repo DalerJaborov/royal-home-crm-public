@@ -149,16 +149,16 @@ type TaskClient = ClientCardAccessFacts & {
 };
 
 export function presentTask<T extends {
-  id: string; client: TaskClient | null; type: string; createdAt: Date;
+  id: string; agentId?: string | null; client: TaskClient | null; type: string; createdAt: Date;
   nextActionDate: Date | null; completedAt: Date | null;
 }>(task: T, own: string | undefined, canSeePhone: boolean) {
   if (!task.client) return task;
   const { acceptedAt, assignedAgentId, deals, ...client } = task.client;
   const access = decideClientCardAccess(own, { acceptedAt, assignedAgentId }, deals.some(d => d.agentId === own));
   if (access === "full") return withMaskedClient({ ...task, client }, canSeePhone);
-  const { id, type, createdAt, nextActionDate, completedAt } = task;
+  const { id, agentId, type, createdAt, nextActionDate, completedAt } = task;
   return withMaskedClient({
-    id, type, createdAt, nextActionDate, completedAt, clientId: client.id, property: null,
+    id, agentId, type, createdAt, nextActionDate, completedAt, clientId: client.id, property: null,
     client: { id: client.id, shortId: client.shortId, fullName: client.fullName, phone: client.phone },
     notes: "", nextAction: null,
   }, false);

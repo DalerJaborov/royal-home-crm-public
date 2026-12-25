@@ -1,7 +1,7 @@
 import { prisma } from "../db.js";
 import { logTimeline, type TimelineActor, type TimelineTx } from "./timeline.js";
 import type { InteractionType } from "../generated/prisma/client.js";
-import { absorbIntoMustReach, MUST_REACH_ABSORBED_KINDS, taskAssigneeWhere } from "./mustReachTask.js";
+import { absorbIntoMustReach, MUST_REACH_ABSORBED_KINDS, ownOrUnassignedTaskWhere } from "./mustReachTask.js";
 
 /**
  * ДЕДУП И АВТОЗАКРЫТИЕ АВТОЗАДАЧ (21.09.2026).
@@ -138,7 +138,7 @@ export async function upsertAutoTask(input: UpsertAutoTaskInput): Promise<Upsert
   if (absorbed) return { interactionId: absorbed, created: false };
   const existing = await db.interaction.findFirst({
     where: { clientId: input.clientId, autoTaskKind: input.kind, nextAction: { not: null }, completedAt: null, taskCancelledAt: null,
-      ...(addressee && MUST_REACH_ABSORBED_KINDS.has(input.kind) ? taskAssigneeWhere(addressee) : {}),
+      ...(addressee && MUST_REACH_ABSORBED_KINDS.has(input.kind) ? ownOrUnassignedTaskWhere(addressee) : {}),
     },
     orderBy: { createdAt: "desc" },
     select: { id: true, type: true, actorKind: true },
@@ -206,7 +206,7 @@ export async function claimAutoTaskSlot(
   if (absorbed) return { assignToNewRecord: false, existingInteractionId: absorbed };
   const existing = await db.interaction.findFirst({
     where: { clientId, autoTaskKind: kind, nextAction: { not: null }, completedAt: null, taskCancelledAt: null,
-      ...(addresseeAgentId ? taskAssigneeWhere(addresseeAgentId) : {}),
+      ...(addresseeAgentId ? ownOrUnassignedTaskWhere(addresseeAgentId) : {}),
     },
     orderBy: { createdAt: "desc" },
     select: { id: true },

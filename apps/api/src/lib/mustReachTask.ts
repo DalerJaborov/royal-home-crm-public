@@ -32,6 +32,11 @@ export function taskAssigneeWhere(agentId: string) {
   return { OR: [{ subjectAgentId: agentId }, { subjectAgentId: null, agentId }] };
 }
 
+/** Автозадача этого агента или ещё ничья: обещание перезвона система ставит без исполнителя, вторую рядом не заводим. */
+export function ownOrUnassignedTaskWhere(agentId: string) {
+  return { OR: [...taskAssigneeWhere(agentId).OR, { subjectAgentId: null, agentId: null }] };
+}
+
 /** Виды автозадач, которые задача «Дозвониться» поглощает (тот же смысл: связаться с клиентом). */
 export const MUST_REACH_ABSORBED_KINDS: ReadonlySet<string> = new Set([
   "inbound_missed_callback",
