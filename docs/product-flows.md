@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **835**. Развилок в самих путях: **2682**; вместе с задачами по расписанию и фоновыми заданиями — **4875**. Модулей: **93**.
+Путей: **835**. Развилок в самих путях: **2691**; вместе с задачами по расписанию и фоновыми заданиями — **4882**. Модулей: **93**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -2303,14 +2303,16 @@
   · зовёт dushanbeEndOfDay()
 - const rangeFrom = parsed.data.from ? dushanbeDayRange(parsed.data.from).start : undefined;
   · зовёт dushanbeDayRange()
+- const include = { client: { select: { ...taskClientAccessSelect(ownAgentId), id: true, shortId: true, fullNam…
+  · зовёт taskClientAccessSelect()
 - const [inRange, overdue] = await Promise.all([ prisma.interaction.findMany({ where: { ...baseWhere, ...visibl…
   · читает в базе: interaction
 - const access = transcriptAccess(req.agent);
   · зовёт transcriptAccess()
 - res.json(presentInteractions(tasks, access).map((task)
   · ответ 200
-  - const masked = withMaskedClient(task, canSeeFull);
-    · зовёт withMaskedClient()
+  - const masked = presentTask(task, ownAgentId, canSeeFull);
+    · зовёт presentTask()
   - return masked.property ? { ...masked, property: { ...masked.property, title: maskPropertyTextForViewer(masked…
     · зовёт maskPropertyTextForViewer()
 
@@ -2981,15 +2983,7 @@
     · дословно из кода
 - const noAnswerStep = data.outcome === "NO_ANSWER" ? await planNoAnswerStep(client.id, new Date(), { agentId: …
   · зовёт planNoAnswerStep()
-- если redialApplied
-  - const slot = await claimAutoTaskSlot(client.id, "no_answer_retry", noAnswerStep!.nextAction!, noAnswerStep!.n…
-    · зовёт claimAutoTaskSlot()
-  - если slot.assignToNewRecord
-    - data.nextAction = noAnswerStep!.nextAction!;
-      · дословно из кода
-    - data.nextActionDate = noAnswerStep!.nextActionDate!;
-      · дословно из кода
-- иначе если noAnswerStep && !noAnswerStep.escalated && !data.nextActionDate
+- если agentOwnTerm && noAnswerStep && !noAnswerStep.escalated && !data.nextActionDate
   - data.nextAction = data.nextAction || noAnswerStep.nextAction!;
     · дословно из кода
   - data.nextActionDate = noAnswerStep.nextActionDate!;
@@ -3008,6 +3002,14 @@
     - если bumped.count === 0
       - throw new ShowingPropertyNotFoundError();
         · ошибка ShowingPropertyNotFoundError
+  - если !agentOwnTerm && noAnswerStep && !noAnswerStep.escalated
+    - const slot = await claimAutoTaskSlot(client.id, "no_answer_retry", noAnswerStep.nextAction!, noAnswerStep.nex…
+      · зовёт claimAutoTaskSlot()
+    - если slot.assignToNewRecord
+      - data.nextAction = noAnswerStep.nextAction!;
+        · дословно из кода
+      - data.nextActionDate = noAnswerStep.nextActionDate!;
+        · дословно из кода
   - const createdRef = await logTimeline({ ...data, clientId: client.id, actor: { kind: "agent", agentId: req.age…
     · зовёт logTimeline()
   - const created = await tx.interaction.findUniqueOrThrow({ where: { id: createdRef.id } });
@@ -4093,6 +4095,9 @@
 - если !existing
   - return res.status(404).json({ error: "Клиент не найден" });
     · ответ 404 — «Клиент не найден»
+- если existing.deletedAt
+  - return res.status(409).json(conflict);
+    · ответ 409
 - если ownAgentId && existing.assignedAgentId !== ownAgentId
   - return res.status(403).json({ error: "Недостаточно прав" });
     · ответ 403 — «Недостаточно прав»
@@ -4138,10 +4143,23 @@
   - return res.status(409).json({ error: staffError, code: STAFF_PHONE_ERROR_CODE });
     · ответ 409
 - const updated = await prisma.$transaction(async (tx)
+  · пробрасывает ошибку дальше
   · всё внутри — одной транзакцией
+  · меняет в базе: client
   · удаляет в базе: clientDesiredPlace
   · создаёт в базе: clientDesiredPlace
-  · меняет в базе: client
+  · читает в базе: client
+  - const claimed = await tx.client.update({ where: { id: existing.id, deletedAt: null }, data: { ...data, update…
+    · пробрасывает ошибку дальше
+    · меняет в базе: client
+    - если err && typeof err === "object" && "code" in err && err.code === "P2025"
+      - return null;
+        · дословно из кода
+    - throw err;
+      · пробрасывает ошибку дальше
+  - если !claimed
+    - return null;
+      · дословно из кода
   - если desiredPlaces !== undefined
     - await tx.clientDesiredPlace.deleteMany({ where: { clientId: existing.id } });
       · удаляет в базе: clientDesiredPlace
@@ -4160,8 +4178,11 @@
   - если typeof data.phone === "string" && data.phone !== existing.phone
     - await followSellerPhoneChange(tx, existing.id, existing.phone, data.phone);
       · зовёт followSellerPhoneChange()
-  - return tx.client.update({ where: { id: req.params.id }, data: { ...data, ...(data.status && data.status !== e…
-    · меняет в базе: client
+  - return tx.client.findUniqueOrThrow({ where: { id: existing.id }, include: { desiredPlaces: { orderBy: { creat…
+    · читает в базе: client
+- если !updated
+  - return res.status(409).json(conflict);
+    · ответ 409
 - если !isClientCardFilled(existing) && isClientCardFilled(updated) && updated.assignedAgentId
   - const points = await loadEventPoints();
     · зовёт loadEventPoints()
@@ -8126,6 +8147,15 @@
     · ответ 403
 - const { row } = await completeInteractionTask(interaction);
   · зовёт completeInteractionTask()
+- если row.type === "SHOWING" && (row.declinedAt || row.taskCancelledAt)
+  - return res.status(409).json({ error: "Показ отменён. Обновите календарь." });
+    · ответ 409 — «Показ отменён. Обновите календарь.»
+- если ownAgentId && row.clientId
+  - const client = await prisma.client.findUnique({ where: { id: row.clientId }, select: { id: true, acceptedAt: …
+    · читает в базе: client
+  - если !client || await resolveClientCardAccess(req, client) !== "full"
+    - return res.json({ id: row.id, completedAt: row.completedAt });
+      · ответ 200
 - res.json(presentInteractions([row], transcriptAccess(req.agent))[0]);
   · ответ 200
 
@@ -8389,7 +8419,9 @@
 - если !parsed.success
   - return res.status(400).json({ error: "Неверные параметры запроса", details: parsed.error.flatten() });
     · ответ 400 — «Неверные параметры запроса»
-- const where = { ...activityWhere({ ownAgentId: scopeToOwnAgent(req), agentId, from, to, type }), ...visibleIn…
+- const ownAgentId = scopeToOwnAgent(req);
+  · зовёт scopeToOwnAgent()
+- const where = { ...activityWhere({ ownAgentId, agentId, from, to, type }), ...visibleInteractionWhere(investi…
   · зовёт activityWhere()
 - const [items, total] = await Promise.all([ prisma.interaction.findMany({ where, orderBy: [{ createdAt: "desc"…
   · читает в базе: interaction
@@ -12866,7 +12898,7 @@
 - если !sender
   - return res.status(401).json({ error: "Не авторизован" });
     · ответ 401 — «Не авторизован»
-- const usedToday = await prisma.smsMessage.count({ where: { agentId: req.agent!.id, status: { in: ["SENT", "DR…
+- const usedToday = await prisma.smsMessage.count({ where: dailySmsWhere(req.agent!.id), });
   · считает в базе: smsMessage
 - если usedToday >= SMS_SHARE_DAILY_CAP
   - return res.status(429).json({ error: `На сегодня лимит СМС исчерпан (${SMS_SHARE_DAILY_CAP} в сутки). Завтра …
@@ -12875,7 +12907,7 @@
   · читает в базе: client
 - const ownAgentId = scopeToOwnAgent(req);
   · зовёт scopeToOwnAgent()
-- const recent = await prisma.smsMessage.findMany({ where: { propertyId: property.id, clientId: { in: ids }, pu…
+- const recent = await prisma.smsMessage.findMany({ where: recentPropertySmsWhere(property.id, ids), select: { …
   · читает в базе: smsMessage
 - для каждого: const clientId of ids
   - если !c || c.deletedAt || !canAccessAssignedAgent(req, c.assignedAgentId) || foreignWriteDenied(req, c, ownAgentId)
@@ -12901,17 +12933,21 @@
     · зовёт propertySmsText()
   - const sent = await sendSms({ phone: c.phone, text, purpose: "PROPERTY_SHARE", agentId: req.agent!.id, clientI…
     · зовёт sendSms()
+  - если !sent.ok && sent.skipped
+    - continue;
+      · переходит к следующему
   - если !sent.ok
     - для каждого: const rest of ids.slice(ids.indexOf(clientId) + 1)
       - outcomes.push({ clientId: rest, status: "failed", reason: "рассылка остановлена после отказа провайдера" });
         · дословно из кода
     - break;
       · прекращает перебор
-  - const receipt = await prisma.smsMessage.findUnique({ where: { id: sent.id }, select: { status: true, createdA…
-    · читает в базе: smsMessage
-  - если receipt?.status !== "SENT"
+  - если sent.dryRun
     - continue;
       · переходит к следующему
+  - если !sent.accepted
+    - break;
+      · прекращает перебор
   - await prisma.propertyExposure.upsert({ where: { id: `sms:${sent.id}` }, create: { id: `sms:${sent.id}`, chann…
     · создаёт или меняет в базе: propertyExposure
     · запись в журнал ошибок
@@ -29806,13 +29842,18 @@
       - return { enqueued: 0, skipped: null };
         · дословно из кода
     - для каждого: const client of eligible
+      - const claim = await prisma.client.updateMany({ where: { id: client.id, AND: [reactivationCandidateWhere(cutof…
+        · меняет в базе: client
+      - если !claim.count
+        - continue;
+          · переходит к следующему
       - const result = await enqueueBackgroundJob({ type: "client-reactivation", payload: { clientId: client.id, week…
         · зовёт enqueueBackgroundJob()
       - если !result.enqueued
+        - await releaseReactivationAttempt(client.id, now);
+          · зовёт releaseReactivationAttempt()
         - continue;
           · переходит к следующему
-      - await prisma.client.update({ where: { id: client.id }, data: { reactivationAttemptAt: now } });
-        · меняет в базе: client
   - если skipped === "disabled"
     - return;
       · дальше не идёт, ничего не меняя
@@ -30924,13 +30965,15 @@
 - если client.reactivationOfferedToAgentId
   - return;
     · дальше не идёт, ничего не меняя
-- const eligibilitySettings = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { reactiva…
-  · читает в базе: settings
-- const stillEligible = (await prisma.client.count({ where: { AND: [{ id: client.id }, reactivationCandidateWhe…
-  · считает в базе: client
-- если !stillEligible
+- если payload.reservedAt && reserved?.getTime() !== client.reactivationAttemptAt?.getTime()
   - return;
     · дальше не идёт, ничего не меняя
+- const release = async ()
+  - если reserved && reactivationWeekKey(reserved) === payload.weekKey
+    - await releaseReactivationAttempt(client.id, reserved);
+      · зовёт releaseReactivationAttempt()
+      - await prisma.client.updateMany({ where: { id: clientId, reactivationAttemptAt: reservedAt }, data: { reactiva…
+        · меняет в базе: client
 - const weekStart = dushanbeInputToDate(payload.weekKey, "00:00");
   · зовёт dushanbeInputToDate()
   - если !y || !m || !d || Number.isNaN(hh) || Number.isNaN(mm)
@@ -30942,6 +30985,11 @@
   - если alreadySent
     - return;
       · дальше не идёт, ничего не меняя
+- const eligibilitySettings = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { reactiva…
+  · читает в базе: settings
+- если !eligibilitySettings?.reactivationEnabled
+  - return;
+    · дальше не идёт, ничего не меняя
 - const target = await findClientDeliveryTarget(client.id);
   · зовёт findClientDeliveryTarget()
   - const [bot, telegram] = await Promise.all([ prisma.botConversation.findFirst({ where: { clientId, client: { d…
@@ -30962,8 +31010,6 @@
 - если await initiativeOptedOut({ clientId: client.id, conversationId: target.kind === "bot" ? target.id : null })
   - return;
     · дальше не идёт, ничего не меняя
-- const settings = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { reactivationMessage…
-  · читает в базе: settings
 - const taskAgentId = await resolveReactivationTaskAgentId(client);
   · зовёт resolveReactivationTaskAgentId()
   - если client.assignedAgentId
@@ -30980,47 +31026,20 @@
 - если !taskAgentId
   - await logSystemError( "background-jobs", `Реактивация клиента ${payload.clientId}: не нашлось ни владельца, н…
     · запись в журнал ошибок
-    - message = maskPhoneNumbersInText(String(message));
-      · зовёт maskPhoneNumbersInText()
-    - message = redactSecretsInText(message);
-      · зовёт redactSecretsInText()
-    - если context && (context.url || context.stack)
-      - context = { ...context, url: redactSecretsInText(context.url), stack: redactSecretsInText(context.stack) };
-        · зовёт redactSecretsInText()
-    - если isPrivateOperation()
-      - source = "investigation";
-        · дословно из кода
-    - если source === "investigation"
-      - context = { ...context, silent: true };
-        · дословно из кода
-    - если isShuttingDown()
-      - console.log(`[shutdown] запись в журнал ошибок пропущена при остановке (${source}): ${String(message).slice(0…
-        · пишет строку в журнал сервера
-      - return;
-        · дальше не идёт, ничего не меняя
-    - пробует
-      - const recent = await prisma.errorLog.findFirst({ where: { source, ...sameKind, ...(scope ? { message: { conta…
-        · читает в базе: errorLog
-      - если recent
-        - return;
-          · дальше не идёт, ничего не меняя
-      - const everSeen = await prisma.errorLog.findFirst({ where: { source, ...sameKind }, select: { id: true }, });
-        · читает в базе: errorLog
-      - await prisma.errorLog.create({ data: { source, message: text, dedupKey: explicitKey, url: context?.url?.slice…
-        · создаёт в базе: errorLog
-      - если !context?.quietPult
-        - requestPultSnapshot();
-          · зовёт requestPultSnapshot()
-      - если !everSeen && !context?.silent
-        - пробует
-        - если сорвалось
-    - если сорвалось
-      - console.error(`[systemError] ${source}: ${String(message).slice(0, 1000)} (запись в журнал не удалась: ${err …
-        · пишет строку в журнал сервера
   - return;
     · дальше не идёт, ничего не меняя
 - const agent = await prisma.agent.findUnique({ where: { id: taskAgentId }, select: { fullName: true } });
   · читает в базе: agent
+- const stillEligible = (await prisma.client.count({ where: { AND: [{ id: client.id, reactivationAttemptAt: cli…
+  · считает в базе: client
+- если !stillEligible
+  - return;
+    · дальше не идёт, ничего не меняя
+- const settings = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { reactivationEnabled…
+  · читает в базе: settings
+- если !settings?.reactivationEnabled
+  - return;
+    · дальше не идёт, ничего не меняя
 - const text = fillReactivationTemplate( settings?.reactivationMessageTemplate ?? "Здравствуйте, {name}! Это Ro…
   · зовёт fillReactivationTemplate()
 - const delivery = await deliverToConversation(target, text);
