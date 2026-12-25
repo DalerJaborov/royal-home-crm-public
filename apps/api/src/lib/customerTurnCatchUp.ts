@@ -24,6 +24,7 @@
 // Номера из таких сообщений попадают в карточку сторожем #497 (phoneLeadWatchdog.ts) и самим ходом ядра.
 // Ничего не пишет клиенту сам: ответ — только ход ядра. Рубильник `botCatchUpEnabled` (ВКЛ).
 import { randomUUID } from "node:crypto";
+import { cronSkipped } from "./cronTickContext.js";
 import { Prisma } from "../generated/prisma/client.js";
 import { prisma, type TxClient } from "../db.js";
 import { automationSwitchOn } from "./automationSwitches.js";
@@ -121,7 +122,7 @@ export async function runCustomerTurnCatchUpTick(options: { minAge?: string; max
   const reportPerTick = options.reportPerTick ?? REPORT_PER_TICK;
   const result: CustomerCatchUpResult = { queued: 0, reported: 0 };
   try {
-    if (!(await automationSwitchOn("botCatchUpEnabled"))) return result;
+    if (!(await automationSwitchOn("botCatchUpEnabled"))) return cronSkipped("off", "выключатель", result);
     const resumable = await prisma.$queryRaw<Candidate[]>`
       SELECT t."eventKey", t."errorCode"
       ${unansweredLatestHeld(minAge, maxAge)}

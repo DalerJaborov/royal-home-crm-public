@@ -28,6 +28,7 @@
  * который считает такие подтверждения и сигналит руководителю при аномалии.
  */
 import { dushanbeDayKey } from "@royal-home/shared";
+import { cronSkipped } from "./cronTickContext.js";
 import { Prisma } from "../generated/prisma/client.js";
 // Строка клиента без служебной копии заметок (скрыта по умолчанию, db.ts, PR #382).
 import type { ClientRecord as Client } from "../db.js";
@@ -316,7 +317,7 @@ export async function runDuplicateFuzzyScanTick(now: Date = new Date()): Promise
   // Директора не будим ночью — решение владельца 03.09.2026 «3б». Пары дублей
   // никуда не деваются (это чтение всей базы, не запись) — следующий дневной
   // тик найдёт те же пары и досчитает через тот же tag (upsertByTag, count++).
-  if (!(await isWithinWorkingHours(now))) return { found: 0 };
+  if (!(await isWithinWorkingHours(now))) return cronSkipped("hours", "нерабочее время", { found: 0 });
 
   const scanWhere = { kind: { not: "OTHER" as const }, deletedAt: null };
   const candidateCount = await prisma.client.count({ where: scanWhere });

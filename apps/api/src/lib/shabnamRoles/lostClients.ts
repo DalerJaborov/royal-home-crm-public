@@ -1,4 +1,5 @@
 import { REFUSAL_REASON_LABELS, type RefusalReason } from "@royal-home/shared";
+import { cronSkipped } from "../cronTickContext.js";
 import { prisma } from "../../db.js";
 import { escapeHtml } from "../../telegram/assistantReply.js";
 import { sendStaffNotice } from "../../telegram/staffNotice.js";
@@ -94,7 +95,7 @@ export function lostClientsText(s: LostSummary): string {
 }
 
 export async function sendLostClientsReport(now = new Date()): Promise<number> {
-  if (!(await automationSwitchOn("shabnamLostClientsEnabled"))) return 0;
+  if (!(await automationSwitchOn("shabnamLostClientsEnabled"))) return cronSkipped("off", "выключатель", 0);
   const recipients = await subscribersOf("lost_clients");
   if (recipients.length === 0) return 0;
   const summary = await collectLostClients(now);

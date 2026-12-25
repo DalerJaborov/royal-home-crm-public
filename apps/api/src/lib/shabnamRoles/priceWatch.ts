@@ -1,4 +1,5 @@
 import { formatPropertyCode, MARKET_REPAIR_LABEL } from "@royal-home/shared";
+import { cronSkipped } from "../cronTickContext.js";
 import { prisma } from "../../db.js";
 import { sendPhotoBuffer } from "../../telegram/api.js";
 import { escapeHtml } from "../../telegram/assistantReply.js";
@@ -106,7 +107,7 @@ export function summaryListKey(alerts: ReadonlyArray<Pick<PriceAlert, "candidate
 }
 
 export async function runPriceWatch(now = new Date()): Promise<{ alerts: number; sent: number }> {
-  if (!(await automationSwitchOn("shabnamPropertyWatchEnabled"))) return { alerts: 0, sent: 0 };
+  if (!(await automationSwitchOn("shabnamPropertyWatchEnabled"))) return cronSkipped("off", "выключатель", { alerts: 0, sent: 0 });
   const [props, money] = await Promise.all([
     prisma.property.findMany({
       where: { status: "AVAILABLE", deletedAt: null, type: "APARTMENT", assignedAgentId: { not: null } },

@@ -1,4 +1,5 @@
 import { prisma } from "../db.js";
+import { cronSkipped } from "./cronTickContext.js";
 import { listKnownTelegramChats, type KnownTelegramChat } from "./telegramWorkGroups.js";
 import { staffNoticeRecipients } from "./staffSecurityNotify.js";
 import { logSystemError } from "./systemError.js";
@@ -203,7 +204,7 @@ export async function ensureWebhookAllowedUpdates(): Promise<WebhookUpdatesOutco
 
 /** Плановая проверка (старт worker и раз в сутки): подписка на события + права во всех чатах. */
 export async function runTelegramGroupRightsWatch(now: Date = new Date()): Promise<{ webhook: WebhookUpdatesOutcome; checked: number; problems: number }> {
-  if (!isTelegramEnabled()) return { webhook: "polling", checked: 0, problems: 0 };
+  if (!isTelegramEnabled()) return cronSkipped("off", "Telegram не подключён", { webhook: "polling", checked: 0, problems: 0 });
   const webhook = await ensureWebhookAllowedUpdates();
   const rows = await checkBotGroupRights({ notify: true, now });
   // Меню команд по ролям — тем же суточным заходом (lib/telegramCommandMenus.ts); сбой меню не мешает правам.

@@ -243,6 +243,13 @@ export interface MarketSegmentStat {
   newLast7Days: number;
 }
 
+/** Площадка, с которой давно нет свежих объявлений (сбор стоит): экран подписывает «данные Somon от …». */
+export interface MarketStaleSource {
+  source: string;
+  /** Когда сбор последний раз видел хоть одно объявление этой площадки. */
+  lastSeenAt: string;
+}
+
 export interface MarketSegmentsResponse {
   minSample: number;
   windowDays: number;
@@ -251,6 +258,8 @@ export interface MarketSegmentsResponse {
   sources: { source: string; count: number }[];
   /** true — выборка упёрлась в предел: цифры по самым свежим объявлениям, а не по всем. */
   truncated: boolean;
+  /** Площадки с устаревшими данными; пусто или нет поля: всё свежее. */
+  staleSources?: MarketStaleSource[];
   segments: MarketSegmentStat[];
 }
 

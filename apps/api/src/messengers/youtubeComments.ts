@@ -1,4 +1,5 @@
 import { prisma } from "../db.js";
+import { cronSkipped } from "../lib/cronTickContext.js";
 import { publicReplyReceipt } from "./publicCommentReply.js";
 import { logSystemError } from "../lib/systemError.js";
 import { reportYoutubeScopeMissing } from "../lib/youtubeScope.js";
@@ -413,7 +414,7 @@ export async function pollYouTubeComments(): Promise<void> {
   }
   if (!(await youtubeCommentsConfigured())) {
     await noteCommentsOff("YOUTUBE", "YouTube не настроен: нет client_id/client_secret/refresh_token в Настройках");
-    return;
+    return cronSkipped("off", "YouTube не подключён", undefined);
   }
 
   let channelId: string | null;

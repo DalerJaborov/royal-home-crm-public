@@ -1,4 +1,5 @@
 import { prisma } from "../db.js";
+import { cronSkipped } from "./cronTickContext.js";
 
 /**
  * «БОТ НА ПАУЗЕ И ЗАБЫЛИ» (Пачка 17, 12.09.2026).
@@ -275,7 +276,7 @@ export interface BotPauseWatchResult {
 /** ТИК КРОНА — раз в час (см. cron.ts). */
 export async function runBotPauseWatchTick(now: Date = new Date()): Promise<BotPauseWatchResult> {
   const cfg = await loadBotPauseWatchSettings();
-  if (!cfg.enabled) return { alerted: 0, escalated: 0 };
+  if (!cfg.enabled) return cronSkipped("off", "выключатель", { alerted: 0, escalated: 0 });
 
   const cutoff = new Date(now.getTime() - cfg.alertHours * 3_600_000);
   const rows = await findPausedWaitingRows(cutoff);

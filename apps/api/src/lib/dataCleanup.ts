@@ -5,6 +5,7 @@ import {
   type CleanupScope,
   type CleanupTarget,
 } from "@royal-home/shared";
+import { cronSkipped } from "./cronTickContext.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import { prisma } from "../db.js";
 import { visibleSystemErrorWhere } from "./investigationOperations.js";
@@ -166,7 +167,7 @@ export interface AutoCleanupResult {
 export async function runAutoCleanup(now: Date = new Date()): Promise<AutoCleanupResult> {
   const result: AutoCleanupResult = { ran: false, notifications: 0, errorLog: 0, directorAlerts: 0, botCounters: 0, oneTime: 0 };
   const settings = await prisma.settings.findUnique({ where: { id: "singleton" } });
-  if (!settings?.autoCleanupEnabled) return result;
+  if (!settings?.autoCleanupEnabled) return cronSkipped("off", "выключатель", result);
   result.ran = true;
   const days = autoCleanupDays(settings);
   const cutoff = (key: AutoCleanupDaysKey) => new Date(now.getTime() - days[key] * DAY_MS);

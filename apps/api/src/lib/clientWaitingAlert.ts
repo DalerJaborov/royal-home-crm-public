@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { cronSkipped } from "./cronTickContext.js";
 import { createNotificationsStrict, shouldAlert } from "./notifications.js";
 import { prisma } from "../db.js";
 import { automationSwitchOn } from "./automationSwitches.js";
@@ -596,9 +597,9 @@ export interface ClientSilenceSweepResult {
  * утренний первый тик подберёт ночные эпизоды.
  */
 export async function runClientSilenceSweep(now: Date = new Date()): Promise<ClientSilenceSweepResult> {
-  if (!(await isWithinWorkingHours(now))) return { checked: 0, alerted: 0, skippedOffHours: true };
+  if (!(await isWithinWorkingHours(now))) return cronSkipped("hours", "нерабочее время", { checked: 0, alerted: 0, skippedOffHours: true });
   // Выключатель «Клиент ждёт ответа» (19.11.2026): выключено — сторож молчания (и повтор) не ходит.
-  if (!(await automationSwitchOn("notifyClientWaitingEnabled"))) return { checked: 0, alerted: 0, skippedOffHours: false };
+  if (!(await automationSwitchOn("notifyClientWaitingEnabled"))) return cronSkipped("off", "выключатель", { checked: 0, alerted: 0, skippedOffHours: false });
   const bot = await sweepBotConversations(now);
   // Telegram-бот и Telegram Direct — тот же сторож и та же дверь (15.11.2026, В4); свой рубильник.
   const telegram = await sweepTelegramConversations(now);
@@ -667,7 +668,7 @@ async function sweepTelegramConversations(now: Date): Promise<{ checked: number;
       const outcome = await alertClientWaiting({ conversationId: d.id, source: d.source, trigger: "silence", now });
       if (outcome === "agent" || outcome === "director") alerted++;
     } catch (err) {
-      reportCronRowError("Сторож «клиент ждёт ответа» (Telegram)", d.id, err);
+      reportCronRowError("Сторож «клиент ждёт ответа» (Telegram)", d.id, err, due.length);
     }
   }
   return { checked: bots.length + direct.length, alerted };
@@ -766,7 +767,7 @@ async function sweepBotConversations(now: Date): Promise<{ checked: number; aler
         ...(d.waitingSince && d.mark ? { since: d.mark, waitingSince: d.waitingSince } : {}) });
       if (outcome === "agent" || outcome === "director") alerted++;
     } catch (err) {
-      reportCronRowError("Сторож «клиент ждёт ответа»", d.id, err);
+      reportCronRowError("Сторож «клиент ждёт ответа»", d.id, err, due.length);
     }
   }
   const repeatOn = repeat.length > 0 && (await loadBotPauseWatchSettings()).enabled;
@@ -778,7 +779,7 @@ async function sweepBotConversations(now: Date): Promise<{ checked: number; aler
       if (called && called.getTime() > d.episode.since.getTime()) continue;
       if ((await repeatClientWaiting({ conversationId: d.id, since: d.episode.since, now })) === "sent") alerted++;
     } catch (err) {
-      reportCronRowError("Сторож «клиент ждёт ответа» (повтор)", d.id, err);
+      reportCronRowError("Сторож «клиент ждёт ответа» (повтор)", d.id, err, repeat.length);
     }
   }
   return { checked: rows.length, alerted };

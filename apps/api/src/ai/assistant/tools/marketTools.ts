@@ -6,6 +6,7 @@ import { currentBuyerMatchingCriteria } from "../../../lib/clientPropertyMatchin
 import { buyerWantsFromCriteria, describeBuyerCriteria, findBuyerListings, hasBuyerCriteria, loadBuyerListingsPolicy } from "../../../lib/market/buyerMatch.js";
 import { findBuyerMarketSummary } from "../../../lib/market/buyerMarket.js";
 import { evaluatePropertyAgainstMarket } from "../../../lib/market/propertyMarket.js";
+import { staleDataNote } from "../../../lib/market/sourceFreshness.js";
 import { loadMoneyContext } from "../../../lib/money.js";
 import { findPropertiesByRef } from "../../../lib/propertyRefLookup.js";
 import { FOREIGN_CLIENT_SCOPE_MESSAGE } from "../actor.js";
@@ -88,6 +89,7 @@ export const marketForClientTool: AssistantReadToolPlugin = {
     return {
       ...identity,
       status: "ok",
+      ...(await staleDataNote()),
       criteria,
       listingsTotal: total,
       // Если агентства в подборе скрыты (рубильник «агентства ниже собственников» выключен): сколько отсеяно, говорим как есть. Медиана ниже считана по всем объявлениям.
@@ -160,7 +162,7 @@ export const marketPropertyPriceTool: AssistantReadToolPlugin = {
       : "Объект не найден — найдите его через find_property и передайте id или номер" };
 
     const result = await evaluatePropertyAgainstMarket(property, await loadMoneyContext());
-    const base = { code: formatPropertyCode(property.shortId), shortId: property.shortId, href: propertyHref(property.shortId) };
+    const base = { code: formatPropertyCode(property.shortId), shortId: property.shortId, href: propertyHref(property.shortId), ...(await staleDataNote()) };
     if (result.status === "unsupported") return { ...base, status: "unsupported", note: result.basis };
     if (result.status === "insufficient") {
       return {

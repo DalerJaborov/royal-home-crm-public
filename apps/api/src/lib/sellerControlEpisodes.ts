@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { cronSkipped } from "./cronTickContext.js";
 import { confirmedClientIntents, isSellerControlRopRole, type SellerControlCommand } from "@royal-home/shared";
 import { prisma, type TxClient } from "../db.js";
 import { classifySellerInventory } from "./sellerControlPreview.js";
@@ -230,7 +231,7 @@ export async function commandSellerControl(id: string, command: SellerControlCom
 
 /** Disabled unless separately approved by server deployment configuration. Never enrolls old cards. */
 export async function runSellerControlTick(now = new Date()) {
-  if (process.env.SELLER_CONTROL_INTERNAL_LIVE !== "explicitly-approved") return { mode: "PREVIEW", processed: 0 };
+  if (process.env.SELLER_CONTROL_INTERNAL_LIVE !== "explicitly-approved") return cronSkipped("off", "только просмотр", { mode: "PREVIEW", processed: 0 });
   await enrollDueBuyerCandidates(now);
   await enrollDueSellerIntakes(now);
   let processed = 0;

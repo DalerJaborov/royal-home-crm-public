@@ -465,7 +465,7 @@ export async function reassignStaleLeads(now: Date = new Date()): Promise<{ move
       }).catch((err) => console.error("[push] переназначение лида:", err));
     } catch (err) {
       // Сбой одной записи не обрывает тик для остальных (№173 ночной проверки 24.09).
-      reportCronRowError("Переназначение протухшей заявки", lead.shortId, err);
+      reportCronRowError("Переназначение протухшей заявки", lead.shortId, err, stale.length);
     }
   }
   return { moved, escalated };
@@ -675,7 +675,7 @@ export async function reassignStaleReturns(): Promise<{ reminded: number; escala
       reminded++;
     } catch (err) {
       // Сбой одной записи не обрывает тик для остальных (№173 ночной проверки 24.09).
-      reportCronRowError("Таймер вернувшегося клиента", lead.shortId, err);
+      reportCronRowError("Таймер вернувшегося клиента", lead.shortId, err, due.length);
     }
   }
 
@@ -869,7 +869,7 @@ export async function assignPendingLeads(): Promise<number> {
       }).catch((err) => console.error("[push] утренняя волна:", err));
     } catch (err) {
       // Сбой одной записи не обрывает тик для остальных (№173 ночной проверки 24.09).
-      reportCronRowError("Утренняя раздача заявки", lead.shortId, err);
+      reportCronRowError("Утренняя раздача заявки", lead.shortId, err, pending.length);
     }
   }
   return assigned;

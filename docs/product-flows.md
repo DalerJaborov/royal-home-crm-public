@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **835**. Развилок в самих путях: **2682**; вместе с задачами по расписанию и фоновыми заданиями — **4858**. Модулей: **93**.
+Путей: **835**. Развилок в самих путях: **2682**; вместе с задачами по расписанию и фоновыми заданиями — **4875**. Модулей: **93**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -9297,7 +9297,9 @@
 - если !parsed.success
   - return res.status(400).json({ error: "Неверные параметры", details: parsed.error.flatten() });
     · ответ 400 — «Неверные параметры»
-- res.json(await findSegmentsCached(parsed.data));
+- const [segments, staleSources] = await Promise.all([findSegmentsCached(parsed.data), loadStaleSources().catch…
+  · зовёт findSegmentsCached()
+- res.json({ ...segments, staleSources } satisfies MarketSegmentsResponse);
   · ответ 200
 
 ## /api/v1/market/matches
@@ -17974,13 +17976,15 @@
     - const state = await tx.somonMonitor.findUnique({ where: { id: "singleton" } });
       · читает в базе: somonMonitor
     - если !state?.sourceStopped || (state.requestLeaseUntil && state.requestLeaseUntil > new Date())
-      - return false;
+      - return null;
         · дословно из кода
-    - await tx.somonMonitor.update({ where: { id: "singleton" }, data: { sourceStopped: false, sourceFailures: 0, s…
+    - await tx.somonMonitor.update({ where: { id: "singleton" }, data: { sourceStopped: false, sourceResumedAt: new…
       · меняет в базе: somonMonitor
   - если !recovered
     - return res.status(409).json({ error: "Источник не остановлен или запрос ещё выполняется" });
       · ответ 409 — «Источник не остановлен или запрос ещё выполняется»
+  - await resolveSomonStop(recovered.stoppedAt);
+    · зовёт resolveSomonStop()
   - logAudit(req, "SOMON_SOURCE_RECOVERED", "SomonMonitor", "singleton");
     · зовёт logAudit()
   - return res.json({ ok: true });
@@ -18064,7 +18068,7 @@
     - identityReady = !!state?.contactKeyFingerprint && state.contactKeyFingerprint === somonKeyFingerprint();
       · зовёт somonKeyFingerprint()
   - если сорвалось
-  - res.json({ enabled: state?.enabled ?? false, sourceStopped: state?.sourceStopped ?? false, identityReady, bas…
+  - res.json({ enabled: state?.enabled ?? false, sourceStopped: state?.sourceStopped ?? false, sourceStoppedAt: s…
     · ответ 200
 - если сорвалось
   - next(error);
@@ -20989,8 +20993,8 @@
   - const { alerted, skipped } = await runAgentOffCrmAlarmTick();
     · зовёт runAgentOffCrmAlarmTick()
     - если !(await isWithinAlarmHours(now))
-      - return { alerted: 0, skipped: 0 };
-        · дословно из кода
+      - return cronSkipped("hours", "не часы тревог", { alerted: 0, skipped: 0 });
+        · зовёт cronSkipped()
     - const raw = await prisma.client.findMany({ where: { phoneAskFlaggedAt: { not: null }, ...ACTIVE_CLIENT_FILTER…
       · читает в базе: client
     - если candidates.length === 0
@@ -21046,8 +21050,8 @@
   - const { alerted } = await runAgentUnansweredAlarmTick();
     · зовёт runAgentUnansweredAlarmTick()
     - если !(await isWithinAlarmHours(now))
-      - return { alerted: 0 };
-        · дословно из кода
+      - return cronSkipped("hours", "не часы тревог", { alerted: 0 });
+        · зовёт cronSkipped()
     - const sellersOn = await sellerSwitchOn("agentUnansweredAlarmEnabled");
       · зовёт sellerSwitchOn()
     - const items = (await findUnansweredClients(now)).filter((i)
@@ -21058,7 +21062,7 @@
     - для каждого: const item of items
       - пробует
       - если сорвалось
-        - reportCronRowError("Клиент пишет, агент не отвечает", item.shortId, err);
+        - reportCronRowError("Клиент пишет, агент не отвечает", item.shortId, err, items.length);
           · зовёт reportCronRowError()
   - если alerted > 0
     - console.log(`[cron] Продавец не может связаться с агентом: ${alerted}`);
@@ -21076,21 +21080,21 @@
 - await runNewOwnerVerificationTick(new Date(), { allowLive: true });
   · зовёт runNewOwnerVerificationTick()
   - если !options.allowLive || newOwnerProbeMode() !== 'LIVE'
-    - return 0;
-      · дословно из кода
+    - return cronSkipped("off", "обзвон не включён", 0);
+      · зовёт cronSkipped()
   - const settings = await prisma.settings.findUnique({ where: { id: 'singleton' }, select: { liveVoiceEnabled: t…
     · читает в базе: settings
   - если !settings?.liveVoiceEnabled || !settings.postShowingCallEnabled
-    - return 0;
-      · дословно из кода
+    - return cronSkipped("off", "выключатель", 0);
+      · зовёт cronSkipped()
   - если !(await sellerSwitchOn("sellerProbeCallEnabled"))
-    - return 0;
-      · дословно из кода
+    - return cronSkipped("off", "выключатель", 0);
+      · зовёт cronSkipped()
   - await loadCompanyDaysOff();
     · зовёт loadCompanyDaysOff()
   - если !isWithinPostShowingCallHours(now)
-    - return 0;
-      · дословно из кода
+    - return cronSkipped("hours", "не часы звонков", 0);
+      · зовёт cronSkipped()
   - const rows = await prisma.sellerProbeCall.findMany({ where: { sourceKind: { in: ['EXPOSURE_PAIR', 'MANUAL_OWN…
     · читает в базе: sellerProbeCall
   - для каждого: const row of rows
@@ -21265,6 +21269,9 @@
     - если stopping
       - return 0;
         · дословно из кода
+    - если doneUnrecorded.size > 0
+      - await flushDoneUnrecorded();
+        · дословно из кода
     - const claimed = await claimBatch();
       · зовёт claimBatch()
     - если postponed.length > 0
@@ -21404,8 +21411,8 @@
     - const cfg = await loadBotPauseWatchSettings();
       · зовёт loadBotPauseWatchSettings()
     - если !cfg.enabled
-      - return { alerted: 0, escalated: 0 };
-        · дословно из кода
+      - return cronSkipped("off", "выключатель", { alerted: 0, escalated: 0 });
+        · зовёт cronSkipped()
     - если rows.length === 0
       - return { alerted: 0, escalated: 0 };
         · дословно из кода
@@ -21444,8 +21451,8 @@
   - const { action, alerted } = await runBotSilenceWatchTick();
     · зовёт runBotSilenceWatchTick()
     - если !(await automationSwitchOn("botSilenceWatchEnabled"))
-      - return { action: "off", alerted: false };
-        · дословно из кода
+      - return cronSkipped("off", "выключатель", { action: "off", alerted: false });
+        · зовёт cronSkipped()
     - const snapshot = await loadSilenceSnapshot(now);
       · зовёт loadSilenceSnapshot()
     - const result = await prisma.$transaction(async (tx)
@@ -21582,8 +21589,10 @@
     - return ALL_ENABLED;
       · дословно из кода
 - если !capabilities?.callback
-  - return;
-    · дальше не идёт, ничего не меняя
+  - return cronSkipped("off", "дежурного оператора нет", undefined);
+    · зовёт cronSkipped()
+    - markCronTickSkipped(kind, reason);
+      · зовёт markCronTickSkipped()
 - пробует
   - const { byCall, expired } = await closeSettledCallbackRequests();
     · зовёт closeSettledCallbackRequests()
@@ -21656,32 +21665,46 @@
 - пробует
   - const outcome = await autoConnectDueCallback();
     · зовёт autoConnectDueCallback()
-    - const candidates = await prisma.callbackRequest.findMany({ where: { doneAt: null, byClientRequest: true, requ…
+    - const candidates = await prisma.callbackRequest.findMany({ where: { doneAt: null, autoEndedAt: null, dialAtte…
       · читает в базе: callbackRequest
     - если candidates.length === 0
       - return "idle";
         · дословно из кода
     - const livePhones = clientIds.length ? new Map( ( await prisma.client.findMany({ where: { id: { in: clientIds …
       · читает в базе: client
-    - const oldest = candidates.find((c)
+    - для каждого: const c of candidates
       - если c.clientId && !livePhones.has(c.clientId)
-        - return false;
+        - continue;
+          · переходит к следующему
+      - если isForeignPhone(phone)
+        - continue;
+          · переходит к следующему
+      - если !(await callbackDialAllowed(c))
+        - continue;
+          · переходит к следующему
+      - return connectCallbackToOperator(c.id);
+        · зовёт connectCallbackToOperator()
+  - если outcome === "off_hours"
+    - markCronTickSkipped("hours", "нерабочее время");
+      · зовёт markCronTickSkipped()
+      - если tick
+        - tick.skip = { kind, reason };
           · дословно из кода
-    - если !oldest
-      - return "idle";
-        · дословно из кода
-    - return connectCallbackToOperator(oldest.id);
-      · зовёт connectCallbackToOperator()
   - если outcome === "connected"
     - console.log("[cron] Обратный звонок: клиент соединён с дежурным оператором");
       · пишет строку в журнал сервера
 - если сорвалось
   - reportCronTickError("Обратный звонок: сбой автопрозвона", err);
     · зовёт reportCronTickError()
-    - const reason = markCronTickFailed(label, err);
-      · зовёт markCronTickFailed()
-    - void logSystemError("cron", `${tick ? `Крон «${tick.name}»` : "Крон"}: ${label} — ${reason}`, { stack: err in…
-      · запись в журнал ошибок
+- пробует
+  - const handed = await handOverExhaustedCallbacks();
+    · зовёт handOverExhaustedCallbacks()
+  - если handed > 0
+    - console.log(`[cron] Просьбы о звонке, по которым станция больше не набирает: ${handed}, дальше агент`);
+      · пишет строку в журнал сервера
+- если сорвалось
+  - reportCronTickError("Обратный звонок: просьба не передана агенту", err);
+    · зовёт reportCronTickError()
 
 ### candidate-phone-ask — */15 * * * *
 
@@ -21694,17 +21717,13 @@
     - const capabilities = await loadBotCapabilities();
       · зовёт loadBotCapabilities()
     - если !capabilities.vacancies
-      - result.skipped.push({ who: "—", reason: "рубильник Настройки → Бот → «Вакансии» выключен: бот молчит" });
-        · дословно из кода
-      - return result;
-        · дословно из кода
+      - return cronSkipped("off", "выключатель", result);
+        · зовёт cronSkipped()
     - const toggles = await loadBotChannelToggles();
       · зовёт loadBotChannelToggles()
     - если !toggles.botEnabled
-      - result.skipped.push({ who: "—", reason: "бот выключен целиком (Настройки → Бот)" });
-        · дословно из кода
-      - return result;
-        · дословно из кода
+      - return cronSkipped("off", "выключатель", result);
+        · зовёт cronSkipped()
     - для каждого: const row of rows
       - const botChannel = asBotChannel(row.channel);
         · зовёт asBotChannel()
@@ -21804,14 +21823,14 @@
   - const { alerted } = await runChannelVolumeWatchTick();
     · зовёт runChannelVolumeWatchTick()
     - если !isChannelWatchHour(at) || !isChannelWatchDay(at)
-      - return { alerted: [] };
-        · дословно из кода
+      - return cronSkipped("hours", "не часы проверки", { alerted: [] });
+        · зовёт cronSkipped()
     - если !isChannelWatchHour(previousAt) || !isChannelWatchDay(previousAt)
-      - return { alerted: [] };
-        · дословно из кода
+      - return cronSkipped("hours", "не часы проверки", { alerted: [] });
+        · зовёт cronSkipped()
     - если !(await automationSwitchOn("notifyClientWaitingEnabled"))
-      - return { alerted: [] };
-        · дословно из кода
+      - return cronSkipped("off", "выключатель", { alerted: [] });
+        · зовёт cronSkipped()
     - const rows = await prisma.$queryRaw<VolumeRow[]>` SELECT "channel"::text AS channel, COUNT(*) FILTER (WHERE e…
       · обращается к базе своим SQL
     - для каждого: const channel of WATCHED_CHANNELS
@@ -21877,16 +21896,16 @@
     - const settings = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { followUpEnabled: tr…
       · читает в базе: settings
     - если settings?.followUpEnabled === false
-      - return 0;
-        · дословно из кода
+      - return cronSkipped("off", "выключатель", 0);
+        · зовёт cronSkipped()
     - если !startSwitches.followUps || !startSwitches.toggles.botEnabled
-      - return 0;
-        · дословно из кода
+      - return cronSkipped("off", "выключатель", 0);
+        · зовёт cronSkipped()
     - const limit = followUpLimit(settings?.followUpMaxAttempts);
       · зовёт followUpLimit()
     - если limit === 0
-      - return 0;
-        · дословно из кода
+      - return cronSkipped("off", "выключатель", 0);
+        · зовёт cronSkipped()
     - const candidates = await prisma.botConversation.findMany({ where: { OR: [{ pausedUntil: null }, { pausedUntil…
       · читает в базе: botConversation
     - для каждого: const conv of candidates
@@ -22028,11 +22047,11 @@
   - const { alerted } = await runClientSilenceSweep();
     · зовёт runClientSilenceSweep()
     - если !(await isWithinWorkingHours(now))
-      - return { checked: 0, alerted: 0, skippedOffHours: true };
-        · дословно из кода
+      - return cronSkipped("hours", "нерабочее время", { checked: 0, alerted: 0, skippedOffHours: true });
+        · зовёт cronSkipped()
     - если !(await automationSwitchOn("notifyClientWaitingEnabled"))
-      - return { checked: 0, alerted: 0, skippedOffHours: false };
-        · дословно из кода
+      - return cronSkipped("off", "выключатель", { checked: 0, alerted: 0, skippedOffHours: false });
+        · зовёт cronSkipped()
   - если alerted > 0
     - console.log(`[cron] Клиент ждёт ответа: сигналов ${alerted}`);
       · пишет строку в журнал сервера
@@ -22050,13 +22069,13 @@
   - const { published } = await runClipOwnerAutoPublishTick();
     · зовёт runClipOwnerAutoPublishTick()
     - если isClipOwnerNight(now)
-      - return { published: 0 };
-        · дословно из кода
+      - return cronSkipped("hours", "ночь", { published: 0 });
+        · зовёт cronSkipped()
     - const s = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { clipOwnerApproveEnabled: t…
       · читает в базе: settings
     - если !s?.clipOwnerApproveEnabled && s?.clipReviewEnabled
-      - return { published: 0 };
-        · дословно из кода
+      - return cronSkipped("off", "выключатель", { published: 0 });
+        · зовёт cronSkipped()
     - const candidates = await prisma.property.findMany({ where: { ...CLIP_REVIEW_PENDING_WHERE, clipOwnerDueAt: { …
       · читает в базе: property
     - если candidates.length === 0
@@ -22090,8 +22109,8 @@
   - const { resent } = await runClipReviewResendTick();
     · зовёт runClipReviewResendTick()
     - если !isTelegramEnabled()
-      - return { resent: 0 };
-        · дословно из кода
+      - return cronSkipped("off", "Telegram не подключён", { resent: 0 });
+        · зовёт cronSkipped()
     - const pending = await prisma.property.findMany({ where: { deletedAt: null, videoHandoffStatus: "RECEIVED", cl…
       · читает в базе: property
     - для каждого: const p of pending
@@ -22199,11 +22218,11 @@
     - const settings = await loadRegistrySettings();
       · зовёт loadRegistrySettings()
     - если !settings.enabled
-      - return empty({ ok: true, skipped: "disabled" });
-        · дословно из кода
+      - return cronSkipped("off", "выключатель", empty({ ok: true, skipped: "disabled" }));
+        · зовёт cronSkipped()
     - если running
-      - return empty({ ok: true, skipped: "already-running" });
-        · дословно из кода
+      - return cronSkipped("hours", "идёт другой проход", empty({ ok: true, skipped: "already-running" }));
+        · зовёт cronSkipped()
     - пробует
       - const busy = await prisma.constructionSyncRun.count({ where: { finishedAt: null, startedAt: { gt: new Date(no…
         · считает в базе: constructionSyncRun
@@ -22329,10 +22348,8 @@
       - const settings = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { contactLinkSweepEna…
         · читает в базе: settings
       - если !settings?.contactLinkSweepEnabled
-        - stats.skipped = true;
-          · дословно из кода
-        - return stats;
-          · дословно из кода
+        - return cronSkipped("off", "выключатель", stats);
+          · зовёт cronSkipped()
       - если pairs.length === 0
         - return stats;
           · дословно из кода
@@ -22460,8 +22477,8 @@
     · зовёт runCustomerTurnCatchUpTick()
     - пробует
       - если !(await automationSwitchOn("botCatchUpEnabled"))
-        - return result;
-          · дословно из кода
+        - return cronSkipped("off", "выключатель", result);
+          · зовёт cronSkipped()
       - const resumable = await prisma.$queryRaw<Candidate[]>` SELECT t."eventKey", t."errorCode" ${unansweredLatestH…
         · обращается к базе своим SQL
       - для каждого: const row of resumable
@@ -22571,7 +22588,7 @@
           · создаёт или меняет в базе: kpiDailyScore
           · меняет в базе: agent
       - если сорвалось
-        - reportCronRowError("Ночной пересчёт KPI агента", agent.id, err);
+        - reportCronRowError("Ночной пересчёт KPI агента", agent.id, err, agents.length);
           · зовёт reportCronRowError()
   - console.log(`[cron] KPI пересчитан за вчера: ${n} агентов`);
     · пишет строку в журнал сервера
@@ -22591,13 +22608,13 @@
     - const settings = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { dailyStoriesEnabled…
       · читает в базе: settings
     - если !settings?.dailyStoriesEnabled
-      - return { ran: false, reason: "выключено" };
-        · дословно из кода
+      - return cronSkipped("off", "выключатель", { ran: false, reason: "выключено" });
+        · зовёт cronSkipped()
     - const currentHour = dushanbeWallClock(now).getUTCHours();
       · зовёт dushanbeWallClock()
     - если currentHour !== settings.dailyStoriesHourDushanbe
-      - return { ran: false, reason: "не тот час" };
-        · дословно из кода
+      - return cronSkipped("hours", "не тот час", { ran: false, reason: "не тот час" });
+        · зовёт cronSkipped()
     - const todayStart = dushanbeStartOfToday(now);
       · зовёт dushanbeStartOfToday()
     - если settings.dailyStoriesLastRunAt && settings.dailyStoriesLastRunAt >= todayStart
@@ -22644,8 +22661,8 @@
     - const settings = await prisma.settings.findUnique({ where: { id: "singleton" } });
       · читает в базе: settings
     - если !settings?.autoCleanupEnabled
-      - return result;
-        · дословно из кода
+      - return cronSkipped("off", "выключатель", result);
+        · зовёт cronSkipped()
     - const days = autoCleanupDays(settings);
       · зовёт autoCleanupDays()
     - для каждого: const step of steps
@@ -22683,12 +22700,12 @@
     - для каждого: const client of sellers
       - пробует
       - если сорвалось
-        - reportCronRowError("Застой сделки продавца", client.shortId, err);
+        - reportCronRowError("Застой сделки продавца", client.shortId, err, sellers.length);
           · зовёт reportCronRowError()
     - для каждого: const client of buyers
       - пробует
       - если сорвалось
-        - reportCronRowError("Застой сделки покупателя", client.shortId, err);
+        - reportCronRowError("Застой сделки покупателя", client.shortId, err, buyers.length);
           · зовёт reportCronRowError()
   - если sellersEscalated || buyersEscalated
     - console.log(`[cron] Застой сделки: продавцов ${sellersEscalated}, покупателей ${buyersEscalated}`);
@@ -22704,11 +22721,11 @@
 ### director-alert-queue-flush — * * * * *
 
 - пробует
-  - const sent = await flushDirectorAlertQueue();
+  - const sent = await flushDirectorAlertQueue(new Date(), sendAlarmTelegram);
     · зовёт flushDirectorAlertQueue()
     - const inWindow = await isWithinAlarmHours(now);
       · зовёт isWithinAlarmHours()
-    - const pending = await prisma.pendingDirectorAlert.findMany({ where: inWindow ? { sentAt: null } : { sentAt: n…
+    - const pending = await prisma.pendingDirectorAlert.findMany({ where: { sentAt: null, OR: [{ feedAt: null }, { …
       · читает в базе: pendingDirectorAlert
     - если pending.length === 0
       - return 0;
@@ -22718,9 +22735,17 @@
       · запись в журнал ошибок
     - для каждого: const item of pending
       - пробует
+        - если item.urgent && item.feedAt && Date.now() - startedAt > DELIVERY_BUDGET_MS
+          - continue;
+            · переходит к следующему
+        - если item.urgent && (await supersededByNewer(item))
+          - await prisma.pendingDirectorAlert.update({ where: { id: item.id }, data: { sentAt: now, deliveredVia: "supers…
+            · меняет в базе: pendingDirectorAlert
+          - continue;
+            · переходит к следующему
         - если resolved.length === 0
           - если now.getTime() - item.createdAt.getTime() > FAILED_ROW_GIVE_UP_MS
-            - await prisma.pendingDirectorAlert.update({ where: { id: item.id }, data: { sentAt: now } });
+            - await prisma.pendingDirectorAlert.update({ where: { id: item.id }, data: { sentAt: now, ...(item.urgent ? { d…
               · меняет в базе: pendingDirectorAlert
           - continue;
             · переходит к следующему
@@ -22729,15 +22754,37 @@
             - await createNotifications(recipients, { kind: item.kind ?? "oversight", level: notificationLevelOf(item.kind,…
               · зовёт createNotifications()
           - если pushNow
-            - void (item.feedAt ? sendDevicePushToAgents(recipients, payload) : sendPushToAgents(recipients, payload)).catc…
+            - const push = (to: string[])
               · push-уведомление
+            - const quiet = item.urgent ? quietDecision(payload, now, workdayOpen) : "send";
+              · зовёт quietDecision()
+            - если item.urgent && quiet === "send"
+              - if (await deliverUrgent(item, recipients, (id) => push([id]), now, sendTelegram)) sent++;
+                · дословно из кода
+              - continue;
+                · дословно из кода
+            - если quiet === "drop"
+              - await prisma.pendingDirectorAlert.update({ where: { id: item.id }, data: { feedAt: item.feedAt ?? now, sentAt…
+                · дословно из кода
+              - continue;
+                · дословно из кода
+            - если quiet === "defer"
+              - pushNow = false;
+                · дословно из кода
+              - holdUntil = quietHoursEndAfter(now);
+                · дословно из кода
+            - иначе
+              - const own = await prisma.pendingDirectorAlert.updateMany({ where: { id: item.id, sentAt: null }, data: { feed…
+                · дословно из кода
+              - if (own.count > 0) { void push(recipients).catch((err) => console.error("[directorAlertQueue] push:", err)); …
+                · дословно из кода
         - await prisma.pendingDirectorAlert.update({ where: { id: item.id }, data: pushNow ? { feedAt: item.feedAt ?? n…
           · меняет в базе: pendingDirectorAlert
       - если сорвалось
         - console.error("[directorAlertQueue] доставка строки очереди:", err);
           · пишет строку в журнал сервера
         - если now.getTime() - item.createdAt.getTime() > FAILED_ROW_GIVE_UP_MS
-          - await prisma.pendingDirectorAlert.update({ where: { id: item.id }, data: { sentAt: now } }).catch(()
+          - await prisma.pendingDirectorAlert.update({ where: { id: item.id }, data: { sentAt: now, ...(item.urgent ? { d…
             · меняет в базе: pendingDirectorAlert
   - если sent > 0
     - console.log(`[cron] Очередь алармов руководству: доставлено ${sent}`);
@@ -22846,8 +22893,8 @@
   - const { found } = await runDuplicateFuzzyScanTick();
     · зовёт runDuplicateFuzzyScanTick()
     - если !(await isWithinWorkingHours(now))
-      - return { found: 0 };
-        · дословно из кода
+      - return cronSkipped("hours", "нерабочее время", { found: 0 });
+        · зовёт cronSkipped()
     - const candidateCount = await prisma.client.count({ where: scanWhere });
       · считает в базе: client
     - если candidateCount > DUPLICATE_FUZZY_SCAN_LIMIT
@@ -23313,26 +23360,64 @@
     - const rows = await prisma.cronHeartbeat.findMany({ where: { name: { in: [...expected.keys()] } }, });
       · читает в базе: cronHeartbeat
     - для каждого: const [name, meta] of expected
+      - const off = cronSkipKind(row?.lastSkipReason) === "off" && skippedAt >= Math.max(okAt, failedAt, hungAt);
+        · зовёт cronSkipKind()
       - const expectedNextRun = nextCronRun(meta.expr, new Date(lastSeen), meta.timezone);
         · зовёт nextCronRun()
-      - если !silent && !unfinished
+      - если !off && !hung && !silent && !unfinished && row?.lastError && failedAt > okAt
+        - const gap = scheduleGapMs(meta, new Date(startedAt || failedAt));
+          · дословно из кода
+        - rare = gap >= RARE_GAP_MS;
+          · дословно из кода
+      - если row?.partialAlertedAt && (off || okAt > row.partialAlertedAt.getTime())
+        - await resolveCriticalAlarm(cronPartialAlarmTag(name));
+          · зовёт resolveCriticalAlarm()
+        - await prisma.cronHeartbeat.updateMany({ where: { name }, data: { partialAlertedAt: null } }).catch(()
+          · меняет в базе: cronHeartbeat
+      - если partly && !isPrivateCron(name)
+        - partial.push({ row: row!, title: cronPlainText(name).title });
+          · дословно из кода
+      - если !hung && !silent && !unfinished && !failing
+        - если alertedAt && closedAt < alertedAt && works
+          - await resolveCriticalAlarm(cronAlarmTag(name));
+            · зовёт resolveCriticalAlarm()
+          - await prisma.cronHeartbeat.updateMany({ where: { name }, data: { alarmClosedAt: new Date() } }).catch(()
+            · меняет в базе: cronHeartbeat
         - continue;
           · переходит к следующему
-      - если silent && alertedAt > lastSeen && now - alertedAt < REALERT_MS
+      - если failing && (await coveredBySomonStop(row!))
         - continue;
           · переходит к следующему
-      - если unfinished && alertedAt > startedAt
-        - continue;
-          · переходит к следующему
-      - const privateCron = isPrivateCron(name);
-        · зовёт isPrivateCron()
-      - await logSystemError(privateCron ? "investigation" : "cron", message);
-        · запись в журнал ошибок
-      - если !privateCron
-        - await raiseCriticalAlarm({ tag: `cron-silent:${name}`, title: silent ? "Фоновая задача замолчала" : "Фоновая …
+      - const plain = cronPlainText(name);
+        · зовёт cronPlainText()
+      - const since = okAt ? `с ${dushanbeDateString(new Date(okAt)).split("-").reverse().join(".")}` : "давно";
+        · зовёт dushanbeDateString()
+    - если open.length > SUMMARY_OVER
+      - если openDue.length > 0
+        - если await raiseCronSummary(open)
+          - told.push(...open);
+            · дословно из кода
+        - иначе если urgentNew.length > 0 && (await raiseCronSummary(urgentNew, { tag: CRON_SUMMARY_NEW_ALARM_TAG, everyMs: HOUR, …
+          - told.push(...urgentNew);
+            · дословно из кода
+    - иначе
+      - для каждого: const p of openDue
+        - const { alerted } = await raiseCriticalAlarm({ tag: cronAlarmTag(p.name), title: p.title, body: p.body, every…
           · зовёт raiseCriticalAlarm()
-      - await prisma.cronHeartbeat .updateMany({ where: { name }, data: { alertedAt: new Date() } }) .catch(()
+        - если alerted
+          - told.push(p);
+            · дословно из кода
+    - для каждого: const p of told
+      - if (p.due) await logSystemError(isPrivateCron(p.name) ? "investigation" : "cron", p.message);
+        · запись в журнал ошибок
+    - если told.length > 0
+      - await prisma.cronHeartbeat.updateMany({ where: { name: { in: told.map((p)
         · меняет в базе: cronHeartbeat
+    - если resolved > 0 && open.length === 0
+      - await resolveCriticalAlarm(CRON_SUMMARY_ALARM_TAG);
+        · зовёт resolveCriticalAlarm()
+      - await resolveCriticalAlarm(CRON_SUMMARY_NEW_ALARM_TAG);
+        · зовёт resolveCriticalAlarm()
   - если alerts
     - console.log(`[cron] Сторож пульса: тревог поднято ${alerts}`);
       · пишет строку в журнал сервера
@@ -23385,13 +23470,13 @@
   - const { alerted, symptoms } = await runIncomingCallsSilenceTick();
     · зовёт runIncomingCallsSilenceTick()
     - если !(await isWithinAlarmHours(now))
-      - return empty;
-        · дословно из кода
+      - return cronSkipped("hours", "не часы тревог", empty);
+        · зовёт cronSkipped()
     - const settings = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { asteriskAriUrl: tru…
       · читает в базе: settings
     - если !settings?.asteriskAriUrl?.trim()
-      - return empty;
-        · дословно из кода
+      - return cronSkipped("off", "телефония не подключена", empty);
+        · зовёт cronSkipped()
     - const directorIds = ( await prisma.agent.findMany({ where: { role: { in: ["DIRECTOR", "ADMIN"] }, isActive: t…
       · читает в базе: agent
     - если directorIds.length === 0
@@ -23424,11 +23509,15 @@
 - const settings = await prisma.settings.findFirst();
   · читает в базе: settings
 - если !settings?.insightDigestEnabled
-  - return;
-    · дальше не идёт, ничего не меняя
+  - return cronSkipped("off", "выключатель", undefined);
+    · зовёт cronSkipped()
+    - markCronTickSkipped(kind, reason);
+      · зовёт markCronTickSkipped()
 - если !isInsightMeetingDay()
-  - return;
-    · дальше не идёт, ничего не меняя
+  - return cronSkipped("hours", "не день собрания", undefined);
+    · зовёт cronSkipped()
+    - markCronTickSkipped(kind, reason);
+      · зовёт markCronTickSkipped()
 - const { periodStart, periodEnd, meetingAt } = insightDigestPeriod();
   · зовёт insightDigestPeriod()
   - const wall = dushanbeWallClock(now);
@@ -23565,43 +23654,6 @@
         · дословно из кода
   - void logSystemError("api", `Insight digest cron failed: ${err instanceof Error ? err.message : String(err)}`);
     · запись в журнал ошибок
-    - message = maskPhoneNumbersInText(String(message));
-      · зовёт maskPhoneNumbersInText()
-    - message = redactSecretsInText(message);
-      · зовёт redactSecretsInText()
-    - если context && (context.url || context.stack)
-      - context = { ...context, url: redactSecretsInText(context.url), stack: redactSecretsInText(context.stack) };
-        · зовёт redactSecretsInText()
-    - если isPrivateOperation()
-      - source = "investigation";
-        · дословно из кода
-    - если source === "investigation"
-      - context = { ...context, silent: true };
-        · дословно из кода
-    - если isShuttingDown()
-      - console.log(`[shutdown] запись в журнал ошибок пропущена при остановке (${source}): ${String(message).slice(0…
-        · пишет строку в журнал сервера
-      - return;
-        · дальше не идёт, ничего не меняя
-    - пробует
-      - const recent = await prisma.errorLog.findFirst({ where: { source, ...sameKind, ...(scope ? { message: { conta…
-        · читает в базе: errorLog
-      - если recent
-        - return;
-          · дальше не идёт, ничего не меняя
-      - const everSeen = await prisma.errorLog.findFirst({ where: { source, ...sameKind }, select: { id: true }, });
-        · читает в базе: errorLog
-      - await prisma.errorLog.create({ data: { source, message: text, dedupKey: explicitKey, url: context?.url?.slice…
-        · создаёт в базе: errorLog
-      - если !context?.quietPult
-        - requestPultSnapshot();
-          · зовёт requestPultSnapshot()
-      - если !everSeen && !context?.silent
-        - пробует
-        - если сорвалось
-    - если сорвалось
-      - console.error(`[systemError] ${source}: ${String(message).slice(0, 1000)} (запись в журнал не удалась: ${err …
-        · пишет строку в журнал сервера
 
 ### instagram-comments — * * * * *
 
@@ -23614,8 +23666,8 @@
     - await expireUnsentPublicAgentPlans();
       · зовёт expireUnsentPublicAgentPlans()
     - если !(await loadBotCapabilities()).comments
-      - return stats;
-        · дословно из кода
+      - return cronSkipped("off", "выключатель", stats);
+        · зовёт cronSkipped()
     - const due = await selectDueComments(now);
       · зовёт selectDueComments()
     - для каждого: const row of due
@@ -23860,8 +23912,11 @@
         - если !publisher.ok
           - continue;
             · переходит к следующему
-        - await prisma.pendingInstagramContainer.update({ where: { id: row.id }, data: { lastCheckedAt: new Date() } });
+        - const mine = await prisma.pendingInstagramContainer.updateMany({ where: { id: row.id, status: "PENDING", last…
           · меняет в базе: pendingInstagramContainer
+        - если mine.count === 0
+          - continue;
+            · переходит к следующему
         - если status.status === "IN_PROGRESS"
           - continue;
             · переходит к следующему
@@ -24023,8 +24078,10 @@
 ### lead-distribution — */5 * * * *
 
 - если !(await isWithinWorkingHours())
-  - return;
-    · дальше не идёт, ничего не меняя
+  - return cronSkipped("hours", "нерабочее время", undefined);
+    · зовёт cronSkipped()
+    - markCronTickSkipped(kind, reason);
+      · зовёт markCronTickSkipped()
 - если isDistributionRunning
   - return;
     · дальше не идёт, ничего не меняя
@@ -24093,7 +24150,7 @@
         - sendLeadPush(agentId, lead.id, { title: "🔔 Новая заявка с ночи", body: `${lead.fullName} — примите заявку`, …
           · зовёт sendLeadPush()
       - если сорвалось
-        - reportCronRowError("Утренняя раздача заявки", lead.shortId, err);
+        - reportCronRowError("Утренняя раздача заявки", lead.shortId, err, pending.length);
           · зовёт reportCronRowError()
   - если assigned > 0
     - console.log(`[cron] Назначено лидов, ждавших агента: ${assigned}`);
@@ -24192,10 +24249,6 @@
 - если сорвалось
   - reportCronTickError("Ошибка разбора сорванного первого звонка", err);
     · зовёт reportCronTickError()
-    - const reason = markCronTickFailed(label, err);
-      · зовёт markCronTickFailed()
-    - void logSystemError("cron", `${tick ? `Крон «${tick.name}»` : "Крон"}: ${label} — ${reason}`, { stack: err in…
-      · запись в журнал ошибок
 - пробует
   - const { reminded: callReminders } = await remindDueFirstCalls();
     · зовёт remindDueFirstCalls()
@@ -24346,7 +24399,7 @@
           - sendLeadPush(nextAgentId, lead.id, { title: "🤝 Заявка переназначена вам", body: `${lead.fullName} — предыдущ…
             · зовёт sendLeadPush()
         - если сорвалось
-          - reportCronRowError("Переназначение протухшей заявки", lead.shortId, err);
+          - reportCronRowError("Переназначение протухшей заявки", lead.shortId, err, stale.length);
             · зовёт reportCronRowError()
     - если moved > 0
       - console.log(`[cron] Переназначено непринятых лидов: ${moved}`);
@@ -24354,6 +24407,11 @@
     - если escalated > 0
       - console.log(`[cron] Эскалировано (никто не принял): ${escalated}`);
         · пишет строку в журнал сервера
+  - иначе
+    - cronSkipped("hours", "нерабочее время, круг стоит", undefined);
+      · зовёт cronSkipped()
+      - markCronTickSkipped(kind, reason);
+        · зовёт markCronTickSkipped()
 - если сорвалось
   - reportCronTickError("Ошибка переназначения лидов", err);
     · зовёт reportCronTickError()
@@ -24542,8 +24600,10 @@
 ### market-buyer-alerts — 12,27,42,57 * * * *
 
 - если process.env.MARKET_CRAWL_ENABLED !== "1"
-  - return;
-    · дальше не идёт, ничего не меняя
+  - return cronSkipped("off", "сбор рынка выключен", undefined);
+    · зовёт cronSkipped()
+    - markCronTickSkipped(kind, reason);
+      · зовёт markCronTickSkipped()
 - пробует
   - await runBuyerMarketAlerts();
     · зовёт runBuyerMarketAlerts()
@@ -24648,8 +24708,10 @@
 ### market-median-history — 30 6 * * *
 
 - если process.env.MARKET_CRAWL_ENABLED !== "1"
-  - return;
-    · дальше не идёт, ничего не меняя
+  - return cronSkipped("off", "сбор рынка выключен", undefined);
+    · зовёт cronSkipped()
+    - markCronTickSkipped(kind, reason);
+      · зовёт markCronTickSkipped()
 - пробует
   - await recordMedianHistory();
     · зовёт recordMedianHistory()
@@ -24689,8 +24751,10 @@
 ### market-own-match — */30 * * * *
 
 - если process.env.MARKET_CRAWL_ENABLED !== "1"
-  - return;
-    · дальше не идёт, ничего не меняя
+  - return cronSkipped("off", "сбор рынка выключен", undefined);
+    · зовёт cronSkipped()
+    - markCronTickSkipped(kind, reason);
+      · зовёт markCronTickSkipped()
 - пробует
   - await runOwnMatching();
     · зовёт runOwnMatching()
@@ -24746,8 +24810,10 @@
 ### market-own-match-photos — 40 */6 * * *
 
 - если process.env.MARKET_CRAWL_ENABLED !== "1"
-  - return;
-    · дальше не идёт, ничего не меняя
+  - return cronSkipped("off", "сбор рынка выключен", undefined);
+    · зовёт cronSkipped()
+    - markCronTickSkipped(kind, reason);
+      · зовёт markCronTickSkipped()
 - пробует
   - await runOwnMatching({ photos: true });
     · зовёт runOwnMatching()
@@ -24803,8 +24869,10 @@
 ### market-paydo-daily — 30 2 * * *
 
 - если process.env.MARKET_CRAWL_ENABLED !== "1"
-  - return;
-    · дальше не идёт, ничего не меняя
+  - return cronSkipped("off", "сбор рынка выключен", undefined);
+    · зовёт cronSkipped()
+    - markCronTickSkipped(kind, reason);
+      · зовёт markCronTickSkipped()
 - пробует
   - const result = await runPaydoFullCrawl();
     · зовёт runPaydoFullCrawl()
@@ -24817,7 +24885,15 @@
     - в любом случае
       - paydoRunning = false;
         · дословно из кода
-  - если result && !result.complete
+  - если !result
+    - markCronTickFailed("Полный обход Paydo не начался", new Error("идёт другой обход рынка, замок занят"));
+      · зовёт markCronTickFailed()
+      - console.error(`[cron] ${label}:`, reason);
+        · пишет строку в журнал сервера
+      - если tick
+        - tick.failure = `${label}: ${reason}`.slice(0, 500);
+          · дословно из кода
+  - иначе если !result.complete
     - markCronTickFailed("Полный обход Paydo неполный", new Error(`причина ${result.stopReason ?? "неизвестна"}, ст…
       · зовёт markCronTickFailed()
       - console.error(`[cron] ${label}:`, reason);
@@ -24837,13 +24913,17 @@
 ### market-paydo-incremental — */10 * * * *
 
 - если process.env.MARKET_CRAWL_ENABLED !== "1"
-  - return;
-    · дальше не идёт, ничего не меняя
+  - return cronSkipped("off", "сбор рынка выключен", undefined);
+    · зовёт cronSkipped()
+    - markCronTickSkipped(kind, reason);
+      · зовёт markCronTickSkipped()
 - пробует
   - если inNightFullCrawlWindow()
-    - return;
-      · дальше не идёт, ничего не меняя
-  - await runPaydoIncremental();
+    - return cronSkipped("hours", "ночью идёт полный обход", undefined);
+      · зовёт cronSkipped()
+      - markCronTickSkipped(kind, reason);
+        · зовёт markCronTickSkipped()
+  - const stats = await runPaydoIncremental();
     · зовёт runPaydoIncremental()
     - если running
       - return null;
@@ -24854,25 +24934,39 @@
     - в любом случае
       - running = false;
         · дословно из кода
+  - если !stats
+    - return cronSkipped("hours", "идёт другой обход рынка", undefined);
+      · зовёт cronSkipped()
+      - markCronTickSkipped(kind, reason);
+        · зовёт markCronTickSkipped()
+  - const failure = paydoIncrementalFailure(stats);
+    · зовёт paydoIncrementalFailure()
+  - если failure
+    - markCronTickFailed("Инкремент Paydo не собрал объявления", failure);
+      · зовёт markCronTickFailed()
+      - console.error(`[cron] ${label}:`, reason);
+        · пишет строку в журнал сервера
+      - если tick
+        - tick.failure = `${label}: ${reason}`.slice(0, 500);
+          · дословно из кода
 - если сорвалось
   - markCronTickFailed("Ошибка инкремента Paydo", err);
     · зовёт markCronTickFailed()
-    - console.error(`[cron] ${label}:`, reason);
-      · пишет строку в журнал сервера
-    - если tick
-      - tick.failure = `${label}: ${reason}`.slice(0, 500);
-        · дословно из кода
 
 ### market-somon-incremental — 7,22,37,52 * * * *
 
 - если process.env.MARKET_CRAWL_ENABLED !== "1"
-  - return;
-    · дальше не идёт, ничего не меняя
+  - return cronSkipped("off", "сбор рынка выключен", undefined);
+    · зовёт cronSkipped()
+    - markCronTickSkipped(kind, reason);
+      · зовёт markCronTickSkipped()
 - пробует
   - если inNightFullCrawlWindow()
-    - return;
-      · дальше не идёт, ничего не меняя
-  - await runSomonIncremental();
+    - return cronSkipped("hours", "ночью идёт полный обход", undefined);
+      · зовёт cronSkipped()
+      - markCronTickSkipped(kind, reason);
+        · зовёт markCronTickSkipped()
+  - const stats = await runSomonIncremental();
     · зовёт runSomonIncremental()
     - если running
       - return null;
@@ -24897,20 +24991,37 @@
     - в любом случае
       - running = false;
         · дословно из кода
+  - const stopped = await isSomonSourceStopped();
+    · зовёт isSomonSourceStopped()
+    - const state = await prisma.somonMonitor.findUnique({ where: { id: "singleton" }, select: { sourceStopped: tru…
+      · читает в базе: somonMonitor
+  - если !stats && !stopped
+    - return cronSkipped("hours", "идёт другой обход рынка", undefined);
+      · зовёт cronSkipped()
+      - markCronTickSkipped(kind, reason);
+        · зовёт markCronTickSkipped()
+  - const failure = somonIncrementalFailure(stats, stopped);
+    · зовёт somonIncrementalFailure()
+    - если !stats
+      - return sourceStopped ? "источник Somon остановлен, объявления не собираются" : null;
+        · дословно из кода
+  - если failure
+    - markCronTickFailed("Инкремент Somon не собрал объявления", failure);
+      · зовёт markCronTickFailed()
+  - если stopped
+    - await (await import("./lib/somonLeads/sourceStop.js")).alarmSomonStopped();
+      · дословно из кода
 - если сорвалось
   - markCronTickFailed("Ошибка инкремента Somon", err);
     · зовёт markCronTickFailed()
-    - console.error(`[cron] ${label}:`, reason);
-      · пишет строку в журнал сервера
-    - если tick
-      - tick.failure = `${label}: ${reason}`.slice(0, 500);
-        · дословно из кода
 
 ### market-weekly-crawl — undefined
 
 - если process.env.MARKET_CRAWL_ENABLED !== "1"
-  - return;
-    · дальше не идёт, ничего не меняя
+  - return cronSkipped("off", "сбор рынка выключен", undefined);
+    · зовёт cronSkipped()
+    - markCronTickSkipped(kind, reason);
+      · зовёт markCronTickSkipped()
 - пробует
   - const result = await runMarketFullCrawl();
     · зовёт runMarketFullCrawl()
@@ -24923,7 +25034,15 @@
     - в любом случае
       - somonRunning = false;
         · дословно из кода
-  - если result && !result.somon.complete
+  - если !result
+    - markCronTickFailed("Полный обход Somon не начался", new Error("идёт другой обход рынка, замок занят"));
+      · зовёт markCronTickFailed()
+      - console.error(`[cron] ${label}:`, reason);
+        · пишет строку в журнал сервера
+      - если tick
+        - tick.failure = `${label}: ${reason}`.slice(0, 500);
+          · дословно из кода
+  - иначе если !result.somon.complete
     - markCronTickFailed("Полный обход Somon неполный", new Error(`причина ${result.somon.stopReason ?? "неизвестна…
       · зовёт markCronTickFailed()
       - console.error(`[cron] ${label}:`, reason);
@@ -24971,7 +25090,7 @@
           - await prisma.interaction.update({ where: { id: task.id }, data: { remindersSent: { push: stage.key }, reminde…
             · меняет в базе: interaction
         - если сорвалось
-          - reportCronRowError("Напоминание за час до встречи", task.id, err);
+          - reportCronRowError("Напоминание за час до встречи", task.id, err, tasks.length);
             · зовёт reportCronRowError()
     - если sent
       - console.log(`[cron] Напоминаний о встречах: ${sent}`);
@@ -25067,8 +25186,8 @@
     - const credentials = await loadMetaAdsCredentials();
       · зовёт loadMetaAdsCredentials()
     - если !isMetaAdsConfigured(credentials)
-      - return null;
-        · дословно из кода
+      - return cronSkipped("off", "реклама Meta не подключена", null);
+        · зовёт cronSkipped()
     - пробует
       - const result = await syncMetaAds(days);
         · зовёт syncMetaAds()
@@ -25104,13 +25223,13 @@
         · запись в журнал ошибок
     - пробует
       - если !(await isMetaEnabled())
-        - return { ...result, skipped: "meta_disabled" };
-          · дословно из кода
+        - return cronSkipped("off", "Meta выключена", { ...result, skipped: "meta_disabled" });
+          · зовёт cronSkipped()
       - const switches = await inboxReconcileSwitches();
         · зовёт inboxReconcileSwitches()
       - если !switches.FACEBOOK && !switches.INSTAGRAM
-        - return { ...result, skipped: "switched_off" };
-          · дословно из кода
+        - return cronSkipped("off", "выключатель", { ...result, skipped: "switched_off" });
+          · зовёт cronSkipped()
       - pages = [ ...(switches.FACEBOOK ? await listFacebookPageInboxes() : []), ...(switches.INSTAGRAM && (await isM…
         · зовёт listFacebookPageInboxes()
     - если сорвалось
@@ -25206,7 +25325,7 @@
   - return;
     · дальше не идёт, ничего не меняя
 - пробует
-  - await runMissedCallRedialTick();
+  - missed = await runMissedCallRedialTick();
     · зовёт runMissedCallRedialTick()
     - если !settings.enabled
       - return "disabled";
@@ -25238,6 +25357,9 @@
     - если closedBy
       - await closeRow(row.id, closedBy.status, closedBy.reason);
         · зовёт closeRow()
+    - если (await callbackHoldFor(row.clientId, phoneTail(row.phone), now)) === "wait"
+      - await prisma.missedCallRedial.update({ where: { id: row.id }, data: { nextAttemptAt: new Date(now.getTime() +…
+        · меняет в базе: missedCallRedial
     - если row.attempts + row.operatorNoPickups >= REDIAL_MAX_DIALS
       - await closeRow(row.id, "gave_up", row.operatorNoPickups > 0 ? "operator_unreachable" : "attempts_exhausted");
         · зовёт closeRow()
@@ -25293,6 +25415,12 @@
     - в любом случае
       - endOrigination(operator.id);
         · зовёт endOrigination()
+  - если missed === "off_hours"
+    - markCronTickSkipped("hours", "нерабочее время");
+      · зовёт markCronTickSkipped()
+      - если tick
+        - tick.skip = { kind, reason };
+          · дословно из кода
 - если сорвалось
   - reportCronTickError("Автоперезвон пропущенным: сбой тика", err);
     · зовёт reportCronTickError()
@@ -25301,74 +25429,12 @@
     - void logSystemError("cron", `${tick ? `Крон «${tick.name}»` : "Крон"}: ${label} — ${reason}`, { stack: err in…
       · запись в журнал ошибок
 - пробует
-  - await runOutboundRedialTick();
-    · зовёт runOutboundRedialTick()
-    - const settings = await loadOutboundRedialSettings();
-      · зовёт loadOutboundRedialSettings()
-    - если !settings.enabled
-      - await closePendingWithTask({}, "switched_off", now);
-        · дословно из кода
-      - return "disabled";
-        · дословно из кода
-    - для каждого: const [key, until] of dialGuard
-      - if (until <= now.getTime()) dialGuard.delete(key);
-        · дословно из кода
-    - для каждого: const [key, hold] of robotHold
-      - if (hold.until <= now.getTime()) robotHold.delete(key);
-        · дословно из кода
-    - const candidates = await prisma.outboundRedial.findMany({ where: { status: "pending", nextAttemptAt: { lte: n…
-      · читает в базе: outboundRedial
-    - если candidates.length === 0
-      - return "idle";
-        · дословно из кода
-    - const companyCal = redialCalendar(settings);
-      · зовёт redialCalendar()
-    - для каждого: const row of candidates
-      - const closedBy = await closeReasonBeforeDial(row);
-        · зовёт closeReasonBeforeDial()
-      - если closedBy
-        - await closeRow(row.id, closedBy.status, closedBy.reason);
-          · зовёт closeRow()
-        - await closeRedialPromises(row.clientId, now);
-          · зовёт closeRedialPromises()
-      - если row.attempts + row.agentNoPickups >= REDIAL_MAX_DIALS
-        - await closeRow(row.id, "gave_up", "whatsapp_exhausted");
-          · зовёт closeRow()
-        - await leaveAgentTask(row.clientId, redialTaskText({ kind: "whatsapp", why: "exhausted" }, now), now);
-          · зовёт leaveAgentTask()
-      - если !isRedialWorkingTime(now, workStart, workEnd, companyCal)
-        - continue;
-          · переходит к следующему
-      - если await missedRedialPendingFor(row.clientId, row.phone)
-        - continue;
-          · переходит к следующему
-      - если redialDailyLimitReached(await redialCallsToday(row.clientId, now), settings.dailyMax)
-        - await closeRow(row.id, "gave_up", "daily_limit");
-          · зовёт closeRow()
-        - await leaveAgentTask(row.clientId, redialTaskText({ kind: "whatsapp", why: "exhausted" }, now), now);
-          · зовёт leaveAgentTask()
-      - const agent = await resolveRedialAgent(row.clientId, row.agentId);
-        · зовёт resolveRedialAgent()
-      - если !agent
-        - await closeRow(row.id, "gave_up", "no_agent");
-          · зовёт closeRow()
-        - await leaveAgentTask(row.clientId, "Автодозвон не нашёл, кому звонить: позвоните клиенту сами или напишите в …
-          · зовёт leaveAgentTask()
-      - const agentCal = redialCalendar(settings, agent.weeklyDaysOff);
-        · зовёт redialCalendar()
-      - если !isRedialWorkingTime(now, workStart, workEnd, agentCal)
-        - continue;
-          · переходит к следующему
-      - если hasLiveCall(agent.id) || (held && held.until > now.getTime())
-        - continue;
-          · переходит к следующему
-      - const order = chooseRedialOrder(orderInput);
-        · зовёт chooseRedialOrder()
-      - const skip = settings.clientFirst && order === "agent_first" ? clientFirstSkipReason(orderInput) : null;
-        · зовёт clientFirstSkipReason()
-      - если result === "postponed"
-        - continue;
-          · переходит к следующему
+  - если (await runOutboundRedialTick()) === "disabled" && missed === "disabled"
+    - markCronTickSkipped("off", "выключатель");
+      · зовёт markCronTickSkipped()
+      - если tick
+        - tick.skip = { kind, reason };
+          · дословно из кода
 - если сорвалось
   - reportCronTickError("Автодозвон агента: сбой тика", err);
     · зовёт reportCronTickError()
@@ -25500,8 +25566,8 @@
     - let settings = await loadMustReachSettings();
       · зовёт loadMustReachSettings()
     - если !settings.enabled || !settings.since
-      - return result;
-        · дословно из кода
+      - return cronSkipped("off", "выключатель", result);
+        · зовёт cronSkipped()
   - если r.opened || r.closed || r.rolled || r.proposed
     - console.log(`[cron] Дозвониться: открыто ${r.opened}, закрыто ${r.closed}, перенесено ${r.rolled}, предложено…
       · пишет строку в журнал сервера
@@ -25601,8 +25667,8 @@
 - await executeQueuedNarrationDeliveries();
   · зовёт executeQueuedNarrationDeliveries()
   - если mediaExecutionMode("NARRATION") !== "LIVE"
-    - return;
-      · дальше не идёт, ничего не меняя
+    - return cronSkipped("off", "отправка выключена", undefined);
+      · зовёт cronSkipped()
   - const pending = await prisma.propertyNarrationDelivery.findMany({ where: { status: "SENDING", claimStartedAt:…
     · читает в базе: propertyNarrationDelivery
   - для каждого: const row of pending
@@ -25667,8 +25733,8 @@
 - await newcomerDailySummary();
   · зовёт newcomerDailySummary()
   - если !(await automationSwitchOn("welcomeChainEnabled"))
-    - return 0;
-      · дословно из кода
+    - return cronSkipped("off", "выключатель", 0);
+      · зовёт cronSkipped()
   - const rows = (await listNewcomers({ take: 50 })).filter((r)
     · зовёт listNewcomers()
   - если rows.length === 0
@@ -25694,8 +25760,8 @@
     - const creds = await loadAmiCredentials();
       · зовёт loadAmiCredentials()
     - если !creds
-      - return;
-        · дальше не идёт, ничего не меняя
+      - return cronSkipped("off", "телефония не подключена", undefined);
+        · зовёт cronSkipped()
     - const agents = await prisma.agent.findMany({ where: { sipExtension: { not: null }, OR: [{ isActive: false }, …
       · читает в базе: agent
     - для каждого: const agent of agents
@@ -25882,15 +25948,15 @@
 - await executeQueuedOwnerReports();
   · зовёт executeQueuedOwnerReports()
   - если mediaExecutionMode("OWNER_REPORT") !== "LIVE"
-    - return;
-      · дальше не идёт, ничего не меняя
+    - return cronSkipped("off", "отправка выключена", undefined);
+      · зовёт cronSkipped()
   - await prisma.ownerReportDelivery.updateMany({ where: { status: "QUEUED", executionMode: "LIVE", period: { lt:…
     · меняет в базе: ownerReportDelivery
   - await prisma.ownerReportDelivery.updateMany({ where: { status: "SENDING", claimStartedAt: { lt: new Date(now.…
     · меняет в базе: ownerReportDelivery
   - если smsReserveKnownLow()
-    - return;
-      · дальше не идёт, ничего не меняя
+    - return cronSkipped("hours", "мало СМС, отчёты ждут", undefined);
+      · зовёт cronSkipped()
   - const rows = await prisma.ownerReportDelivery.findMany({ where: { status: "QUEUED", executionMode: "LIVE", pe…
     · читает в базе: ownerReportDelivery
   - для каждого: const row of rows
@@ -25906,8 +25972,8 @@
   - const config = narrationConfigSchema.safeParse(settings?.propertyNarrationConfig ?? {});
     · проверяет данные схемой narrationConfigSchema
   - если !config.success || !config.data.ownerReportPreviewEnabled
-    - return { prepared: 0 };
-      · дословно из кода
+    - return cronSkipped("off", "выключатель", { prepared: 0 });
+      · зовёт cronSkipped()
   - const optIns = await prisma.ownerReportSubscription.findMany({ where: { active: true, revokedAt: null }, sele…
     · читает в базе: ownerReportSubscription
   - для каждого: const optIn of optIns
@@ -25930,8 +25996,8 @@
       - const window = await loadWorkWindow();
         · зовёт loadWorkWindow()
       - если !isWithinDushanbeWindow(window.start, window.end, now)
-        - return { recipients: 0, sent: 0, skipped: "outside-work-hours" };
-          · дословно из кода
+        - return cronSkipped("hours", "нерабочее время", { recipients: 0, sent: 0, skipped: "outside-work-hours" });
+          · зовёт cronSkipped()
     - const today = dushanbeDateString(now);
       · зовёт dushanbeDateString()
     - const recipients = await findAgentsWithPermission("finance.view");
@@ -26102,8 +26168,8 @@
     - const settings = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { photoPostsEnabled: …
       · читает в базе: settings
     - если !settings?.photoPostsEnabled
-      - return { scheduled: 0 };
-        · дословно из кода
+      - return cronSkipped("off", "выключатель", { scheduled: 0 });
+        · зовёт cronSkipped()
     - const candidates = await prisma.property.findMany({ where: { deletedAt: null, publishedOnSite: true, offSite:…
       · читает в базе: property
     - если candidates.length === 0
@@ -26163,13 +26229,13 @@
     - const settings = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { postShowingCallEnab…
       · читает в базе: settings
     - если !settings?.postShowingCallEnabled || !settings.liveVoiceEnabled
-      - return 0;
-        · дословно из кода
+      - return cronSkipped("off", "выключатель", 0);
+        · зовёт cronSkipped()
     - await schedulePostShowingCalls(now);
       · зовёт schedulePostShowingCalls()
     - если !isWithinPostShowingCallHours(now)
-      - return 0;
-        · дословно из кода
+      - return cronSkipped("hours", "не часы звонков", 0);
+        · зовёт cronSkipped()
     - const due = await duePostShowingCalls(now, BATCH);
       · зовёт duePostShowingCalls()
     - для каждого: const call of due
@@ -26416,7 +26482,7 @@
           - await enqueueDirectorAlert({ title: photos ? "❗ Фото объекта просрочены" : "❗ Видео объекта просрочено", body…
             · зовёт enqueueDirectorAlert()
       - если сорвалось
-        - reportCronRowError("Просрочка этапа объекта", property.shortId, err);
+        - reportCronRowError("Просрочка этапа объекта", property.shortId, err, properties.length);
           · зовёт reportCronRowError()
   - если notified
     - console.log(`[cron] Просроченные фото/видео объекта: ${notified}`);
@@ -26467,7 +26533,7 @@
           - await enqueueDirectorAlert({ title, body, url, tag, recipientRoles: ["DIRECTOR", "ADMIN"] });
             · зовёт enqueueDirectorAlert()
       - если сорвалось
-        - reportCronRowError("Материалов нет у объекта", property.shortId, err);
+        - reportCronRowError("Материалов нет у объекта", property.shortId, err, properties.length);
           · зовёт reportCronRowError()
   - если stuck
     - console.log(`[cron] Объекты без материалов (видео/фото не догружены): ${stuck}`);
@@ -26506,7 +26572,7 @@
         - void notifyWaitingBuyersOfNewProperty(property).catch((err)
           · зовёт notifyWaitingBuyersOfNewProperty()
       - если сорвалось
-        - reportCronRowError("Истёкший резерв объекта", property.shortId, err);
+        - reportCronRowError("Истёкший резерв объекта", property.shortId, err, expired.length);
           · зовёт reportCronRowError()
   - если released
     - console.log(`[cron] Резерв объекта истёк, вернули в продажу: ${released}`);
@@ -26613,8 +26679,8 @@
   - const { alerted } = await runRefusedHighScoreAlarmTick();
     · зовёт runRefusedHighScoreAlarmTick()
     - если !(await isWithinAlarmHours(now))
-      - return { alerted: 0 };
-        · дословно из кода
+      - return cronSkipped("hours", "не часы тревог", { alerted: 0 });
+        · зовёт cronSkipped()
     - const pendingIds = ( await prisma.$queryRaw<{ id: string }[]>(Prisma.sql` SELECT id FROM "Client" WHERE "refu…
       · обращается к базе своим SQL
     - если pendingIds.length === 0
@@ -26659,8 +26725,8 @@
 - await runSellerControlTick();
   · зовёт runSellerControlTick()
   - если process.env.SELLER_CONTROL_INTERNAL_LIVE !== "explicitly-approved"
-    - return { mode: "PREVIEW", processed: 0 };
-      · дословно из кода
+    - return cronSkipped("off", "только просмотр", { mode: "PREVIEW", processed: 0 });
+      · зовёт cronSkipped()
   - await enrollDueBuyerCandidates(now);
     · зовёт enrollDueBuyerCandidates()
   - await enrollDueSellerIntakes(now);
@@ -26686,11 +26752,11 @@
   - const { alerted } = await runSellerNoPropertyAlarmTick();
     · зовёт runSellerNoPropertyAlarmTick()
     - если !(await sellerSwitchOn("sellerNoPropertyAlarmEnabled"))
-      - return { alerted: 0 };
-        · дословно из кода
+      - return cronSkipped("off", "выключатель", { alerted: 0 });
+        · зовёт cronSkipped()
     - если !(await isWithinAlarmHours(now))
-      - return { alerted: 0 };
-        · дословно из кода
+      - return cronSkipped("hours", "не часы тревог", { alerted: 0 });
+        · зовёт cronSkipped()
     - const candidates = await prisma.client.findMany({ where: { OR: [{ kind: "SELLER" }, { dualIntent: true }], wo…
       · читает в базе: client
     - если candidates.length === 0
@@ -26770,18 +26836,18 @@
     - const settings = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { postShowingCallEnab…
       · читает в базе: settings
     - если !settings?.postShowingCallEnabled || !settings.liveVoiceEnabled
-      - return 0;
-        · дословно из кода
+      - return cronSkipped("off", "выключатель", 0);
+        · зовёт cronSkipped()
     - если !(await sellerSwitchOn("sellerProbeCallEnabled"))
-      - return 0;
-        · дословно из кода
+      - return cronSkipped("off", "выключатель", 0);
+        · зовёт cronSkipped()
     - await loadCompanyDaysOff();
       · зовёт loadCompanyDaysOff()
     - await scheduleSellerProbeCalls(now);
       · зовёт scheduleSellerProbeCalls()
     - если !isWithinPostShowingCallHours(now)
-      - return 0;
-        · дословно из кода
+      - return cronSkipped("hours", "не часы звонков", 0);
+        · зовёт cronSkipped()
     - const due = await prisma.sellerProbeCall.findMany({ where: { sourceKind: "POST_SHOWING", previewOnly: false, …
       · читает в базе: sellerProbeCall
     - для каждого: const row of due
@@ -26808,11 +26874,11 @@
   - const { escalated } = await escalateSellerPropertyMissing();
     · зовёт escalateSellerPropertyMissing()
     - если !(await sellerSwitchOn("sellerPropertyMissingAntifraudEnabled"))
-      - return { escalated: 0 };
-        · дословно из кода
+      - return cronSkipped("off", "выключатель", { escalated: 0 });
+        · зовёт cronSkipped()
     - если !(await isWithinAlarmHours(now))
-      - return { escalated: 0 };
-        · дословно из кода
+      - return cronSkipped("hours", "не часы тревог", { escalated: 0 });
+        · зовёт cronSkipped()
     - const { items } = await findSellerPropertyMissing(now);
       · зовёт findSellerPropertyMissing()
     - если critical.length === 0
@@ -26888,13 +26954,13 @@
   - await runCallCoach();
     · зовёт runCallCoach()
     - если !(await automationSwitchOn("shabnamCallCoachEnabled"))
-      - return { agents: 0, sent: 0 };
-        · дословно из кода
+      - return cronSkipped("off", "выключатель", { agents: 0, sent: 0 });
+        · зовёт cronSkipped()
     - const settings = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { shabnamCallCoachMod…
       · читает в базе: settings
     - если daily && dushanbeWallClock(now).getUTCHours() !== DIGEST_HOUR
-      - return { agents: 0, sent: 0 };
-        · дословно из кода
+      - return cronSkipped("hours", "не тот час", { agents: 0, sent: 0 });
+        · зовёт cronSkipped()
     - const rows = await prisma.callAnalysis.findMany({ where: { createdAt: { gte: new Date(now.getTime() - lookbac…
       · читает в базе: callAnalysis
     - для каждого: const r of rows
@@ -26938,11 +27004,11 @@
   - await runCelebrations();
     · зовёт runCelebrations()
     - если !(await automationSwitchOn("shabnamCelebrateEnabled"))
-      - return 0;
-        · дословно из кода
+      - return cronSkipped("off", "выключатель", 0);
+        · зовёт cronSkipped()
     - если teamGroupQuietNow(now)
-      - return 0;
-        · дословно из кода
+      - return cronSkipped("hours", "тихие часы группы", 0);
+        · зовёт cronSkipped()
     - const voiceOn = await automationSwitchOn("shabnamGroupVoiceEnabled");
       · зовёт automationSwitchOn()
     - const sticker = ()
@@ -27006,8 +27072,8 @@
   - const r = await sendDailyRecap();
     · зовёт sendDailyRecap()
     - если !(await automationSwitchOn("shabnamDailyRecapEnabled"))
-      - return { sent: 0, recipients: 0 };
-        · дословно из кода
+      - return cronSkipped("off", "выключатель", { sent: 0, recipients: 0 });
+        · зовёт cronSkipped()
     - const day = dushanbeDateString(now);
       · зовёт dushanbeDateString()
     - const all = await subscribersOf("daily_recap");
@@ -27051,11 +27117,11 @@
     · зовёт runDailyTip()
     - пробует
       - если !(await automationSwitchOn("shabnamDailyTipEnabled"))
-        - return { kind: "skip", reason: "off" };
-          · дословно из кода
+        - return cronSkipped("off", "выключатель", { kind: "skip", reason: "off" });
+          · зовёт cronSkipped()
       - если hour < DAILY_TIP_FIRST_HOUR || hour >= DAILY_TIP_LAST_HOUR
-        - return { kind: "skip", reason: "window" };
-          · дословно из кода
+        - return cronSkipped("hours", "не тот час", { kind: "skip", reason: "window" });
+          · зовёт cronSkipped()
       - const chatId = await resolveTeamGroupChatId();
         · зовёт resolveTeamGroupChatId()
       - если !chatId
@@ -27126,8 +27192,8 @@
     · зовёт runDream()
     - пробует
       - если !(await automationSwitchOn("shabnamLifeEnabled")) || !(await automationSwitchOn("shabnamLifeMemoryEnabled"))
-        - return null;
-          · дословно из кода
+        - return cronSkipped("off", "выключатель", null);
+          · зовёт cronSkipped()
       - const pruned = await pruneExpiredMemories(now);
         · зовёт pruneExpiredMemories()
       - await prisma.shabnamImpulse.deleteMany({ where: { createdAt: { lt: old } } });
@@ -27178,8 +27244,8 @@
     · зовёт runLifeTick()
     - пробует
       - если !(await automationSwitchOn("shabnamLifeEnabled"))
-        - return { kind: "off" };
-          · дословно из кода
+        - return cronSkipped("off", "выключатель", { kind: "off" });
+          · зовёт cronSkipped()
       - если rand() > wakeChance(now)
         - return { kind: "asleep" };
           · дословно из кода
@@ -27384,8 +27450,8 @@
   - await sendLostClientsReport();
     · зовёт sendLostClientsReport()
     - если !(await automationSwitchOn("shabnamLostClientsEnabled"))
-      - return 0;
-        · дословно из кода
+      - return cronSkipped("off", "выключатель", 0);
+        · зовёт cronSkipped()
     - const recipients = await subscribersOf("lost_clients");
       · зовёт subscribersOf()
     - если recipients.length === 0
@@ -27413,8 +27479,8 @@
   - const r = await runPriceWatch();
     · зовёт runPriceWatch()
     - если !(await automationSwitchOn("shabnamPropertyWatchEnabled"))
-      - return { alerts: 0, sent: 0 };
-        · дословно из кода
+      - return cronSkipped("off", "выключатель", { alerts: 0, sent: 0 });
+        · зовёт cronSkipped()
     - const [props, money] = await Promise.all([ prisma.property.findMany({ where: { status: "AVAILABLE", deletedAt…
       · читает в базе: property
     - для каждого: const p of props
@@ -27480,8 +27546,8 @@
   - await remindDuePromises();
     · зовёт remindDuePromises()
     - если !(await automationSwitchOn("shabnamPromisesEnabled"))
-      - return 0;
-        · дословно из кода
+      - return cronSkipped("off", "выключатель", 0);
+        · зовёт cronSkipped()
     - const due = await prisma.shabnamPromise.findMany({ where: { doneAt: null, remindedAt: null, dueAt: { lte: now…
       · читает в базе: shabnamPromise
     - для каждого: const p of due
@@ -27512,8 +27578,8 @@
   - await runShowingBriefs();
     · зовёт runShowingBriefs()
     - если !(await automationSwitchOn("shabnamShowingBriefEnabled"))
-      - return 0;
-        · дословно из кода
+      - return cronSkipped("off", "выключатель", 0);
+        · зовёт cronSkipped()
     - const showings = await prisma.interaction.findMany({ where: { type: "SHOWING", completedAt: null, taskCancell…
       · читает в базе: interaction
     - если showings.length === 0
@@ -27607,8 +27673,8 @@
   - await snapshotVideoStats();
     · зовёт snapshotVideoStats()
     - если !(await automationSwitchOn("shabnamVideoStatsSnapshotEnabled"))
-      - return 0;
-        · дословно из кода
+      - return cronSkipped("off", "выключатель", 0);
+        · зовёт cronSkipped()
     - const result = await loadPostStats({ forceRefresh: true });
       · зовёт loadPostStats()
     - const day = dushanbeDateString(now);
@@ -27638,8 +27704,8 @@
       - return 0;
         · дословно из кода
     - если !isWithinDushanbeWindow(CLIENT_DAY_START, CLIENT_DAY_END, now)
-      - return 0;
-        · дословно из кода
+      - return cronSkipped("hours", "не часы сообщений клиентам", 0);
+        · зовёт cronSkipped()
     - const showings = await prisma.interaction.findMany({ where: { ...TASK_WHERE, type: "SHOWING", completedAt: nu…
       · читает в базе: interaction
     - const targets = await findClientDeliveryTargets(showings.map((s)
@@ -27682,7 +27748,7 @@
           - continue;
             · переходит к следующему
       - если сорвалось
-        - reportCronRowError("Просьба подтвердить показ", showing.id, err);
+        - reportCronRowError("Просьба подтвердить показ", showing.id, err, showings.length);
           · зовёт reportCronRowError()
   - если asked
     - console.log(`[cron] Просьб подтвердить показ отправлено клиентам: ${asked}`);
@@ -27698,8 +27764,8 @@
   - const nudged = await notifyUnconfirmedShowings();
     · зовёт notifyUnconfirmedShowings()
     - если !isWithinDushanbeWindow(AGENT_DAY_START, AGENT_DAY_END, now)
-      - return 0;
-        · дословно из кода
+      - return cronSkipped("hours", "не часы сообщений агентам", 0);
+        · зовёт cronSkipped()
     - const showings = await prisma.interaction.findMany({ where: { ...TASK_WHERE, type: "SHOWING", completedAt: nu…
       · читает в базе: interaction
     - для каждого: const showing of showings
@@ -27718,7 +27784,7 @@
         - await prisma.interaction.update({ where: { id: showing.id }, data: { remindersSent: { push: CONFIRM_NUDGE_STA…
           · меняет в базе: interaction
       - если сорвалось
-        - reportCronRowError("Неподтверждённый показ — агенту", showing.id, err);
+        - reportCronRowError("Неподтверждённый показ — агенту", showing.id, err, showings.length);
           · зовёт reportCronRowError()
   - если nudged
     - console.log(`[cron] Показов без подтверждения, о которых сказали агенту: ${nudged}`);
@@ -27742,8 +27808,8 @@
     - const planned = await planShowingOutcomeQuestions(now);
       · зовёт planShowingOutcomeQuestions()
     - если !isWithinDushanbeWindow(AGENT_ASK_START, AGENT_ASK_END, now)
-      - return { planned, sent: 0, pushed: 0 };
-        · дословно из кода
+      - return cronSkipped("hours", "не часы сообщений агентам", { planned, sent: 0, pushed: 0 });
+        · зовёт cronSkipped()
     - const [agreementOn, outcomeOn] = await Promise.all([ automationSwitchOn("showingAgreementAskEnabled"), automa…
       · зовёт automationSwitchOn()
     - const due = await prisma.showingQuestion.findMany({ where: { status: "OPEN", askAt: { lte: now }, telegramSen…
@@ -27964,16 +28030,16 @@
           · дословно из кода
     - если !options?.force
       - если !settings?.digestsEnabled
-        - return { ran: false, reason: "выключено" };
-          · дословно из кода
+        - return cronSkipped("off", "выключатель", { ran: false, reason: "выключено" });
+          · зовёт cronSkipped()
       - const wall = dushanbeWallClock(now);
         · зовёт dushanbeWallClock()
       - если wall.getUTCDay() !== settings.digestWeekday
-        - return { ran: false, reason: "не тот день недели" };
-          · дословно из кода
+        - return cronSkipped("hours", "не тот день", { ran: false, reason: "не тот день недели" });
+          · зовёт cronSkipped()
       - если wall.getUTCHours() !== settings.digestHourDushanbe
-        - return { ran: false, reason: "не тот час" };
-          · дословно из кода
+        - return cronSkipped("hours", "не тот час", { ran: false, reason: "не тот час" });
+          · зовёт cronSkipped()
       - const todayStart = dushanbeStartOfToday(now);
         · зовёт dushanbeStartOfToday()
       - если settings.digestLastRunAt && settings.digestLastRunAt >= todayStart
@@ -28026,8 +28092,8 @@
     - const settings = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { repostsEnabled: tru…
       · читает в базе: settings
     - если !settings?.repostsEnabled
-      - return { scheduled: 0 };
-        · дословно из кода
+      - return cronSkipped("off", "выключатель", { scheduled: 0 });
+        · зовёт cronSkipped()
     - const candidates = await prisma.property.findMany({ where: { deletedAt: null, status: "AVAILABLE", offSite: f…
       · читает в базе: property
     - если candidates.length === 0
@@ -28139,12 +28205,15 @@
       · запись в журнал ошибок
   - let state = await prisma.somonMonitor.findUnique({ where: { id: "singleton" } });
     · читает в базе: somonMonitor
-  - если !state?.enabled || state.sourceStopped || (state.blockedUntil && state.blockedUntil > new Date())
-    - return;
-      · дальше не идёт, ничего не меняя
+  - если !state?.enabled || state.sourceStopped
+    - return cronSkipped("off", state?.enabled ? "источник остановлен" : "заявки Somon выключены", undefined);
+      · зовёт cronSkipped()
+  - если state.blockedUntil && state.blockedUntil > new Date()
+    - return cronSkipped("hours", "сайт просил паузу", undefined);
+      · зовёт cronSkipped()
   - если await isTelegramPortalAlertsPaused()
-    - return;
-      · дальше не идёт, ничего не меняя
+    - return cronSkipped("off", "уведомления площадок на паузе", undefined);
+      · зовёт cronSkipped()
   - пробует
     - если !state.contactKeyFingerprint || state.contactKeyFingerprint !== somonKeyFingerprint()
       - throw new Error("contact identity key changed");
@@ -28273,8 +28342,8 @@
   - const state = await prisma.somonMonitor.findUnique({ where: { id: "singleton" }, select: { enabled: true, act…
     · читает в базе: somonMonitor
   - если !state?.enabled
-    - return null;
-      · дословно из кода
+    - return cronSkipped("off", "заявки Somon выключены", null);
+      · зовёт cronSkipped()
   - const [portalPaused, last, recipients] = await Promise.all([ isTelegramPortalAlertsPaused(), prisma.somonDeli…
     · читает в базе: somonDelivery
     · читает в базе: somonRecipient
@@ -28701,8 +28770,8 @@
   - const notified = await notifySupervisorsOfOverdue();
     · зовёт notifySupervisorsOfOverdue()
     - если !(await isWithinAlarmHours(now))
-      - return 0;
-        · дословно из кода
+      - return cronSkipped("hours", "не часы тревог", 0);
+        · зовёт cronSkipped()
     - const [missedShowings, overdueOther] = await Promise.all([ prisma.interaction.findMany({ where: { ...TASK_WHE…
       · читает в базе: interaction
     - если showingLines.length === 0 && taskLines.length === 0
@@ -28759,11 +28828,11 @@
     - const s = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { telegramDeliveryWatchEnabl…
       · читает в базе: settings
     - если !(s?.telegramDeliveryWatchEnabled ?? true)
-      - return { skipped: "off", alarmed: false };
-        · дословно из кода
+      - return cronSkipped("off", "выключатель", { skipped: "off", alarmed: false });
+        · зовёт cronSkipped()
     - если !isTelegramEnabled()
-      - return { skipped: "not_configured", alarmed: false };
-        · дословно из кода
+      - return cronSkipped("off", "Telegram не подключён", { skipped: "not_configured", alarmed: false });
+        · зовёт cronSkipped()
     - пробует
     - если сорвалось
       - return { skipped: "read_failed", alarmed: false };
@@ -28810,6 +28879,8 @@
         - если closing.length < CLOSE_BATCH
           - break;
             · прекращает перебор
+      - return cronSkipped("off", "выключатель", stats);
+        · зовёт cronSkipped()
     - const due = (await prisma.telegramGroupComment.findMany({ where: { OR: [ { status: "PENDING", replyDueAt: { l…
       · читает в базе: telegramGroupComment
     - для каждого: const row of due
@@ -28863,8 +28934,8 @@
 - await runTelegramGroupRightsWatch();
   · зовёт runTelegramGroupRightsWatch()
   - если !isTelegramEnabled()
-    - return { webhook: "polling", checked: 0, problems: 0 };
-      · дословно из кода
+    - return cronSkipped("off", "Telegram не подключён", { webhook: "polling", checked: 0, problems: 0 });
+      · зовёт cronSkipped()
   - const webhook = await ensureWebhookAllowedUpdates();
     · зовёт ensureWebhookAllowedUpdates()
   - const rows = await checkBotGroupRights({ notify: true, now });
@@ -29333,8 +29404,8 @@
     - const settings = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { videoHandoffEnabled…
       · читает в базе: settings
     - если !settings?.videoHandoffEnabled
-      - return { redelivered: 0, gaveUp: 0, released: false, alerted: 0, manualExpired: 0 };
-        · дословно из кода
+      - return cronSkipped("off", "выключатель", { redelivered: 0, gaveUp: 0, released: false, alerted: 0, manualExpi…
+        · зовёт cronSkipped()
     - если !settings.videoMontajerAgentId || !(await currentMontajerIsUsable(settings.videoMontajerAgentId))
       - const alarmed = await alertNoMontajerIfWorkWaits(now).catch((err)
         · запись в журнал ошибок
@@ -29409,8 +29480,8 @@
   - const { alerted } = await runVideoHandoffStaleAlarmTick();
     · зовёт runVideoHandoffStaleAlarmTick()
     - если !(await isWithinAlarmHours(now))
-      - return { alerted: 0 };
-        · дословно из кода
+      - return cronSkipped("hours", "не часы тревог", { alerted: 0 });
+        · зовёт cronSkipped()
     - const stuck = await prisma.property.findMany({ where: { ...EDITOR_HOLDER_WHERE, videoHandoffSentAt: { lt: cut…
       · читает в базе: property
     - если stuck.length === 0
@@ -29540,8 +29611,8 @@
     - const config = recordingFetchConfig();
       · зовёт recordingFetchConfig()
     - если !config
-      - return 0;
-        · дословно из кода
+      - return cronSkipped("off", "телефония не подключена", 0);
+        · зовёт cronSkipped()
     - пробует
     - если сорвалось
       - console.warn(`[автоответчик] каталог не прочитан: ${describeError(err)}`);
@@ -29718,19 +29789,13 @@
     - const settings = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { reactivationEnabled…
       · читает в базе: settings
     - если !settings?.reactivationEnabled
-      - return { enqueued: 0, skipped: "disabled" };
-        · дословно из кода
+      - return cronSkipped("off", "выключатель", { enqueued: 0, skipped: "disabled" });
+        · зовёт cronSkipped()
     - const cutoff = reactivationCutoff(settings.reactivationAfterDays, now);
       · зовёт reactivationCutoff()
     - const weekKey = reactivationWeekKey(now);
       · зовёт reactivationWeekKey()
-    - const cutoffKey = reactivationWeekKey(cutoff);
-      · зовёт reactivationWeekKey()
-    - const recentJobs = await prisma.backgroundJob.findMany({ where: { type: "client-reactivation", createdAt: { g…
-      · читает в базе: backgroundJob
-    - const recentlyOffered = [ ...new Set( recentJobs .map((j)
-      · зовёт parseReactivationKey()
-    - const candidates = await prisma.client.findMany({ where: { AND: [reactivationCandidateWhere(cutoff), ...(rece…
+    - const candidates = await prisma.client.findMany({ where: { AND: [reactivationCandidateWhere(cutoff), notRecen…
       · читает в базе: client
     - если candidates.length === 0
       - return { enqueued: 0, skipped: null };
@@ -29743,9 +29808,11 @@
     - для каждого: const client of eligible
       - const result = await enqueueBackgroundJob({ type: "client-reactivation", payload: { clientId: client.id, week…
         · зовёт enqueueBackgroundJob()
-      - если result.enqueued
-        - enqueued += 1;
-          · дословно из кода
+      - если !result.enqueued
+        - continue;
+          · переходит к следующему
+      - await prisma.client.update({ where: { id: client.id }, data: { reactivationAttemptAt: now } });
+        · меняет в базе: client
   - если skipped === "disabled"
     - return;
       · дальше не идёт, ничего не меняя
@@ -29813,15 +29880,15 @@
   - const { alarmed, sipAvailability } = await runWhatsappCallingHealthCheck();
     · зовёт runWhatsappCallingHealthCheck()
     - если !(await isMetaChannelEnabled("WHATSAPP"))
-      - return { ...result, skipped: "channel_off" };
-        · дословно из кода
+      - return cronSkipped("off", "WhatsApp выключен", { ...result, skipped: "channel_off" });
+        · зовёт cronSkipped()
     - const creds = await loadCredentials();
       · зовёт loadCredentials()
     - const token = creds.waPhoneId ? (await resolveIncomingAccount("WHATSAPP", creds.waPhoneId)).token || creds.wa…
       · зовёт resolveIncomingAccount()
     - если !creds.waPhoneId || !token
-      - return { ...result, skipped: "not_configured" };
-        · дословно из кода
+      - return cronSkipped("off", "WhatsApp не подключён", { ...result, skipped: "not_configured" });
+        · зовёт cronSkipped()
     - пробует
       - если !callingOn
         - await resolveAlarm(WA_CALLING_CHECK_ALARM_KEY);
@@ -29859,21 +29926,21 @@
     - const s = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { whatsappWebhookWatchEnable…
       · читает в базе: settings
     - если !(s?.whatsappWebhookWatchEnabled ?? true)
-      - return { ...result, skipped: "off" };
-        · дословно из кода
+      - return cronSkipped("off", "выключатель", { ...result, skipped: "off" });
+        · зовёт cronSkipped()
     - если !(await isMetaChannelEnabled("WHATSAPP"))
-      - return { ...result, skipped: "channel_off" };
-        · дословно из кода
+      - return cronSkipped("off", "WhatsApp выключен", { ...result, skipped: "channel_off" });
+        · зовёт cronSkipped()
     - const creds = await loadCredentials();
       · зовёт loadCredentials()
     - const token = creds.waPhoneId ? (await resolveIncomingAccount("WHATSAPP", creds.waPhoneId)).token || creds.wa…
       · зовёт resolveIncomingAccount()
     - если !creds.waPhoneId || !token
-      - return { ...result, skipped: "not_configured" };
-        · дословно из кода
+      - return cronSkipped("off", "WhatsApp не подключён", { ...result, skipped: "not_configured" });
+        · зовёт cronSkipped()
     - если !isWithinDushanbeWindow(window.start, window.end, now)
-      - return { ...result, skipped: "off_hours" };
-        · дословно из кода
+      - return cronSkipped("hours", "не часы проверки", { ...result, skipped: "off_hours" });
+        · зовёт cronSkipped()
     - если times.length < WA_MIN_HISTORY_MESSAGES
       - return { ...result, skipped: "little_history" };
         · дословно из кода
@@ -30290,8 +30357,8 @@
     - если !(await youtubeCommentsConfigured())
       - await noteCommentsOff("YOUTUBE", "YouTube не настроен: нет client_id/client_secret/refresh_token в Настройках…
         · зовёт noteCommentsOff()
-      - return;
-        · дальше не идёт, ничего не меняя
+      - return cronSkipped("off", "YouTube не подключён", undefined);
+        · зовёт cronSkipped()
     - пробует
     - если сорвалось
       - return;
@@ -34939,6 +35006,8 @@
   - return;
     · дальше не идёт, ничего не меняя
 - если property.videoHandoffStatus !== "RECEIVED" || !property.videoHandoffFinalPath
+  - await prisma.property.updateMany({ where: { id: property.id, videoHandoffStatus: "SENT_TO_EDITOR", videoHando…
+    · меняет в базе: property
   - return;
     · дальше не идёт, ничего не меняя
 - если !PUBLISHABLE_STATUSES.includes(property.status)

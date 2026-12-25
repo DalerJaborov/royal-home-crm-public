@@ -1,9 +1,10 @@
 import { investigationRecipients } from "./lib/investigationNotifications.js";
+import { cronSkipped } from "./lib/cronTickContext.js";
 import { scheduleTracked, checkCronHeartbeats, markCronTickFailed, reportCronTickError } from "./lib/cronHeartbeat.js";
 import { runAbsenceReturnTick } from "./lib/absenceReturn.js";
 import { cleanupBotTurnTraces } from "./lib/botTurnTraceStore.js";
 import { runSocialVideoScheduleTick } from "./lib/socialVideoPosts.js";
-import { runBackgroundJobsTick, runCustomerJobsTick } from "./jobs/runner.js";
+import { backgroundJobsProgressAt, longestBackgroundJobMs, runBackgroundJobsTick, runCustomerJobsTick } from "./jobs/runner.js";
 import { runAssistantActionsSweep } from "./jobs/assistantActionsSweep.js";
 import { runAssistantCardExpiryNotice } from "./telegram/assistantCardExpiry.js";
 import { sweepAssistantLogs } from "./lib/aiAssistantAudit.js";
@@ -205,7 +206,7 @@ export async function sendFollowUps(): Promise<number> {
       followUpMaxAttempts: true,
     },
   });
-  if (settings?.followUpEnabled === false) return 0;
+  if (settings?.followUpEnabled === false) return cronSkipped("off", "выключатель", 0);
   // Ползунок «напоминать молчащим» (Настройки → Бот → «Что бот умеет»). Отдельно
   // от followUpEnabled: тот про расписание напоминаний, этот — про саму
   // способность бота писать первым.
@@ -215,7 +216,7 @@ export async function sendFollowUps(): Promise<number> {
   // бота, и в выключенном Instagram его быть не должно, даже когда WhatsApp работает.
   const botSwitches = botSwitchesReader();
   const startSwitches = await botSwitches();
-  if (!startSwitches.followUps || !startSwitches.toggles.botEnabled) return 0;
+  if (!startSwitches.followUps || !startSwitches.toggles.botEnabled) return cronSkipped("off", "выключатель", 0);
   const window = {
     start: settings?.followUpWindowStart ?? "08:00",
     end: settings?.followUpWindowEnd ?? "20:00",
@@ -224,7 +225,7 @@ export async function sendFollowUps(): Promise<number> {
   // 02.08.2026): не ответивший на первое не ответит и на второе, а навязчивость
   // запомнит. Ноль означает «не напоминать вовсе» — тот же смысл, что рубильник.
   const limit = followUpLimit(settings?.followUpMaxAttempts);
-  if (limit === 0) return 0;
+  if (limit === 0) return cronSkipped("off", "выключатель", 0);
 
   const now = new Date();
   // Раньше суток напоминать не о чем, позже — Meta уже не доставит.
@@ -2018,11 +2019,12 @@ export function startCronJobs() {
     "market-weekly-crawl",
     somonSchedule.cron,
     async () => {
-      if (process.env.MARKET_CRAWL_ENABLED !== "1") return;
+      if (process.env.MARKET_CRAWL_ENABLED !== "1") return cronSkipped("off", "сбор рынка выключен", undefined);
       try {
         const { runMarketFullCrawl } = await import("./lib/market/nightly.js");
         const result = await runMarketFullCrawl();
-        if (result && !result.somon.complete) {
+        if (!result) markCronTickFailed("Полный обход Somon не начался", new Error("идёт другой обход рынка, замок занят"));
+        else if (!result.somon.complete) {
           markCronTickFailed("Полный обход Somon неполный", new Error(`причина ${result.somon.stopReason ?? "неизвестна"}, страниц ${result.somon.pages}`));
         }
       } catch (err) {
@@ -2046,11 +2048,12 @@ export function startCronJobs() {
     "market-paydo-daily",
     "30 2 * * *",
     async () => {
-      if (process.env.MARKET_CRAWL_ENABLED !== "1") return;
+      if (process.env.MARKET_CRAWL_ENABLED !== "1") return cronSkipped("off", "сбор рынка выключен", undefined);
       try {
         const { runPaydoFullCrawl } = await import("./lib/market/nightly.js");
         const result = await runPaydoFullCrawl();
-        if (result && !result.complete) {
+        if (!result) markCronTickFailed("Полный обход Paydo не начался", new Error("идёт другой обход рынка, замок занят"));
+        else if (!result.complete) {
           markCronTickFailed("Полный обход Paydo неполный", new Error(`причина ${result.stopReason ?? "неизвестна"}, страниц ${result.pages}`));
         }
       } catch (err) {
@@ -2075,13 +2078,18 @@ export function startCronJobs() {
     "market-paydo-incremental",
     "*/10 * * * *",
     async () => {
-      if (process.env.MARKET_CRAWL_ENABLED !== "1") return;
+      if (process.env.MARKET_CRAWL_ENABLED !== "1") return cronSkipped("off", "сбор рынка выключен", undefined);
       try {
         // 02:15–03:15 по Душанбе — окно ночных полных обходов: инкремент не занимает их замок.
         const { inNightFullCrawlWindow } = await import("./lib/market/nightly.js");
-        if (inNightFullCrawlWindow()) return;
+        if (inNightFullCrawlWindow()) return cronSkipped("hours", "ночью идёт полный обход", undefined);
         const { runPaydoIncremental } = await import("./lib/market/paydoIncremental.js");
-        await runPaydoIncremental();
+        const { paydoIncrementalFailure } = await import("./lib/market/crawlOutcome.js");
+        const stats = await runPaydoIncremental();
+        // Замок у другого обхода рынка: сами мы ничего не собрали, это не успех.
+        if (!stats) return cronSkipped("hours", "идёт другой обход рынка", undefined);
+        const failure = paydoIncrementalFailure(stats);
+        if (failure) markCronTickFailed("Инкремент Paydo не собрал объявления", failure);
       } catch (err) {
         markCronTickFailed("Ошибка инкремента Paydo", err);
       }
@@ -2102,13 +2110,21 @@ export function startCronJobs() {
     "market-somon-incremental",
     "7,22,37,52 * * * *",
     async () => {
-      if (process.env.MARKET_CRAWL_ENABLED !== "1") return;
+      if (process.env.MARKET_CRAWL_ENABLED !== "1") return cronSkipped("off", "сбор рынка выключен", undefined);
       try {
         // 02:15–03:15 по Душанбе — окно ночных полных обходов: инкремент не занимает их замок.
         const { inNightFullCrawlWindow } = await import("./lib/market/nightly.js");
-        if (inNightFullCrawlWindow()) return;
+        if (inNightFullCrawlWindow()) return cronSkipped("hours", "ночью идёт полный обход", undefined);
         const { runSomonIncremental } = await import("./lib/market/somonIncremental.js");
-        await runSomonIncremental();
+        const { somonIncrementalFailure } = await import("./lib/market/crawlOutcome.js");
+        const { isSomonSourceStopped } = await import("./lib/somonLeads/sourceBudgetStore.js");
+        const stats = await runSomonIncremental();
+        const stopped = await isSomonSourceStopped();
+        if (!stats && !stopped) return cronSkipped("hours", "идёт другой обход рынка", undefined);
+        const failure = somonIncrementalFailure(stats, stopped);
+        if (failure) markCronTickFailed("Инкремент Somon не собрал объявления", failure);
+        // Подстраховка: остановка была до этой выкладки, её тревога не встала в очередь или о ней забыли на неделю.
+        if (stopped) await (await import("./lib/somonLeads/sourceStop.js")).alarmSomonStopped();
       } catch (err) {
         markCronTickFailed("Ошибка инкремента Somon", err);
       }
@@ -2128,7 +2144,7 @@ export function startCronJobs() {
     "market-own-match",
     "*/30 * * * *",
     async () => {
-      if (process.env.MARKET_CRAWL_ENABLED !== "1") return;
+      if (process.env.MARKET_CRAWL_ENABLED !== "1") return cronSkipped("off", "сбор рынка выключен", undefined);
       try {
         const { runOwnMatching } = await import("./lib/market/ownMatch.js");
         await runOwnMatching();
@@ -2143,7 +2159,7 @@ export function startCronJobs() {
     "market-own-match-photos",
     "40 */6 * * *",
     async () => {
-      if (process.env.MARKET_CRAWL_ENABLED !== "1") return;
+      if (process.env.MARKET_CRAWL_ENABLED !== "1") return cronSkipped("off", "сбор рынка выключен", undefined);
       try {
         const { runOwnMatching } = await import("./lib/market/ownMatch.js");
         await runOwnMatching({ photos: true });
@@ -2165,7 +2181,7 @@ export function startCronJobs() {
     "market-median-history",
     "30 6 * * *",
     async () => {
-      if (process.env.MARKET_CRAWL_ENABLED !== "1") return;
+      if (process.env.MARKET_CRAWL_ENABLED !== "1") return cronSkipped("off", "сбор рынка выключен", undefined);
       try {
         const { recordMedianHistory } = await import("./lib/market/medianHistory.js");
         await recordMedianHistory();
@@ -2187,7 +2203,7 @@ export function startCronJobs() {
     "market-buyer-alerts",
     "12,27,42,57 * * * *",
     async () => {
-      if (process.env.MARKET_CRAWL_ENABLED !== "1") return;
+      if (process.env.MARKET_CRAWL_ENABLED !== "1") return cronSkipped("off", "сбор рынка выключен", undefined);
       try {
         const { runBuyerMarketAlerts } = await import("./lib/market/buyerAlerts.js");
         await runBuyerMarketAlerts();
@@ -2398,7 +2414,7 @@ export function startCronJobs() {
         const { moved, escalated } = await reassignStaleLeads();
         if (moved > 0) console.log(`[cron] Переназначено непринятых лидов: ${moved}`);
         if (escalated > 0) console.log(`[cron] Эскалировано (никто не принял): ${escalated}`);
-      }
+      } else cronSkipped("hours", "нерабочее время, круг стоит", undefined);
     } catch (err) {
       reportCronTickError("Ошибка переназначения лидов", err);
     } finally {
@@ -2428,7 +2444,7 @@ export function startCronJobs() {
    *  тика обрабатывали бы одни и те же лиды параллельно. */
   let isDistributionRunning = false;
   scheduleTracked("lead-distribution", "*/5 * * * *", async () => {
-    if (!(await isWithinWorkingHours())) return;
+    if (!(await isWithinWorkingHours())) return cronSkipped("hours", "нерабочее время", undefined);
     if (isDistributionRunning) return;
     isDistributionRunning = true;
     try {
@@ -3146,12 +3162,14 @@ export function startCronJobs() {
    */
   scheduleTracked("director-alert-queue-flush", "* * * * *", async () => {
     try {
-      const sent = await flushDirectorAlertQueue();
+      const { sendAlarmTelegram } = await import("./telegram/alarmTelegram.js");
+      const sent = await flushDirectorAlertQueue(new Date(), sendAlarmTelegram);
       if (sent > 0) console.log(`[cron] Очередь алармов руководству: доставлено ${sent}`);
     } catch (err) {
       reportCronTickError("Ошибка очереди алармов руководству", err);
     }
-  });
+    // Строки захватываются до отправки: завис один проход, следующий всё равно доставит тревоги.
+  }, undefined, undefined, { overlapSafe: true });
 
   /** Дозвон до нового клиента обязателен (24.12.2026, lib/mustReach.ts): открыть, закрыть по факту, вечерняя сводка. */
   scheduleTracked("must-reach", "*/5 * * * *", async () => {
@@ -3753,7 +3771,7 @@ export function startCronJobs() {
     } catch (err) {
       reportCronTickError("Ошибка сторожа пульса", err);
     }
-  });
+  }, undefined, undefined, { overlapSafe: true });
 
   /** Сторож копий: нет удачной выгрузки наружу дольше 26 часов или последний прогон
    *  вида провалился (lib/backupFreshness.ts). Раньше отчёт бэкапа оседал строкой на экране. */
@@ -3846,7 +3864,9 @@ export function startCronJobs() {
      */
     // 02.10.2026: тяжёлой стала и повторная расшифровка со сроком 10 минут
     // (jobs/transcriptionRetry.ts) — худший случай 9 × 60 с + 10 мин, отсюда потолок.
-    { timeoutMs: 20 * 60_000 }
+    // «Зависла» (25.12.2026, ревью): партия законно идёт и час (ролик-история 20 мин, фото собственника по 6 мин на
+    // задание), поэтому считаем не от её начала, а от последнего взятого задания: дольше самого долгого = стоит.
+    { timeoutMs: 20 * 60_000, hangAlarmMs: longestBackgroundJobMs() + 5 * 60_000, progressAt: backgroundJobsProgressAt }
   );
 
   /** Инсайты от ИИ — 15-е и 30-е число, 09:00 Душанбе. Двухнедельный диджест
@@ -3855,12 +3875,12 @@ export function startCronJobs() {
    *  сборку, существующие диджесты остаются доступными для чтения. */
   scheduleTracked("insight-digest", "0 9 15,28-31 * *", async () => {
     const settings = await prisma.settings.findFirst();
-    if (!settings?.insightDigestEnabled) return;
+    if (!settings?.insightDigestEnabled) return cronSkipped("off", "выключатель", undefined);
 
     // «30-е» в феврале не наступает никогда — крон стоит на 28–31 и сам выбирает
     // день собрания: 30-е, а если в месяце его нет — последний день. Период —
     // от прошлого собрания до этого, без зазора (lib/insightDigestPeriod.ts).
-    if (!isInsightMeetingDay()) return;
+    if (!isInsightMeetingDay()) return cronSkipped("hours", "не день собрания", undefined);
     const { periodStart, periodEnd, meetingAt } = insightDigestPeriod();
 
     try {

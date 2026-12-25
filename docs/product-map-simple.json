@@ -16,11 +16,11 @@
   "paths": 835,
   "cron": 176,
   "jobs": 40,
-  "conditions": 4819,
+  "conditions": 4836,
   "untranslatedUnique": 600,
   "untranslatedTotal": 749,
-  "partialUnique": 1280,
-  "translatedShare": 84
+  "partialUnique": 1288,
+  "translatedShare": 85
  },
  "untranslated": [
   "!(\"deal\" in outcome)",
@@ -45,6 +45,7 @@
   "!(await automationSwitchOn(\"shabnamVideoStatsSnapshotEnabled\"))",
   "!(await automationSwitchOn(\"trashReturnOnMessageEnabled\").catch(() => true))",
   "!(await automationSwitchOn(\"welcomeChainEnabled\"))",
+  "!(await callbackDialAllowed(c))",
   "!(await claimNotice(key))",
   "!(await claimRun(id))",
   "!(await deleteNarrationMusicTrack(id.data))",
@@ -180,7 +181,6 @@
   "!source || source.kind !== \"contact\" || source.status !== \"COMMITTED\" || source.supersededAt || !source.commi…",
   "!staffSignalAllowed({ on: true, ...signal }) && !staffSignalAllowed({ on: await loadBotAnswersItself(), ...si…",
   "!state.contactKeyFingerprint || state.contactKeyFingerprint !== somonKeyFingerprint()",
-  "!state?.enabled || state.sourceStopped || (state.blockedUntil && state.blockedUntil > new Date())",
   "!state?.sourceStopped || (state.requestLeaseUntil && state.requestLeaseUntil > new Date())",
   "!target.success || !intents.success || target.data.inquiryId !== row.inquiryId || target.data.nativeId !== ro…",
   "!task || task.subjectAgentId !== req.agent!.id || task.investigationOnly || task.taskCancelledAt || task.decl…",
@@ -206,12 +206,14 @@
   "(\"optedOutAt\" in conv && conv.optedOutAt) || await initiativeOptedOut(isTelegram ? { clientId: \"clientId\" in …",
   "(after?.kind ?? client.kind) === \"OTHER\"",
   "(await advanceNewcomer(row.agentId, { now, nudge: true })) === \"in_groups\"",
+  "(await callbackHoldFor(row.clientId, phoneTail(row.phone), now)) === \"wait\"",
   "(await countLiveReelAds(tx, property.id)) > 0",
   "(await countStoppingReelAds(next)) > 0",
   "(await markNotInRegistry(property.id, req.agent!.id)) === 0",
   "(await postToTeamGroup({ kind, dedupKey: `deal:${d.id}`, html, image, stickerFileId: await sticker(), voiceTe…",
   "(await prisma.deal.count({ where: { propertyId: existing.id } })) > 0",
   "(await prisma.threadsAccount.count()) > 0",
+  "(await runOutboundRedialTick()) === \"disabled\" && missed === \"disabled\"",
   "(await sendStaffNotice({ agentId: p.agentId, kind: \"shabnam_promises\", html, dedupKey: `shabnam-promise:${p.i…",
   "(await sendStaffNotice({ agentId: r.id, kind: \"shabnam_lost_clients\", html, dedupKey: `shabnam-lost:${summary…",
   "(await sendStaffNotice({ agentId: s.agentId, kind: \"shabnam_showing_brief\", html, dedupKey: `shabnam-showing-…",
@@ -290,7 +292,6 @@
   "await isCustomerAgentTurnOff({ channel: options.channel ?? source.channel, accountId: options.accountId, conv…",
   "await loopGuard(chatId, now)",
   "await manualRobotCallLimitReached(req.agent!.id)",
-  "await missedRedialPendingFor(row.clientId, row.phone)",
   "await outboundRedialRecentlyDialed(row.clientId, row.phone, now)",
   "await prepareOwnerReportDelivery(optIn.propertyId, now)",
   "await prisma.narrationMusicTrack.count() >= NARRATION_MUSIC_LIMITS.maxTracks",
@@ -415,6 +416,7 @@
   "expires - Date.now() > REFRESH_BEFORE_EXPIRY_MS",
   "expiresAt - Date.now() > THREADS_REFRESH_BEFORE_EXPIRY_MS",
   "f.installation.id === row.endpointScopeId && f.source.id === row.originalNativeId && f.sourceRevision === row…",
+  "failing && (await coveredBySomonStop(row!))",
   "feed.lastLines.some((line) => liveTopicBlocked(line))",
   "fieldChanges.length > 0 && (data.status === undefined || data.status === existing.status)",
   "finalStatus !== \"INTERVIEW\" || !finalAt || finalAt.getTime() <= Date.now()",
@@ -423,7 +425,6 @@
   "found !== wanted.length",
   "found.length !== propertyIds.length",
   "from.id === actor.id",
-  "hasLiveCall(agent.id) || (held && held.until > now.getTime())",
   "hasLiveCall(req.agent!.id) || !beginOrigination(req.agent!.id)",
   "held.answered + held.expired > 0",
   "history[history.length - 1]?.role === \"user\"",
@@ -535,7 +536,6 @@
   "rawId.startsWith(TG_PREFIX)",
   "recordCheckFailure(check.name, check.ok === false)",
   "recruitmentRecoveryHash({ text }) !== row.payloadHash",
-  "redialDailyLimitReached(await redialCallsToday(row.clientId, now), settings.dailyMax)",
   "req.agent!.id !== deal.agentId",
   "req.agent!.id !== result.deal.agentId",
   "req.agent!.role !== \"ADMIN\" && req.agent!.role !== \"DIRECTOR\" && (client.assignmentCompletedAt || client.dele…",
@@ -552,7 +552,6 @@
   "row.answeredAt || row.closedAt || row.supersededAt || !slot || slot.status !== \"committed\" || slot.generation…",
   "row.anyComment && !row.postUrl?.trim() && row.postUrls.every((u) => !u.trim())",
   "row.attemptAt && Date.now() - row.attemptAt.getTime() > 120_000",
-  "row.attempts + row.agentNoPickups >= REDIAL_MAX_DIALS",
   "row.attempts + row.operatorNoPickups >= REDIAL_MAX_DIALS",
   "row.client.aiInsightAt && startedAt - row.client.aiInsightAt.getTime() < NIGHTLY_SCORING_FRESH_MS",
   "row.doneAt || row.supersededAt || !intent || intent.status !== \"committed\" || intent.generation !== row.gener…",
@@ -561,6 +560,7 @@
   "row.type in byType",
   "row.unanswered ? acceptedUnanswered >= MAX_UNANSWERED_ACCEPTS_PER_TICK : accepted >= MAX_AUTO_ACCEPTS_PER_TICK",
   "row?.factsInputHash === inputHash",
+  "row?.partialAlertedAt && (off || okAt > row.partialAlertedAt.getTime())",
   "scheduledAt.getTime() > now.getTime()",
   "scopeAgentId && !(await contactProfileBelongsTo(req.params.id, scopeAgentId))",
   "scopeToOwnAgent(req) && !client.acceptedAt",
@@ -573,7 +573,6 @@
   "shootingDate > new Date(cutoff.getTime() - downMs)",
   "shouldCountOwnerReportView(link.id)",
   "shown !== existing.fullName && parsed.data.fullName.trim() === shown.trim()",
-  "silent && alertedAt > lastSeen && now - alertedAt < REALERT_MS",
   "skipPassiveTelegramUpdate(update)",
   "skipped[0]?.reason === \"calling\"",
   "skipped[0]?.reason === \"not_found\"",
@@ -583,6 +582,7 @@
   "staffOf(call.phone)",
   "stageState(p.status, p.stageEnteredAt, deadlines).overdue",
   "stat && now.getTime() - stat.mtimeMs > ORPHAN_GRACE_MS",
+  "state.blockedUntil && state.blockedUntil > new Date()",
   "state?.contactKeyFingerprint && state.contactKeyFingerprint !== fingerprint",
   "state?.enabled && !state.sourceStopped && state.sellerKeyRekeyPage !== null && deadline - Date.now() > 12000",
   "stillTalking(c, shootingDate)",
@@ -70181,6 +70181,12 @@
          "c": []
         },
         {
+         "t": "если size больше 0",
+         "k": "if",
+         "a": [],
+         "c": []
+        },
+        {
          "t": "если postponed количество больше 0",
          "k": "if",
          "a": [],
@@ -71058,8 +71064,8 @@
          "c": []
         },
         {
-         "t": "внутри этого шага",
-         "k": "do",
+         "t": "и так по каждому",
+         "k": "loop",
          "a": [],
          "c": [
           {
@@ -71068,14 +71074,44 @@
            "a": [],
            "c": [],
            "more": true
+          },
+          {
+           "t": "если это чужой телефон",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "если !(await callbackDialAllowed(c))",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "raw": "!(await callbackDialAllowed(c))",
+           "more": true
           }
          ]
-        },
+        }
+       ]
+      },
+      {
+       "t": "если ответ — «off_hours»",
+       "k": "if",
+       "a": [],
+       "c": [
         {
-         "t": "если нет: oldest",
-         "k": "if",
+         "t": "внутри этого шага",
+         "k": "do",
          "a": [],
-         "c": []
+         "c": [
+          {
+           "t": "если есть tick",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          }
+         ]
         }
        ]
       },
@@ -71091,21 +71127,26 @@
      "t": "если не получилось",
      "k": "catch",
      "a": [],
+     "c": []
+    },
+    {
+     "t": "пробует сделать",
+     "k": "try",
+     "a": [],
      "c": [
       {
-       "t": "внутри этого шага",
-       "k": "do",
+       "t": "если handed больше 0",
+       "k": "if",
        "a": [],
-       "c": [
-        {
-         "t": "запись в журнал ошибок",
-         "k": "do",
-         "a": [],
-         "c": []
-        }
-       ]
+       "c": []
       }
      ]
+    },
+    {
+     "t": "если не получилось",
+     "k": "catch",
+     "a": [],
+     "c": []
     }
    ]
   },
@@ -74501,40 +74542,90 @@
          "a": [],
          "c": [
           {
-           "t": "если нет: молчащие и нет: unfinished",
+           "t": "если нет: off и нет: hung и нет: молчащие и нет: unfinished и есть последний ошибка и failed at больше получилось at",
            "k": "if",
            "a": [],
            "c": [],
            "more": true
           },
           {
-           "t": "если silent && alertedAt > lastSeen && now - alertedAt < REALERT_MS",
+           "t": "если row?.partialAlertedAt && (off || okAt > row.partialAlertedAt.getTime())",
            "k": "if",
            "a": [],
            "c": [],
-           "raw": "silent && alertedAt > lastSeen && now - alertedAt < REALERT_MS",
+           "raw": "row?.partialAlertedAt && (off || okAt > row.partialAlertedAt.getTime())",
            "more": true
           },
           {
-           "t": "если есть unfinished и разосланных тревог at больше started at",
+           "t": "если есть partly и это не private cron",
            "k": "if",
            "a": [],
            "c": [],
            "more": true
           },
+          {
+           "t": "если нет: hung и нет: молчащие и нет: unfinished и нет: failing",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "если failing && (await coveredBySomonStop(row!))",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "raw": "failing && (await coveredBySomonStop(row!))",
+           "more": true
+          }
+         ]
+        },
+        {
+         "t": "если open количество больше сводка over",
+         "k": "if",
+         "a": [],
+         "c": [
+          {
+           "t": "если open due количество больше 0",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          }
+         ]
+        },
+        {
+         "t": "иначе",
+         "k": "else",
+         "a": [],
+         "c": [
+          {
+           "t": "и так по каждому",
+           "k": "loop",
+           "a": [],
+           "c": [],
+           "more": true
+          }
+         ]
+        },
+        {
+         "t": "и так по каждому",
+         "k": "loop",
+         "a": [],
+         "c": [
           {
            "t": "запись в журнал ошибок",
            "k": "do",
            "a": [],
            "c": []
-          },
-          {
-           "t": "если нет: private cron",
-           "k": "if",
-           "a": [],
-           "c": [],
-           "more": true
-          },
+          }
+         ]
+        },
+        {
+         "t": "если told количество больше 0",
+         "k": "if",
+         "a": [],
+         "c": [
           {
            "t": "меняет: cron heartbeat",
            "k": "do",
@@ -74542,6 +74633,12 @@
            "c": []
           }
          ]
+        },
+        {
+         "t": "если resolved больше 0 и open количество — «0»",
+         "k": "if",
+         "a": [],
+         "c": []
         }
        ]
       },
@@ -75004,72 +75101,7 @@
        "t": "запись в журнал ошибок",
        "k": "do",
        "a": [],
-       "c": [
-        {
-         "t": "если есть context и (есть ссылка или есть stack)",
-         "k": "if",
-         "a": [],
-         "c": []
-        },
-        {
-         "t": "если это private operation",
-         "k": "if",
-         "a": [],
-         "c": []
-        },
-        {
-         "t": "если source — «investigation»",
-         "k": "if",
-         "a": [],
-         "c": []
-        },
-        {
-         "t": "если сервер сейчас выключается",
-         "k": "if",
-         "a": [],
-         "c": []
-        },
-        {
-         "t": "пробует сделать",
-         "k": "try",
-         "a": [],
-         "c": [
-          {
-           "t": "если есть недавняя запись",
-           "k": "if",
-           "a": [],
-           "c": [],
-           "more": true
-          },
-          {
-           "t": "заводит: запись в журнале ошибок",
-           "k": "do",
-           "a": [],
-           "c": []
-          },
-          {
-           "t": "если нет: quiet пульт",
-           "k": "if",
-           "a": [],
-           "c": [],
-           "more": true
-          },
-          {
-           "t": "если нет: ever просмотрено и нет: молчащие",
-           "k": "if",
-           "a": [],
-           "c": [],
-           "more": true
-          }
-         ]
-        },
-        {
-         "t": "если не получилось",
-         "k": "catch",
-         "a": [],
-         "c": []
-        }
-       ]
+       "c": []
       }
      ]
     }
@@ -76029,21 +76061,7 @@
      "t": "если не получилось",
      "k": "catch",
      "a": [],
-     "c": [
-      {
-       "t": "внутри этого шага",
-       "k": "do",
-       "a": [],
-       "c": [
-        {
-         "t": "запись в журнал ошибок",
-         "k": "do",
-         "a": [],
-         "c": []
-        }
-       ]
-      }
-     ]
+     "c": []
     },
     {
      "t": "пробует сделать",
@@ -76185,6 +76203,12 @@
         }
        ],
        "raw": "await staleLeadCircleOpen()"
+      },
+      {
+       "t": "иначе",
+       "k": "else",
+       "a": [],
+       "c": []
       }
      ]
     },
@@ -77121,8 +77145,29 @@
        ]
       },
       {
-       "t": "если есть ответ и нет: завершить (ответ)",
+       "t": "если нет: ответ",
        "k": "if",
+       "a": [],
+       "c": [
+        {
+         "t": "внутри этого шага",
+         "k": "do",
+         "a": [],
+         "c": [
+          {
+           "t": "если есть tick",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "t": "иначе если нет: завершить (ответ)",
+       "k": "elseif",
        "a": [],
        "c": [
         {
@@ -77206,6 +77251,33 @@
          "c": []
         }
        ]
+      },
+      {
+       "t": "если нет: цифры",
+       "k": "if",
+       "a": [],
+       "c": []
+      },
+      {
+       "t": "если есть failure",
+       "k": "if",
+       "a": [],
+       "c": [
+        {
+         "t": "внутри этого шага",
+         "k": "do",
+         "a": [],
+         "c": [
+          {
+           "t": "если есть tick",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          }
+         ]
+        }
+       ]
       }
      ]
     },
@@ -77213,21 +77285,7 @@
      "t": "если не получилось",
      "k": "catch",
      "a": [],
-     "c": [
-      {
-       "t": "внутри этого шага",
-       "k": "do",
-       "a": [],
-       "c": [
-        {
-         "t": "если есть tick",
-         "k": "if",
-         "a": [],
-         "c": []
-        }
-       ]
-      }
-     ]
+     "c": []
     }
    ]
   },
@@ -77281,6 +77339,37 @@
          ]
         }
        ]
+      },
+      {
+       "t": "если нет: цифры и нет: stopped",
+       "k": "if",
+       "a": [],
+       "c": []
+      },
+      {
+       "t": "внутри этого шага",
+       "k": "do",
+       "a": [],
+       "c": [
+        {
+         "t": "если нет: цифры",
+         "k": "if",
+         "a": [],
+         "c": []
+        }
+       ]
+      },
+      {
+       "t": "если есть failure",
+       "k": "if",
+       "a": [],
+       "c": []
+      },
+      {
+       "t": "если есть stopped",
+       "k": "if",
+       "a": [],
+       "c": []
       }
      ]
     },
@@ -77288,21 +77377,7 @@
      "t": "если не получилось",
      "k": "catch",
      "a": [],
-     "c": [
-      {
-       "t": "внутри этого шага",
-       "k": "do",
-       "a": [],
-       "c": [
-        {
-         "t": "если есть tick",
-         "k": "if",
-         "a": [],
-         "c": []
-        }
-       ]
-      }
-     ]
+     "c": []
     }
    ]
   },
@@ -77341,8 +77416,29 @@
        ]
       },
       {
-       "t": "если есть ответ и нет: завершить",
+       "t": "если нет: ответ",
        "k": "if",
+       "a": [],
+       "c": [
+        {
+         "t": "внутри этого шага",
+         "k": "do",
+         "a": [],
+         "c": [
+          {
+           "t": "если есть tick",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "t": "иначе если нет: завершить",
+       "k": "elseif",
        "a": [],
        "c": [
         {
@@ -77867,6 +77963,20 @@
          "c": []
         },
         {
+         "t": "если (await callbackHoldFor(row.clientId, phoneTail(row.phone), now)) === \"wait\"",
+         "k": "if",
+         "a": [],
+         "c": [
+          {
+           "t": "меняет: missed звонок redial",
+           "k": "do",
+           "a": [],
+           "c": []
+          }
+         ],
+         "raw": "(await callbackHoldFor(row.clientId, phoneTail(row.phone), now)) === \"wait\""
+        },
+        {
          "t": "если row.attempts + row.operatorNoPickups >= REDIAL_MAX_DIALS",
          "k": "if",
          "a": [],
@@ -77997,6 +78107,27 @@
          ]
         }
        ]
+      },
+      {
+       "t": "если missed — «off_hours»",
+       "k": "if",
+       "a": [],
+       "c": [
+        {
+         "t": "внутри этого шага",
+         "k": "do",
+         "a": [],
+         "c": [
+          {
+           "t": "если есть tick",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          }
+         ]
+        }
+       ]
       }
      ]
     },
@@ -78026,101 +78157,17 @@
      "a": [],
      "c": [
       {
-       "t": "внутри этого шага",
-       "k": "do",
+       "t": "если (await runOutboundRedialTick()) === \"disabled\" && missed === \"disabled\"",
+       "k": "if",
        "a": [],
        "c": [
         {
-         "t": "если нет: включено (настройки)",
-         "k": "if",
-         "a": [],
-         "c": []
-        },
-        {
-         "t": "и так по каждому",
-         "k": "loop",
-         "a": [],
-         "c": []
-        },
-        {
-         "t": "и так по каждому",
-         "k": "loop",
-         "a": [],
-         "c": []
-        },
-        {
-         "t": "если candidates количество — «0»",
-         "k": "if",
-         "a": [],
-         "c": []
-        },
-        {
-         "t": "и так по каждому",
-         "k": "loop",
+         "t": "внутри этого шага",
+         "k": "do",
          "a": [],
          "c": [
           {
-           "t": "если есть закрыт по",
-           "k": "if",
-           "a": [],
-           "c": [],
-           "more": true
-          },
-          {
-           "t": "если row.attempts + row.agentNoPickups >= REDIAL_MAX_DIALS",
-           "k": "if",
-           "a": [],
-           "c": [],
-           "raw": "row.attempts + row.agentNoPickups >= REDIAL_MAX_DIALS",
-           "more": true
-          },
-          {
-           "t": "если это не redial рабочие время",
-           "k": "if",
-           "a": [],
-           "c": [],
-           "more": true
-          },
-          {
-           "t": "если await missedRedialPendingFor(row.clientId, row.phone)",
-           "k": "if",
-           "a": [],
-           "c": [],
-           "raw": "await missedRedialPendingFor(row.clientId, row.phone)",
-           "more": true
-          },
-          {
-           "t": "если redialDailyLimitReached(await redialCallsToday(row.clientId, now), settings.dailyMax)",
-           "k": "if",
-           "a": [],
-           "c": [],
-           "raw": "redialDailyLimitReached(await redialCallsToday(row.clientId, now), settings.dailyMax)",
-           "more": true
-          },
-          {
-           "t": "если нет: сотрудник",
-           "k": "if",
-           "a": [],
-           "c": [],
-           "more": true
-          },
-          {
-           "t": "если это не redial рабочие время",
-           "k": "if",
-           "a": [],
-           "c": [],
-           "more": true
-          },
-          {
-           "t": "если hasLiveCall(agent.id) || (held && held.until > now.getTime())",
-           "k": "if",
-           "a": [],
-           "c": [],
-           "raw": "hasLiveCall(agent.id) || (held && held.until > now.getTime())",
-           "more": true
-          },
-          {
-           "t": "если ответ — «postponed»",
+           "t": "если есть tick",
            "k": "if",
            "a": [],
            "c": [],
@@ -78128,7 +78175,8 @@
           }
          ]
         }
-       ]
+       ],
+       "raw": "(await runOutboundRedialTick()) === \"disabled\" && missed === \"disabled\""
       }
      ]
     },
@@ -83278,11 +83326,17 @@
        ]
       },
       {
-       "t": "если !state?.enabled || state.sourceStopped || (state.blockedUntil && state.blockedUntil > new Date())",
+       "t": "если нет: включено или есть source stopped",
+       "k": "if",
+       "a": [],
+       "c": []
+      },
+      {
+       "t": "если state.blockedUntil && state.blockedUntil > new Date()",
        "k": "if",
        "a": [],
        "c": [],
-       "raw": "!state?.enabled || state.sourceStopped || (state.blockedUntil && state.blockedUntil > new Date())"
+       "raw": "state.blockedUntil && state.blockedUntil > new Date()"
       },
       {
        "t": "если это Telegram portal alerts на паузе",
@@ -86569,11 +86623,17 @@
          "a": [],
          "c": [
           {
-           "t": "если есть enqueued",
+           "t": "если нет: enqueued",
            "k": "if",
            "a": [],
            "c": [],
            "more": true
+          },
+          {
+           "t": "меняет: клиент",
+           "k": "do",
+           "a": [],
+           "c": []
           }
          ]
         }
@@ -96503,7 +96563,14 @@
      "t": "если видео handoff статус не «RECEIVED» или нет: видео handoff final path",
      "k": "if",
      "a": [],
-     "c": []
+     "c": [
+      {
+       "t": "меняет: объект",
+       "k": "do",
+       "a": [],
+       "c": []
+      }
+     ]
     },
     {
      "t": "если publishable statuses не содержит есть статус (объект)",

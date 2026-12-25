@@ -45,6 +45,7 @@ async function agent(over: { phone: string; sipExtension?: string | null; isActi
 const setDuty = (data: { callbackOperatorAgentId?: string | null; incomingForwardPhone?: string | null; incomingNoAnswerAction?: string }) =>
   prisma.settings.update({ where: { id: "singleton" }, data });
 
+const startedAt = new Date(Date.now() - 1_000);
 beforeAll(async () => {
   ext = await reserveExtensionBase(8);
   const row = await prisma.settings.upsert({ where: { id: "singleton" }, update: {}, create: { id: "singleton" } });
@@ -55,6 +56,8 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (saved) await prisma.settings.update({ where: { id: "singleton" }, data: saved });
+  // Просьба с канала АТС, оставленная здесь, попадала бы в очередь автодозвона соседних файлов.
+  await prisma.callbackRequest.deleteMany({ where: { channel: "LIVE_VOICE", clientId: null, requestedAt: { gte: startedAt } } });
   await prisma.agent.deleteMany({ where: { id: { in: made } } });
   await prisma.$disconnect();
 });

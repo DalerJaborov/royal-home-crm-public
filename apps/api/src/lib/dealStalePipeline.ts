@@ -284,7 +284,7 @@ export async function runDealStalePipeline(now: Date = new Date()): Promise<Deal
       await escalateStaleDeal(client, daysSince(client.createdAt, now), now);
       sellersEscalated++;
     } catch (err) {
-      reportCronRowError("Застой сделки продавца", client.shortId, err);
+      reportCronRowError("Застой сделки продавца", client.shortId, err, sellers.length);
     }
   }
   for (const client of buyers) {
@@ -293,7 +293,7 @@ export async function runDealStalePipeline(now: Date = new Date()): Promise<Deal
       await escalateStaleDeal(client, daysSince(client.createdAt, now), now);
       buyersEscalated++;
     } catch (err) {
-      reportCronRowError("Застой сделки покупателя", client.shortId, err);
+      reportCronRowError("Застой сделки покупателя", client.shortId, err, buyers.length);
     }
   }
 

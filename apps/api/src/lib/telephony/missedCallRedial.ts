@@ -8,10 +8,10 @@ import { findStaffPhone } from "../staffPhoneGuard.js";
 import { logSystemError } from "../systemError.js";
 import { logTimeline } from "../timeline.js";
 import { beginOrigination, endOrigination, hasLiveCall } from "./callTracker.js";
-import { AUTO_CONNECT_MAX_AGE_MS, dialOperatorThenClient, loadDutyOperator } from "./callbackConnect.js";
+import { AUTO_CONNECT_MAX_AGE_MS, callbackHoldFor, dialOperatorThenClient, loadDutyOperator } from "./callbackConnect.js";
 import { isCompanyPhone } from "./missedCallFollowup.js";
 import { phoneTail } from "../clientPhones.js";
-import { computeNextAttemptAt } from "./redialSchedule.js";
+import { computeNextAttemptAt, REDIAL_OPERATOR_NO_PICKUP_RETRY_MS } from "./redialSchedule.js";
 import { outboundRedialRecentlyDialed } from "./redialCrossQueue.js";
 import { mustReachTaskBusy } from "../mustReachTask.js";
 
@@ -49,9 +49,7 @@ export const REDIAL_JUNK_QUIET_MS = 7 * 24 * 60 * 60 * 1000;
 /** После закрытой серии новую для того же номера не начинаем так долго. */
 export const REDIAL_RESERIES_COOLDOWN_MS = 12 * 60 * 60 * 1000;
 
-/** Дежурный не снял трубку: попытка клиента не тратится, пробуем снова через это время. Набор при этом
- *  входит в общий предел REDIAL_MAX_DIALS. */
-export const REDIAL_OPERATOR_NO_PICKUP_RETRY_MS = 10 * 60 * 1000;
+export { REDIAL_OPERATOR_NO_PICKUP_RETRY_MS };
 
 /** Запас к началу звонка при поиске голосового сообщения. */
 export const VOICEMAIL_SLACK_MS = 5 * 60 * 1000;
@@ -327,11 +325,9 @@ export async function closeReasonBeforeDial(row: Row): Promise<{ status: "done" 
   if ((await prisma.voicemailMessage.count({ where: { phone: { endsWith: tail }, recordedAt: { gte: since } } })) > 0) {
     return { status: "skipped", reason: "voicemail" };
   }
-  // Человек уже занимается: открыта просьба «перезвоните» или у агента висит его задача «перезвонить».
-  const request = await prisma.callbackRequest.count({
-    where: { doneAt: null, OR: [{ phone: { endsWith: tail } }, ...(row.clientId ? [{ clientId: row.clientId }] : [])] },
-  });
-  if (request > 0) return { status: "skipped", reason: "open_callback_request" };
+  // Уже занимаются: открыта просьба «перезвоните» (станция её ещё набирает или разбирает человек) или у агента висит
+  // его задача «перезвонить». Просьба, по которой станция больше не звонит, клиента не держит (25.12.2026).
+  if ((await callbackHoldFor(row.clientId, tail)) === "busy") return { status: "skipped", reason: "open_callback_request" };
   if (row.clientId) {
     const agentTask = await prisma.interaction.count({
       where: { clientId: row.clientId, autoTaskKind: "inbound_missed_callback", nextAction: { not: null }, completedAt: null,
@@ -404,6 +400,12 @@ export async function runMissedCallRedialTick(now: Date = new Date()): Promise<R
   if (closedBy) {
     await closeRow(row.id, closedBy.status, closedBy.reason);
     return "closed";
+  }
+
+  // По просьбе этого клиента набор только что ушёл, итога ещё нет: закрывать рано, звонить вторым звонком нельзя.
+  if ((await callbackHoldFor(row.clientId, phoneTail(row.phone), now)) === "wait") {
+    await prisma.missedCallRedial.update({ where: { id: row.id }, data: { nextAttemptAt: new Date(now.getTime() + REDIAL_BUSY_RETRY_MS) } });
+    return "cross_queue";
   }
 
   // Предел наборов уже выбран (в том числе строки, заведённые при прежних пределах): больше не звоним.

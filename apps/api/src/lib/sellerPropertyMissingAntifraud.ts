@@ -1,4 +1,5 @@
 import { Prisma } from "../generated/prisma/client.js";
+import { cronSkipped } from "./cronTickContext.js";
 import { prisma } from "../db.js";
 import { enqueueDirectorAlert } from "./directorAlertQueue.js";
 import { isWithinAlarmHours } from "./workingHours.js";
@@ -133,7 +134,7 @@ export async function findSellerPropertyMissing(now: Date): Promise<{
 export async function escalateSellerPropertyMissing(now: Date = new Date()): Promise<{ escalated: number }> {
   // Выключатель владельца (14.11.2026, lib/sellerSwitches.ts): выключено — ни эскалации
   // в СБ, ни тревоги. securityReview остаётся null, включат обратно — подхватится.
-  if (!(await sellerSwitchOn("sellerPropertyMissingAntifraudEnabled"))) return { escalated: 0 };
+  if (!(await sellerSwitchOn("sellerPropertyMissingAntifraudEnabled"))) return cronSkipped("off", "выключатель", { escalated: 0 });
   // Директора/СБ не будим ночью — решение владельца 03.09.2026 «3б», тот же
   // приём, что у sellerNoPropertyAlarm.ts. Гейт стоит ПЕРЕД самой эскалацией
   // (не только перед пушем): securityReview остаётся null, дневной тик (каждые
@@ -142,7 +143,7 @@ export async function escalateSellerPropertyMissing(now: Date = new Date()): Pro
   // иначе утренний тик не найдёт уже сменившийся статус и просто промолчит.
   // Окно то же, что у всех алармов руководству (isWithinAlarmHours,
   // Settings.alarmHoursStart/End), а не окно раздачи лидов.
-  if (!(await isWithinAlarmHours(now))) return { escalated: 0 };
+  if (!(await isWithinAlarmHours(now))) return cronSkipped("hours", "не часы тревог", { escalated: 0 });
 
   const { items } = await findSellerPropertyMissing(now);
   const critical = items.filter((i) => i.level === "CRITICAL" && i.securityReview === null);

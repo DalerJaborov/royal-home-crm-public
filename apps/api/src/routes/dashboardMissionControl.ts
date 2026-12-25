@@ -1,4 +1,5 @@
 import { visibleErrorLogs } from "../lib/systemErrorVisibility.js";
+import { isCronPulseHealthy } from "../lib/cronTickContext.js";
 import { visibleCronWhere, visibleSystemErrorWhere } from "../lib/investigationOperations.js";
 import { Prisma } from "../generated/prisma/client.js";
 import { countVisibleBackgroundJobs } from "../lib/backgroundJobPrivacy.js";
@@ -709,7 +710,7 @@ async function buildZones(ctx: McContext) {
             where: visibleCronWhere(ctx.seesInvestigations ? ctx.viewerRole : undefined),
             orderBy: { name: "asc" },
             take: 100,
-            select: { name: true, expr: true, lastRunAt: true, lastOkAt: true, lastError: true },
+            select: { name: true, expr: true, lastRunAt: true, lastOkAt: true, lastError: true, lastSkippedAt: true, lastSkipReason: true },
           }),
           countVisibleBackgroundJobs(Prisma.sql`status='RUNNING'`, ctx.seesInvestigations),
           countVisibleBackgroundJobs(Prisma.sql`status='GIVEN_UP' AND "updatedAt">=${givenUpVisibleWhere(now).updatedAt.gte}`, ctx.seesInvestigations),
@@ -728,7 +729,7 @@ async function buildZones(ctx: McContext) {
           lastError: h.lastError,
           // Тик "здоров", если последний запуск завершился успехом не позже
           // последнего старта — иначе он либо ещё не бежал, либо упал.
-          healthy: !!h.lastOkAt && (!h.lastRunAt || h.lastOkAt >= h.lastRunAt),
+          healthy: isCronPulseHealthy(h),
         })),
         jobsRunning,
         jobsGivenUp,

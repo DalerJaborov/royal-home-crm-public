@@ -1,4 +1,5 @@
 import { formatClientCode, formatPropertyCode } from "@royal-home/shared";
+import { cronSkipped } from "../cronTickContext.js";
 import { prisma } from "../../db.js";
 import { escapeHtml } from "../../telegram/assistantReply.js";
 import { sendStaffNotice } from "../../telegram/staffNotice.js";
@@ -22,7 +23,7 @@ const FROM_MS = 45 * 60_000;
 const TO_MS = 75 * 60_000;
 
 export async function runShowingBriefs(now = new Date()): Promise<number> {
-  if (!(await automationSwitchOn("shabnamShowingBriefEnabled"))) return 0;
+  if (!(await automationSwitchOn("shabnamShowingBriefEnabled"))) return cronSkipped("off", "выключатель", 0);
   const showings = await prisma.interaction.findMany({
     where: {
       type: "SHOWING", completedAt: null, taskCancelledAt: null, agentId: { not: null },

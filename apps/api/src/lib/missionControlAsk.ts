@@ -1,4 +1,5 @@
 import { visibleErrorLogs } from "./systemErrorVisibility.js";
+import { isCronPulseHealthy } from "./cronTickContext.js";
 import { visibleCronWhere, visibleSystemErrorWhere } from "./investigationOperations.js";
 import { prisma } from "../db.js";
 import { noContactWhere } from "./noContact.js";
@@ -103,7 +104,7 @@ export async function buildAskContext(seesMoney: boolean, now: Date = new Date()
     buildMarketingFunnel(seesMoney, now),
     prisma.property.count({ where: { deletedAt: null, status: "AVAILABLE" } }),
     prisma.property.count({ where: { deletedAt: null, status: "RESERVED" } }),
-    prisma.cronHeartbeat.findMany({ where: visibleCronWhere(), select: { lastRunAt: true, lastOkAt: true } }),
+    prisma.cronHeartbeat.findMany({ where: visibleCronWhere(), select: { lastRunAt: true, lastOkAt: true, lastError: true, lastSkippedAt: true, lastSkipReason: true } }),
     countVisibleBackgroundJobs(Prisma.sql`status='GIVEN_UP' AND "updatedAt">=${givenUpVisibleWhere(now).updatedAt.gte}`),
     visibleErrorLogs().count({ where: { ...visibleSystemErrorWhere(), createdAt: { gte: startOfDay }, resolvedAt: null } }),
   ]);
@@ -193,7 +194,7 @@ export async function buildAskContext(seesMoney: boolean, now: Date = new Date()
     })),
     properties: { available, reserved, portfolioValueTjs },
     system: {
-      cronsHealthy: heartbeats.filter((h) => !!h.lastOkAt && (!h.lastRunAt || h.lastOkAt >= h.lastRunAt)).length,
+      cronsHealthy: heartbeats.filter(isCronPulseHealthy).length,
       cronsTotal: heartbeats.length,
       jobsGivenUp,
       errorsToday,

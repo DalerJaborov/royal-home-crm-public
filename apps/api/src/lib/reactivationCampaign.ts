@@ -1,4 +1,5 @@
 import { prisma } from "../db.js";
+import { cronSkipped } from "./cronTickContext.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import { dushanbeWallClock } from "./dushanbeTime.js";
 import { noContactSinceWhere } from "./noContact.js";
@@ -26,12 +27,6 @@ import { requestedAgentStillAvailable } from "./requestedAgent.js";
 
 export function reactivationWeekKey(at: Date): string {
   return dushanbeWallClock(at).toISOString().slice(0, 10);
-}
-
-/** `reactivation:{clientId}:{weekKey}` → части ключа. */
-export function parseReactivationKey(key: string | null): { clientId: string; weekKey: string } | null {
-  const m = key?.match(/^reactivation:([^:]+):(\d{4}-\d{2}-\d{2})$/);
-  return m ? { clientId: m[1], weekKey: m[2] } : null;
 }
 
 export interface ReactivationTickResult {
@@ -79,7 +74,7 @@ export async function runReactivationCampaignTick(now: Date = new Date()): Promi
     where: { id: "singleton" },
     select: { reactivationEnabled: true, reactivationAfterDays: true, reactivationBatchSize: true },
   });
-  if (!settings?.reactivationEnabled) return { enqueued: 0, skipped: "disabled" };
+  if (!settings?.reactivationEnabled) return cronSkipped("off", "выключатель", { enqueued: 0, skipped: "disabled" });
 
   const batchSize = Math.max(1, Math.min(MAX_BATCH_SIZE, settings.reactivationBatchSize ?? 20));
   const cutoff = reactivationCutoff(settings.reactivationAfterDays, now);
@@ -98,26 +93,20 @@ export async function runReactivationCampaignTick(now: Date = new Date()): Promi
    * каждую неделю, а до остальных очередь не доходила никогда. Кому ставили
    * задание за последние afterDays — пропускаем: следующая попытка им не раньше,
    * чем через тот же срок, что и первая.
+   *
+   * Историю помнит КАРТОЧКА, а не задание (25.12.2026, аудит часть 5, №7). Раньше её читали из ключа задания, а
+   * очередь снимает ключ при любом итоге: список «кому уже писали» всегда был пуст, и включённая рассылка каждый
+   * понедельник писала бы одним и тем же двадцати людям. Второй след, строка `[reactivation]` в хронологии, это
+   * доставленное сообщение: он закрывает и тех, кому писали до появления отметки, и переживает слияние карточек.
    */
-  // Сравниваем по дню отправки из ключа (он считается от `now` тика), а
-  // createdAt — только грубый предфильтр с запасом в неделю.
-  const cutoffKey = reactivationWeekKey(cutoff);
-  const recentJobs = await prisma.backgroundJob.findMany({
-    where: { type: "client-reactivation", createdAt: { gte: new Date(cutoff.getTime() - 7 * 86_400_000) } },
-    select: { dedupeKey: true },
-  });
-  const recentlyOffered = [
-    ...new Set(
-      recentJobs
-        .map((j) => parseReactivationKey(j.dedupeKey))
-        .filter((k): k is { clientId: string; weekKey: string } => !!k && k.weekKey >= cutoffKey)
-        .map((k) => k.clientId)
-    ),
-  ];
+  const notRecentlyOffered: Prisma.ClientWhereInput = {
+    OR: [{ reactivationAttemptAt: null }, { reactivationAttemptAt: { lt: cutoff } }],
+    interactions: { none: { type: "SYSTEM", notes: { startsWith: "[reactivation]" }, createdAt: { gte: cutoff } } },
+  };
 
   const candidates = await prisma.client.findMany({
     where: {
-      AND: [reactivationCandidateWhere(cutoff), ...(recentlyOffered.length ? [{ id: { notIn: recentlyOffered } }] : [])],
+      AND: [reactivationCandidateWhere(cutoff), notRecentlyOffered],
     },
     orderBy: [{ lastClientMessageAt: { sort: "asc", nulls: "first" } }, { createdAt: "asc" }],
     select: { id: true },
@@ -145,7 +134,9 @@ export async function runReactivationCampaignTick(now: Date = new Date()): Promi
       maxAttempts: 5,
       dedupeKey: `reactivation:${client.id}:${weekKey}`,
     });
-    if (result.enqueued) enqueued += 1;
+    if (!result.enqueued) continue;
+    await prisma.client.update({ where: { id: client.id }, data: { reactivationAttemptAt: now } });
+    enqueued += 1;
   }
   return { enqueued, skipped: null };
 }

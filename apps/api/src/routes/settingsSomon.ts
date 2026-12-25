@@ -8,6 +8,7 @@ import { replaceSomonRecipients, SomonRecipientError } from "../lib/somonLeads/r
 import { logAudit } from "../lib/audit.js";
 import { somonKeyFingerprint } from "../lib/somonLeads/contactIdentity.js";
 import { SOMON_SELLER_UNKNOWN } from "../lib/somonLeads/sellerCount.js";
+import { resolveSomonStop } from "../lib/somonLeads/sourceStop.js";
 
 export const settingsSomonRouter = Router();
 settingsSomonRouter.use(requireAuth, requirePermission("settings.manage"));
@@ -31,7 +32,7 @@ settingsSomonRouter.get("/status", async (_req, res, next) => {
     ]);
     let identityReady = false;
     try { identityReady = !!state?.contactKeyFingerprint && state.contactKeyFingerprint === somonKeyFingerprint(); } catch { /* unavailable */ }
-    res.json({ enabled: state?.enabled ?? false, sourceStopped: state?.sourceStopped ?? false, identityReady, baselineDone: !!state?.baselineAt, baselineNextPage: state?.baselineNextPage ?? 1, baselineLastPage: state?.baselineLastPage ?? null, pending, sellerUnknown, uncertain, sellerReviewCount, sellerReview: sellerReview.map(x => ({ advertId: x.advertId, sourceUrl: `https://somon.tj/adv/${x.slug}/` })), review: review.map(x => ({ advertId: x.advertId, agentName: agents.find(a => a.id === x.agentId)?.fullName ?? "Сотрудник недоступен", status: x.status, updatedAt: x.updatedAt, sourceUrl: (() => { const slug = seen.find(s => s.advertId === x.advertId)?.slug; return slug ? `https://somon.tj/adv/${slug}/` : null; })() })) });
+    res.json({ enabled: state?.enabled ?? false, sourceStopped: state?.sourceStopped ?? false, sourceStoppedAt: state?.sourceStoppedAt ?? null, sourceStopReason: state?.sourceStopReason ?? null, identityReady, baselineDone: !!state?.baselineAt, baselineNextPage: state?.baselineNextPage ?? 1, baselineLastPage: state?.baselineLastPage ?? null, pending, sellerUnknown, uncertain, sellerReviewCount, sellerReview: sellerReview.map(x => ({ advertId: x.advertId, sourceUrl: `https://somon.tj/adv/${x.slug}/` })), review: review.map(x => ({ advertId: x.advertId, agentName: agents.find(a => a.id === x.agentId)?.fullName ?? "Сотрудник недоступен", status: x.status, updatedAt: x.updatedAt, sourceUrl: (() => { const slug = seen.find(s => s.advertId === x.advertId)?.slug; return slug ? `https://somon.tj/adv/${slug}/` : null; })() })) });
   } catch (error) { next(error); }
 });
 settingsSomonRouter.post("/seller-review/:advertId/resolve", requireElevation, async (req, res, next) => {
@@ -89,12 +90,13 @@ settingsSomonRouter.post("/source/recover", requireElevation, async (req, res, n
     const recovered = await prisma.$transaction(async tx => {
       await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtext('somon-source-budget'))`;
       const state = await tx.somonMonitor.findUnique({ where: { id: "singleton" } });
-      if (!state?.sourceStopped || (state.requestLeaseUntil && state.requestLeaseUntil > new Date())) return false;
+      if (!state?.sourceStopped || (state.requestLeaseUntil && state.requestLeaseUntil > new Date())) return null;
       const blockedUntil = new Date(Math.max(state.blockedUntil?.getTime() ?? 0, Date.now() + 120000));
-      await tx.somonMonitor.update({ where: { id: "singleton" }, data: { sourceStopped: false, sourceFailures: 0, sourceLastFailureAt: null, requestLeaseToken: null, requestLeaseUntil: null, blockedUntil } });
-      return true;
+      await tx.somonMonitor.update({ where: { id: "singleton" }, data: { sourceStopped: false, sourceResumedAt: new Date(), sourceStoppedAt: null, sourceStopReason: null, sourceFailures: 0, sourceLastFailureAt: null, requestLeaseToken: null, requestLeaseUntil: null, blockedUntil } });
+      return { stoppedAt: state.sourceStoppedAt };
     });
     if (!recovered) return res.status(409).json({ error: "Источник не остановлен или запрос ещё выполняется" });
+    await resolveSomonStop(recovered.stoppedAt);
     logAudit(req, "SOMON_SOURCE_RECOVERED", "SomonMonitor", "singleton");
     return res.json({ ok: true });
   } catch (error) { return next(error); }

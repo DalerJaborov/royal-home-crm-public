@@ -1,4 +1,5 @@
 import { openAsBlob } from "node:fs";
+import { cronSkipped } from "./cronTickContext.js";
 import { stat } from "node:fs/promises";
 import { z } from "zod";
 import { narrationConfigSchema, narrationCurrencyError, narrationMixByCrm } from "@royal-home/shared";
@@ -370,7 +371,7 @@ export async function videoIssuedToEditorAt(db: Pick<TxClient, "property" | "pro
 }
 
 export async function executeQueuedNarrationDeliveries(now = new Date()) {
-  if (mediaExecutionMode("NARRATION") !== "LIVE") return;
+  if (mediaExecutionMode("NARRATION") !== "LIVE") return cronSkipped("off", "отправка выключена", undefined);
   // A legitimate multi-file batch can exceed three minutes. Each file is one bounded
   // 60s request plus 30s file/preflight/receipt margin; no network under DB locks.
   const pending = await prisma.propertyNarrationDelivery.findMany({ where: { status: "SENDING", claimStartedAt: { lt: new Date(now.getTime() - 180_000) } }, select: { id: true, propertyId: true, status: true, claimStartedAt: true, plan: true } });

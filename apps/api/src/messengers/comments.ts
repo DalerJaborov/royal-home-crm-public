@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { cronSkipped } from "../lib/cronTickContext.js";
 import { outsideAreaAcceptedText, SERVICE_AREA_WORK_RU } from "../lib/serviceArea.js";
 import { prepareCustomerPublicAgentDraft, publicAgentCommentLane, finishPublicAgentDecision } from "../lib/customerPublicAgentTurn.js";
 import { expireUnsentPublicAgentPlans } from "../lib/customerPublicAgentFailure.js";
@@ -1336,7 +1337,7 @@ export async function processDueComments(now: Date = new Date()): Promise<Commen
    * (22.08.2026): прежний общий вызов спрашивал только про Instagram, и выключенный
    * Instagram останавливал разбор комментариев страницы Facebook заодно.
    */
-  if (!(await loadBotCapabilities()).comments) return stats;
+  if (!(await loadBotCapabilities()).comments) return cronSkipped("off", "выключатель", stats);
 
   const due = await selectDueComments(now);
 

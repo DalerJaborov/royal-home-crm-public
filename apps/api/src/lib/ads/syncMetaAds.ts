@@ -1,4 +1,5 @@
 import { prisma } from "../../db.js";
+import { cronSkipped } from "../cronTickContext.js";
 import { describeError } from "../describeError.js";
 import { dushanbeWallClock } from "../dushanbeTime.js";
 import { logSystemError } from "../systemError.js";
@@ -525,7 +526,7 @@ function shortcodeOf(url: string): string | null {
  */
 export async function syncMetaAdsQuietly(days = REFRESH_DAYS): Promise<MetaAdsSyncResult | null> {
   const credentials = await loadMetaAdsCredentials();
-  if (!isMetaAdsConfigured(credentials)) return null;
+  if (!isMetaAdsConfigured(credentials)) return cronSkipped("off", "реклама Meta не подключена", null);
 
   try {
     const result = await syncMetaAds(days);

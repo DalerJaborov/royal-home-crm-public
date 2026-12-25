@@ -429,14 +429,18 @@ describe("Неудачная или отменённая замена не от�
     const manualSince = new Date(Date.now() - 3600_000);
     const p = await makeProperty({ handoff: "SENT_TO_EDITOR", manualSince, scheduledPublishAt: new Date(Date.now() - 1800_000) });
     // Час пришёл, пока объект стоял открытым под замену: задание увидело «не
-    // RECEIVED» и завершилось, ничего не опубликовав.
+    // RECEIVED» и завершилось, ничего не опубликовав, и само это отметило (25.12.2026).
     await setJob(p.id, "DONE", new Date(Date.now() - 1800_000));
+    await prisma.property.update({ where: { id: p.id }, data: { videoHandoffPublishSkippedAt: new Date(Date.now() - 1800_000) } });
 
     expect(await closeManualFinalVideoWait(p.id)).toBe(true);
 
     const job = await jobOf(p.id);
     expect(job?.status).toBe("PENDING");
-    expect(job!.runAt.getTime()).toBeLessThanOrEqual(Date.now());
+    // Прежний час прошёл: ролик берёт новый слот расписания (сам слот проверяет job-history-25-12.test.ts).
+    const slot = (await prisma.property.findUniqueOrThrow({ where: { id: p.id }, select: { scheduledPublishAt: true } })).scheduledPublishAt;
+    expect(job!.runAt).toEqual(slot);
+    expect(job!.runAt.getTime()).toBeGreaterThan(Date.now() - 60_000);
   });
 
   it("настоящая передача монтажёру (без ручного ожидания) не трогается", async () => {

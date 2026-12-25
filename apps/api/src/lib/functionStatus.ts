@@ -31,7 +31,8 @@ import { countMissedCallSmsSent } from "./telephony/missedCallFollowup.js";
 import { countMissedCallRedialDialed } from "./telephony/missedCallRedial.js";
 import { countOutboundRedialDialed } from "./telephony/outboundRedialQueue.js";
 import { listMetaSendBlocksForStatus } from "./metaSendBlock.js";
-import { dushanbeDateTimeString } from "./dushanbeTime.js";
+import { dushanbeDateString, dushanbeDateTimeString } from "./dushanbeTime.js";
+import { loadSomonStop } from "./somonLeads/sourceStop.js";
 
 /**
  * «СОСТОЯНИЕ ФУНКЦИЙ» (14.11.2026) — расчёт состояния по реестру из packages/shared/src/functionStatus.ts.
@@ -121,6 +122,20 @@ export interface FunctionStatusInput {
     lastCode: number;
     lastSubcode: number | null;
   }>;
+  /** Срочные тревоги, которые не дошли ни пушем, ни в Telegram (countUndeliveredAlerts). */
+  undeliveredAlerts?: number;
+  /** Источник Somon остановлен после отказа сайта: с какого времени и почему (lib/somonLeads/sourceStop.ts). */
+  somonStopped?: { at: Date | null; reason: string } | null;
+}
+
+/**
+ * Срочные тревоги, не дошедшие до человека (25.12.2026, №3): ещё ждут повтора после трёх неудач или закрыты «не дошла»
+ * за последнюю неделю. Нет ни пуша, ни Telegram: сказать об этом можно только здесь, на экране.
+ */
+export async function countUndeliveredAlerts(now: Date): Promise<number> {
+  return prisma.pendingDirectorAlert.count({
+    where: { urgent: true, OR: [{ sentAt: null, pushAttempts: { gte: 3 } }, { deliveredVia: "none", sentAt: { gte: new Date(now.getTime() - 7 * DAY_MS) } }] },
+  });
 }
 
 type Verdict = { state: FunctionState; reason: string; detail?: string | null; attention?: boolean };
@@ -410,14 +425,20 @@ const EVALUATORS: Record<string, Evaluator> = {
       ? { state: "working", reason: "Применение проверенных планов правки данных разрешено." }
       : { state: "preview", reason: `Доступен только план правки, применить его нельзя: ${ENV_NOT_SET("MANUAL_DATA_CORRECTIONS_LIVE")}.` },
 
-  "director-alert-window": ({ settings }) => {
+  "director-alert-window": ({ settings, undeliveredAlerts }) => {
     const minutes = windowMinutes(settings.alarmHoursStart, settings.alarmHoursEnd);
+    if (undeliveredAlerts) return {
+      state: "working",
+      reason: `Не дошло срочных тревог: ${undeliveredAlerts}. Уведомления на телефоне директора не принимаются, а Telegram не привязан или не ответил. Что случилось, видно в колокольчике.`,
+      detail: "Откройте CRM на телефоне и включите уведомления (Профиль), привяжите Telegram.",
+      attention: true,
+    };
     if (minutes === null) return { state: "working", reason: "Окно доставки задано, но не читается: проверьте часы в Настройках.", attention: true };
     const text = `с ${settings.alarmHoursStart} до ${settings.alarmHoursEnd} по Душанбе`;
     if (minutes >= 20 * 60) return { state: "working", reason: `Тревоги доходят почти круглые сутки (${text}).`, detail: `Окно: ${hoursText(minutes)}.` };
     return {
       state: "working",
-      reason: `Тревоги директору и администратору доходят только ${text}. Что случилось вне окна, ждёт до следующего утра.`,
+      reason: `Обычные тревоги директору и администратору доходят только ${text}, остальное ждёт до следующего утра. Срочные уходят сразу, ночью в 08:00.`,
       detail: `Окно: ${hoursText(minutes)} из 24.`,
       attention: true,
     };
@@ -429,8 +450,10 @@ const EVALUATORS: Record<string, Evaluator> = {
       ? { state: "off", reason: "На паузе: заявки собственников с Somon не разбираются и агентам не уходят — ни в Telegram, ни в CRM (сбор рынка при этом идёт). Снять паузу можно только на сервере, кнопки в Настройках нет.", attention: true }
       : { state: "working", reason: "Сообщения в Telegram по заявкам с площадок отправляются." },
 
-  "market-crawl": ({ env }) =>
-    env.MARKET_CRAWL_ENABLED === "1"
+  "market-crawl": ({ env, somonStopped }) =>
+    env.MARKET_CRAWL_ENABLED === "1" && somonStopped
+      ? { state: "off", reason: `Somon не собирается${somonStopped.at ? ` с ${dushanbeDateString(somonStopped.at).split("-").reverse().join(".")}` : ""}: ${somonStopped.reason}. Цены Somon устаревают. Возобновить: Настройки, «Кому назначать клиентов», «Очередь Somon.tj».`, attention: true }
+      : env.MARKET_CRAWL_ENABLED === "1"
       ? { state: "working", reason: `Сбор включён: полный обход Somon ${somonCrawlSchedule(env).mode === "nightly" ? "каждую ночь" : "раз в неделю"} и по минутам, Paydo ночью и частями.` }
       : { state: "off", reason: `Выключено: ${ENV_NOT_SET("MARKET_CRAWL_ENABLED")} . Свежих объявлений рынка нет.`, attention: true },
 
@@ -537,7 +560,7 @@ const ERRORS_TAKE = 300;
 
 export async function loadFunctionStatus(viewerRole: string | undefined, now: Date = new Date()): Promise<FunctionStatusResponse> {
   const errorSources = [...new Set(FUNCTION_REGISTRY.flatMap((f) => f.errorSources ?? []))];
-  const [row, missedCallSmsSent7d, missedCallRedialDialed7d, outboundRedialDialed7d, heartbeats, errors, spend, metaSendBlocks] = await Promise.all([
+  const [row, missedCallSmsSent7d, missedCallRedialDialed7d, outboundRedialDialed7d, heartbeats, errors, spend, metaSendBlocks, undeliveredAlerts, somonStopped] = await Promise.all([
     prisma.settings.findUnique({
       where: { id: "singleton" },
       select: {
@@ -583,6 +606,8 @@ export async function loadFunctionStatus(viewerRole: string | undefined, now: Da
     }),
     readLiveVoiceSpend(now).catch(() => null),
     listMetaSendBlocksForStatus(now).catch(() => []),
+    countUndeliveredAlerts(now).catch(() => 0),
+    loadSomonStop().catch(() => null),
   ]);
 
   const narration = narrationConfigSchema.safeParse(row?.propertyNarrationConfig ?? {});
@@ -632,5 +657,7 @@ export async function loadFunctionStatus(viewerRole: string | undefined, now: Da
     heartbeats,
     errors,
     metaSendBlocks,
+    undeliveredAlerts,
+    somonStopped,
   });
 }

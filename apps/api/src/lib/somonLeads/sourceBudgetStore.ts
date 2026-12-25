@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { prisma } from "../../db.js";
 import { applySourceResponse, reserveSourceRequest } from "./sourceGate.js";
+import { alarmSomonStopped, somonStopReason } from "./sourceStop.js";
 
 /**
  * Фоновый (рыночный) обход и кнопка номера «по клику» уступают минутному парсеру лидов.
@@ -73,10 +74,10 @@ export async function claimSomonRequest(now: Date, intervalMs: number, options: 
 
 /** A late adverse response still stops/pauses the source, but may not release a newer lease. */
 export async function recordSomonResponse(token: string, status: number, now: Date, retryAfterMs?: number): Promise<void> {
-  await prisma.$transaction(async tx => {
+  const stoppedNow = await prisma.$transaction(async tx => {
     await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtext('somon-source-budget'))`;
     const state = await tx.somonMonitor.findUnique({ where: { id: "singleton" } });
-    if (!state) return;
+    if (!state) return false;
     const failure = status === 0 || status === 429 || status >= 500;
     const matching = state.requestLeaseToken === token;
     const stable = matching && status >= 200 && status < 300 && state.sourceLastFailureAt && now.getTime() - state.sourceLastFailureAt.getTime() >= 30 * 60_000;
@@ -84,6 +85,11 @@ export async function recordSomonResponse(token: string, status: number, now: Da
     const backoff = failure ? Math.min(60_000 * 2 ** Math.min(failures - 1, 6), 60 * 60_000) : 0;
     const pause = failure ? Math.max(backoff, retryAfterMs ?? 0) : retryAfterMs;
     const next = applySourceResponse({ stopped: state.sourceStopped, nextAllowedAt: state.blockedUntil?.getTime() ?? 0 }, status, now.getTime(), pause);
-    await tx.somonMonitor.update({ where: { id: "singleton" }, data: { sourceStopped: next.stopped || failures >= 5, sourceFailures: failures, ...(failure ? { sourceLastFailureAt: now } : stable ? { sourceLastFailureAt: null } : {}), blockedUntil: new Date(next.nextAllowedAt), ...(matching ? { requestLeaseToken: token.startsWith(NON_LEAD_TOKEN_PREFIX) ? token : null, requestLeaseUntil: null } : {}) } });
+    const stopped = next.stopped || failures >= 5;
+    const justStopped = stopped && !state.sourceStopped;
+    await tx.somonMonitor.update({ where: { id: "singleton" }, data: { sourceStopped: stopped, ...(justStopped ? { sourceStoppedAt: now, sourceStopReason: somonStopReason(status, failures) } : {}), sourceFailures: failures, ...(failure ? { sourceLastFailureAt: now } : stable ? { sourceLastFailureAt: null } : {}), blockedUntil: new Date(next.nextAllowedAt), ...(matching ? { requestLeaseToken: token.startsWith(NON_LEAD_TOKEN_PREFIX) ? token : null, requestLeaseUntil: null } : {}) } });
+    return justStopped;
   });
+  // После коммита: остановка уже записана, тревога о ней одна на остановку (sourceStop.ts).
+  if (stoppedNow) await alarmSomonStopped(now);
 }

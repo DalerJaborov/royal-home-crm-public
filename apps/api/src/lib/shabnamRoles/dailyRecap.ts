@@ -1,4 +1,5 @@
 import { formatPropertyCode } from "@royal-home/shared";
+import { cronSkipped } from "../cronTickContext.js";
 import { prisma } from "../../db.js";
 import { sendHtmlMessage, sendPhotoBuffer, type TelegramInlineButton } from "../../telegram/api.js";
 import { escapeHtml } from "../../telegram/assistantReply.js";
@@ -127,7 +128,7 @@ export function dailyRecapText(n: DailyRecapNumbers): string {
 }
 
 export async function sendDailyRecap(now = new Date()): Promise<{ sent: number; recipients: number }> {
-  if (!(await automationSwitchOn("shabnamDailyRecapEnabled"))) return { sent: 0, recipients: 0 };
+  if (!(await automationSwitchOn("shabnamDailyRecapEnabled"))) return cronSkipped("off", "выключатель", { sent: 0, recipients: 0 });
   const day = dushanbeDateString(now);
   // Повторный тик (22:15, 22:30…) досылает только тем, до кого не дошло: остальным уже есть ключ повода.
   const all = await subscribersOf("daily_recap");

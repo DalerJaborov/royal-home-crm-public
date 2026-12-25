@@ -214,13 +214,16 @@ describe("checkCronHeartbeats: тик начался и не закончилс�
   it("суточный тик: запуск 2 часа назад, ни успеха, ни ошибки — тревога один раз и срочная директору", async () => {
     const name = "test-unfinished-daily";
     const task = scheduleTracked(name, "0 3 * * *", () => {});
+    // Тики соседних тестов остались в реестре со старым пульсом: вместе их больше трёх, и ушла бы сводная (25.12.2026).
+    await prisma.cronHeartbeat.deleteMany({ where: { name: { startsWith: "test-" } } });
     try {
       await mk(name, { lastRunAt: new Date(Date.now() - 120 * MINUTE), lastOkAt: new Date(Date.now() - 26 * 60 * MINUTE) });
       await checkCronHeartbeats();
       expect(await unfinishedLogged(name)).not.toBeNull();
       const door = await prisma.pendingDirectorAlert.findFirst({ where: { tag: `cron-silent:${name}` } });
       expect(door).toMatchObject({ level: "CRITICAL", urgent: true });
-      expect(door?.body).toContain("не закончилась");
+      expect(door?.title).toContain("не закончилась");
+      expect(door?.body).toContain("Оборвалась на середине");
       // Второй проход по тому же запуску: тишина.
       await checkCronHeartbeats();
       expect(await prisma.errorLog.count({ where: { source: "cron", message: { contains: `«${name}» начался` } } })).toBe(1);

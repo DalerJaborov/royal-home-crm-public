@@ -1,4 +1,5 @@
 import { prisma } from "../db.js";
+import { cronSkipped } from "./cronTickContext.js";
 import { sendPushToAgents } from "../push.js";
 import { createNotifications, shouldAlert } from "./notifications.js";
 import { isWithinAlarmHours } from "./workingHours.js";
@@ -112,11 +113,11 @@ function stillTalking(
  */
 export async function runSellerNoPropertyAlarmTick(now: Date = new Date()): Promise<{ alerted: number }> {
   // Выключатель владельца (14.11.2026, lib/sellerSwitches.ts): выключено — тихий выход.
-  if (!(await sellerSwitchOn("sellerNoPropertyAlarmEnabled"))) return { alerted: 0 };
+  if (!(await sellerSwitchOn("sellerNoPropertyAlarmEnabled"))) return cronSkipped("off", "выключатель", { alerted: 0 });
   // Решение владельца 03.09.2026 («3б»), окно уточнено 07.09.2026 (Settings.alarmHours*,
   // отдельно от workHours*): пуш директору только в его часы алармов —
   // ночью тик молчит, утром первый же тик всё досчитает (дедуп по tag).
-  if (!(await isWithinAlarmHours(now))) return { alerted: 0 };
+  if (!(await isWithinAlarmHours(now))) return cronSkipped("hours", "не часы тревог", { alerted: 0 });
   const cutoff = new Date(now.getTime() - ALARM_MS);
 
   const candidates = await prisma.client.findMany({

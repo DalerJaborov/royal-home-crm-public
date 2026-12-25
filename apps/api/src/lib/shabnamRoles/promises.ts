@@ -1,4 +1,5 @@
 import { Prisma } from "../../generated/prisma/client.js";
+import { cronSkipped } from "../cronTickContext.js";
 import { prisma } from "../../db.js";
 import type { TelegramIncomingMessage } from "../../telegram/api.js";
 import { escapeHtml } from "../../telegram/assistantReply.js";
@@ -104,7 +105,7 @@ export async function notePromiseFromGroup(msg: TelegramIncomingMessage, now = n
 
 /** Напоминания в срок: один раз на обещание, только невыполненные, только подписанным (по умолчанию все продавцы). */
 export async function remindDuePromises(now = new Date()): Promise<number> {
-  if (!(await automationSwitchOn("shabnamPromisesEnabled"))) return 0;
+  if (!(await automationSwitchOn("shabnamPromisesEnabled"))) return cronSkipped("off", "выключатель", 0);
   const due = await prisma.shabnamPromise.findMany({
     where: { doneAt: null, remindedAt: null, dueAt: { lte: now, gte: new Date(now.getTime() - 2 * 86_400_000) } },
     select: { id: true, agentId: true, quote: true, agent: { select: { role: true } } },

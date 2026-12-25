@@ -227,8 +227,14 @@ export async function runInstagramPendingContainersTick(): Promise<{
         continue;
       }
 
+      // ЗАХВАТ ДО ЗАПРОСА К META (25.12.2026, аудит часть 5, №11): список прочитан в начале прохода, и к этой строке его
+      // мог взять другой проход или живой хозяин. Отметка сменилась — строка не наша, второго поста не будет.
+      const mine = await prisma.pendingInstagramContainer.updateMany({
+        where: { id: row.id, status: "PENDING", lastCheckedAt: row.lastCheckedAt },
+        data: { lastCheckedAt: new Date() },
+      });
+      if (mine.count === 0) continue;
       const status = await checkContainerStatus(row.containerId, publisher.token);
-      await prisma.pendingInstagramContainer.update({ where: { id: row.id }, data: { lastCheckedAt: new Date() } });
 
       if (status.status === "IN_PROGRESS") continue; // ждём следующего тика молча — это ожидаемо, не ошибка
 

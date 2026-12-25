@@ -7,7 +7,8 @@ import { PROPERTY_STATUS_LABEL_RU } from "../../../lib/propertyAutoStatus.js";
 import { saleBlockerAdvice, type SaleBlockerAdvice } from "../../../lib/propertyCompleteEditing.js";
 import { propertyOwnerWhere } from "../../../lib/propertyOwner.js";
 import { findPropertiesByRef } from "../../../lib/propertyRefLookup.js";
-import { videoHandoffPublishDedupeKey } from "../../../lib/videoHandoff.js";
+import { VIDEO_HANDOFF_PUBLISH_JOB_TYPE } from "../../../lib/videoHandoff.js";
+import { latestJobsBySubject } from "../../../jobs/jobHistory.js";
 import { propertyHref } from "./propertyPresenter.js";
 import type { AssistantActor } from "../actor.js";
 import type { AssistantReadToolPlugin } from "./types.js";
@@ -268,14 +269,9 @@ export const getPropertyWorkStatusTool: AssistantReadToolPlugin = {
       const receivedAt = row.status === "EDITING" && row.videoHandoffStatus === "RECEIVED" && row.videoHandoffFinalPath
         ? row.videoHandoffReceivedAt
         : null;
-      const job = receivedAt ? await prisma.backgroundJob.findFirst({
-        where: {
-          dedupeKey: videoHandoffPublishDedupeKey(row.id),
-          status: { in: ["PENDING", "RUNNING", "GIVEN_UP", "SKIPPED"] },
-          updatedAt: { gte: receivedAt },
-        },
-        select: { status: true },
-      }) : null;
+      // По предмету, а не по ключу: у сдавшегося и пропущенного задания ключ уже снят (jobs/jobHistory.ts).
+      const last = receivedAt ? (await latestJobsBySubject(VIDEO_HANDOFF_PUBLISH_JOB_TYPE, "propertyId", [row.id])).get(row.id) : undefined;
+      const job = receivedAt && last && last.updatedAt >= receivedAt ? last : null;
       const work = summarizePropertyWork(row, now, job?.status === "DONE" ? undefined : job?.status);
       // Объект ещё в конвейере — отвечаем причиной, почему он не в продаже, а не одним этапом.
       const photoCount = (PIPELINE as readonly string[]).includes(row.status)

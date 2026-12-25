@@ -1,4 +1,5 @@
 import { Prisma } from "../generated/prisma/client.js";
+import { cronSkipped } from "./cronTickContext.js";
 import { prisma } from "../db.js";
 import { sendPushToAgents } from "../push.js";
 import { createNotifications } from "./notifications.js";
@@ -95,7 +96,7 @@ export async function alertRefusedHighScoreBuyer(client: {
  * поздний флаг и снова открывает уведомление.
  */
 export async function runRefusedHighScoreAlarmTick(now: Date = new Date()): Promise<{ alerted: number }> {
-  if (!(await isWithinAlarmHours(now))) return { alerted: 0 };
+  if (!(await isWithinAlarmHours(now))) return cronSkipped("hours", "не часы тревог", { alerted: 0 });
 
   // «Ещё не уведомлён» отсеивается в SQL, до LIMIT (аудит Codex 04.10, CHANNEL-NEW-06): раньше
   // брались 200 карточек с отметкой отказа без порядка, а уведомлённые отбрасывались в памяти —
