@@ -16,11 +16,11 @@
   "paths": 835,
   "cron": 176,
   "jobs": 40,
-  "conditions": 4836,
-  "untranslatedUnique": 600,
-  "untranslatedTotal": 749,
-  "partialUnique": 1288,
-  "translatedShare": 85
+  "conditions": 4838,
+  "untranslatedUnique": 601,
+  "untranslatedTotal": 750,
+  "partialUnique": 1287,
+  "translatedShare": 84
  },
  "untranslated": [
   "!(\"deal\" in outcome)",
@@ -166,6 +166,7 @@
   "!propertyVideoFileExists(property.videoHandoffFinalPath)",
   "!publicPath.startsWith(\"/uploads/handoff/\")",
   "!publishedSourceCutoff(candidate, now)",
+  "!released && (rest.takesUnknownCalls !== undefined || (rest.sipExtension !== undefined && !target.sipExtensio…",
   "!result || typeof result.firstShot !== \"string\"",
   "!row || latest?.id !== row.id || !narrationFactsCurrent(row, p)",
   "!row || row.propertyId !== p.id || !(row.status === \"UNKNOWN\" || row.status === \"SENDING\" && row.claimStarted…",
@@ -13037,7 +13038,7 @@
        "c": []
       },
       {
-       "t": "если sip extension задан или телефон задан",
+       "t": "если sip extension задан или телефон задан или takes unknown звонки задан",
        "k": "if",
        "a": [],
        "c": []
@@ -13050,10 +13051,11 @@
        "raw": "typeof rest.sipExtension === \"string\""
       },
       {
-       "t": "если takes unknown звонки задан",
+       "t": "если !released && (rest.takesUnknownCalls !== undefined || (rest.sipExtension !== undefined && !target.sipExtensio…",
        "k": "if",
        "a": [],
-       "c": []
+       "c": [],
+       "raw": "!released && (rest.takesUnknownCalls !== undefined || (rest.sipExtension !== undefined && !target.sipExtensio…"
       },
       {
        "t": "если rest.role !== undefined && rest.role !== target.role",
@@ -16294,6 +16296,12 @@
      ]
     },
     {
+     "t": "если outgoing — «1»",
+     "k": "if",
+     "a": [],
+     "c": []
+    },
+    {
      "t": "если есть сотрудник",
      "k": "if",
      "a": [],
@@ -16897,7 +16905,7 @@
      "a": [],
      "c": [
       {
-       "t": "если нет: known tail и нет: matches extra",
+       "t": "если нет: карточка есть телефон",
        "k": "if",
        "a": [],
        "c": [
@@ -78044,6 +78052,13 @@
          "c": [
           {
            "t": "если есть карточка и нет: клиент",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "если есть клиент и нет: карточка есть телефон",
            "k": "if",
            "a": [],
            "c": [],

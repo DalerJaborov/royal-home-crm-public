@@ -2,7 +2,7 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 835,
-  "forks": 4875,
+  "forks": 4877,
   "mounts": 93,
   "cron": 176,
   "jobs": 40,
@@ -4789,6 +4789,14 @@
           "зовёт closeStreamsForAgent()"
          ],
          "c": []
+        },
+        {
+         "k": "do",
+         "t": "await releaseIncomingExtension(deleted);",
+         "a": [
+          "зовёт releaseIncomingExtension()"
+         ],
+         "c": []
         }
        ]
       },
@@ -4893,7 +4901,7 @@
       },
       {
        "k": "do",
-       "t": "const target = await prisma.agent.findUnique({ where: { id: targetId }, select: { id: true, phone: true, role…",
+       "t": "const target = await prisma.agent.findUnique({ where: { id: targetId }, select: { id: true, fullName: true, s…",
        "a": [
         "читает в базе: agent"
        ],
@@ -5186,6 +5194,14 @@
        "c": []
       },
       {
+       "k": "do",
+       "t": "const released = target.sipExtension && target.sipExtension !== agent.sipExtension ? releaseIncomingExtension…",
+       "a": [
+        "зовёт releaseIncomingExtension()"
+       ],
+       "c": []
+      },
+      {
        "k": "if",
        "t": "typeof rest.sharePostTelegram === \"boolean\"",
        "a": [],
@@ -5255,7 +5271,7 @@
       },
       {
        "k": "if",
-       "t": "rest.sipExtension !== undefined || rest.phone !== undefined",
+       "t": "rest.sipExtension !== undefined || rest.phone !== undefined || rest.takesUnknownCalls !== undefined",
        "a": [],
        "c": [
         {
@@ -5285,7 +5301,7 @@
       },
       {
        "k": "if",
-       "t": "rest.takesUnknownCalls !== undefined",
+       "t": "!released && (rest.takesUnknownCalls !== undefined || (rest.sipExtension !== undefined && !target.sipExtensio…",
        "a": [],
        "c": [
         {
@@ -5293,14 +5309,6 @@
          "t": "void ensureAgentsInIncomingQueue().catch(()",
          "a": [
           "зовёт ensureAgentsInIncomingQueue()"
-         ],
-         "c": []
-        },
-        {
-         "k": "do",
-         "t": "void syncAgentMobileFallback(targetId).catch(()",
-         "a": [
-          "зовёт syncAgentMobileFallback()"
          ],
          "c": []
         }
@@ -10251,15 +10259,15 @@
     },
     {
      "k": "do",
-     "t": "const myExtension = seesEveryone ? null : (await prisma.agent.findUnique({ where: { id: me.id }, select: { si…",
+     "t": "const outWhere: Prisma.InteractionWhereInput = { type: \"CALL\", incomingCalls: { none: {} }, ...visibleInterac…",
      "a": [
-      "читает в базе: agent"
+      "зовёт visibleInteractionWhere()"
      ],
      "c": []
     },
     {
      "k": "do",
-     "t": "const mine = ownIncomingCallsOr(me.id, myExtension);",
+     "t": "const mine = ownIncomingCallsOr(me.id);",
      "a": [
       "зовёт ownIncomingCallsOr()"
      ],
@@ -10271,14 +10279,6 @@
      "a": [
       "читает в базе: interaction",
       "читает в базе: incomingCall"
-     ],
-     "c": []
-    },
-    {
-     "k": "do",
-     "t": "const operators = extensions.length ? await prisma.agent.findMany({ where: { sipExtension: { in: extensions }…",
-     "a": [
-      "читает в базе: agent"
      ],
      "c": []
     },
@@ -10416,14 +10416,6 @@
      "a": [
       "читает в базе: incomingCall",
       "считает в базе: incomingCall"
-     ],
-     "c": []
-    },
-    {
-     "k": "do",
-     "t": "const operators = extensions.length ? await prisma.agent.findMany({ where: { sipExtension: { in: extensions }…",
-     "a": [
-      "читает в базе: agent"
      ],
      "c": []
     },
@@ -10829,6 +10821,21 @@
     },
     {
      "k": "if",
+     "t": "parsedFilters.data.outgoing === \"1\"",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "where.incomingCalls = { none: {} };",
+       "a": [
+        "дословно из кода"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "if",
      "t": "agentId",
      "a": [],
      "c": [
@@ -10901,6 +10908,14 @@
      "t": "const clientLabels = await loadClientDisplayLabels(items.map((i)",
      "a": [
       "зовёт loadClientDisplayLabels()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "const incomingIds = await incomingInteractionIds(items.map(i",
+     "a": [
+      "зовёт incomingInteractionIds()"
      ],
      "c": []
     },
@@ -11762,16 +11777,8 @@
        "c": []
       },
       {
-       "k": "do",
-       "t": "const knownTail = requestedTail === phoneTail(client.phone) || requestedTail === phoneTail(client.whatsappPho…",
-       "a": [
-        "зовёт phoneTail()"
-       ],
-       "c": []
-      },
-      {
        "k": "if",
-       "t": "!knownTail && !matchesExtra",
+       "t": "!cardHasPhone(client, requestedPhone)",
        "a": [],
        "c": [
         {
@@ -23802,7 +23809,7 @@
    "tree": [
     {
      "k": "do",
-     "t": "const agent = await prisma.agent.findUnique({ where: { id: req.agent!.id }, select: { sectionsSeenAt: true, s…",
+     "t": "const agent = await prisma.agent.findUnique({ where: { id: req.agent!.id }, select: { sectionsSeenAt: true },…",
      "a": [
       "читает в базе: agent"
      ],
@@ -114288,6 +114295,21 @@
             {
              "k": "do",
              "t": "await closeRow(row.id, \"skipped\", \"client_deleted\");",
+             "a": [
+              "зовёт closeRow()"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "client && !cardHasPhone(client, row.phone)",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "await closeRow(row.id, \"skipped\", \"phone_changed\");",
              "a": [
               "зовёт closeRow()"
              ],

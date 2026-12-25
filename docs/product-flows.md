@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **835**. Развилок в самих путях: **2682**; вместе с задачами по расписанию и фоновыми заданиями — **4875**. Модулей: **93**.
+Путей: **835**. Развилок в самих путях: **2683**; вместе с задачами по расписанию и фоновыми заданиями — **4877**. Модулей: **93**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -1161,6 +1161,8 @@
       · зовёт invalidateAgentAccess()
     - closeStreamsForAgent(deleted.id);
       · зовёт closeStreamsForAgent()
+    - await releaseIncomingExtension(deleted);
+      · зовёт releaseIncomingExtension()
   - если сорвалось
     - если err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2025"
       - return fail(404, "Агент не найден");
@@ -1182,7 +1184,7 @@
   - если !parsed.success
     - return fail(400, "Неверные данные", { details: parsed.error.flatten() });
       · дословно из кода
-  - const target = await prisma.agent.findUnique({ where: { id: targetId }, select: { id: true, phone: true, role…
+  - const target = await prisma.agent.findUnique({ where: { id: targetId }, select: { id: true, fullName: true, s…
     · читает в базе: agent
   - если !target
     - return fail(404, "Сотрудник не найден");
@@ -1242,6 +1244,8 @@
           · дословно из кода
   - const agent = await prisma.agent.update({ where: { id: targetId }, data });
     · меняет в базе: agent
+  - const released = target.sipExtension && target.sipExtension !== agent.sipExtension ? releaseIncomingExtension…
+    · зовёт releaseIncomingExtension()
   - если typeof rest.sharePostTelegram === "boolean"
     - await setKindMuted(targetId, "publication", !rest.sharePostTelegram);
       · зовёт setKindMuted()
@@ -1256,17 +1260,15 @@
   - если rest.isActive !== undefined || rest.sipExtension !== undefined
     - void syncAgentQueuePresence(agent.id).catch(()
       · зовёт syncAgentQueuePresence()
-  - если rest.sipExtension !== undefined || rest.phone !== undefined
+  - если rest.sipExtension !== undefined || rest.phone !== undefined || rest.takesUnknownCalls !== undefined
     - void syncAgentMobileFallback(agent.id).catch(()
       · зовёт syncAgentMobileFallback()
   - если typeof rest.sipExtension === "string"
     - void ensureExtensionRecording(rest.sipExtension).catch(()
       · зовёт ensureExtensionRecording()
-  - если rest.takesUnknownCalls !== undefined
+  - если !released && (rest.takesUnknownCalls !== undefined || (rest.sipExtension !== undefined && !target.sipExtensio…
     - void ensureAgentsInIncomingQueue().catch(()
       · зовёт ensureAgentsInIncomingQueue()
-    - void syncAgentMobileFallback(targetId).catch(()
-      · зовёт syncAgentMobileFallback()
   - если rest.role !== undefined && rest.role !== target.role
     - notice(actor, opts, "role", agent, `${roleName(target.role)} → ${roleName(agent.role)}${resetOverrides ? ", л…
       · дословно из кода
@@ -2326,15 +2328,13 @@
   - если !parsedBefore.success
     - return res.status(400).json({ error: "Неверный курсор ленты звонков" });
       · ответ 400 — «Неверный курсор ленты звонков»
-- const myExtension = seesEveryone ? null : (await prisma.agent.findUnique({ where: { id: me.id }, select: { si…
-  · читает в базе: agent
-- const mine = ownIncomingCallsOr(me.id, myExtension);
+- const outWhere: Prisma.InteractionWhereInput = { type: "CALL", incomingCalls: { none: {} }, ...visibleInterac…
+  · зовёт visibleInteractionWhere()
+- const mine = ownIncomingCallsOr(me.id);
   · зовёт ownIncomingCallsOr()
 - const [outgoing, incoming] = await Promise.all([ prisma.interaction.findMany({ where: outWhere, orderBy: [{ c…
   · читает в базе: interaction
   · читает в базе: incomingCall
-- const operators = extensions.length ? await prisma.agent.findMany({ where: { sipExtension: { in: extensions }…
-  · читает в базе: agent
 - const clientLabels = await loadClientDisplayLabels([...outgoing, ...incoming].map((c)
   · зовёт loadClientDisplayLabels()
 - const rows = [ ...outgoing.map((i)
@@ -2366,8 +2366,6 @@
 - const [items, total, missed, unqualified, periodTotal] = await Promise.all([ prisma.incomingCall.findMany({ w…
   · читает в базе: incomingCall
   · считает в базе: incomingCall
-- const operators = extensions.length ? await prisma.agent.findMany({ where: { sipExtension: { in: extensions }…
-  · читает в базе: agent
 - const [{ workHoursStart, workHoursEnd }, rules] = await Promise.all([ prisma.settings .findUnique({ where: { …
   · читает в базе: settings
 - const calledBackIds = await findCallbackContacts( overdue.flatMap((c)
@@ -2459,6 +2457,9 @@
     · ответ 400 — «Неверный фильтр списка звонков»
 - const where: Prisma.InteractionWhereInput = { ...visibleInteractionWhere(investigationViewerRole(req)), type:…
   · зовёт visibleInteractionWhere()
+- если parsedFilters.data.outgoing === "1"
+  - where.incomingCalls = { none: {} };
+    · дословно из кода
 - если agentId
   - where.agentId = agentId;
     · дословно из кода
@@ -2476,6 +2477,8 @@
   · считает в базе: interaction
 - const clientLabels = await loadClientDisplayLabels(items.map((i)
   · зовёт loadClientDisplayLabels()
+- const incomingIds = await incomingInteractionIds(items.map(i
+  · зовёт incomingInteractionIds()
 - res.json({ ownOnly: !seesEveryone, items: items.map((i)
   · ответ 200
 
@@ -2674,9 +2677,7 @@
 - если requestedPhone
   - const requestedTail = phoneTail(requestedPhone);
     · зовёт phoneTail()
-  - const knownTail = requestedTail === phoneTail(client.phone) || requestedTail === phoneTail(client.whatsappPho…
-    · зовёт phoneTail()
-  - если !knownTail && !matchesExtra
+  - если !cardHasPhone(client, requestedPhone)
     - return res.status(400).json({ error: "Этот номер не принадлежит карточке клиента" });
       · ответ 400 — «Этот номер не принадлежит карточке клиента»
   - если !isDialableTajikNumber(requestedPhone)
@@ -5402,7 +5403,7 @@
 
 `apps/api/src/routes/dashboard.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен
 
-- const agent = await prisma.agent.findUnique({ where: { id: req.agent!.id }, select: { sectionsSeenAt: true, s…
+- const agent = await prisma.agent.findUnique({ where: { id: req.agent!.id }, select: { sectionsSeenAt: true },…
   · читает в базе: agent
 - const ownAgentId = scopeToOwnAgent(req);
   · зовёт scopeToOwnAgent()
@@ -25384,6 +25385,9 @@
         · читает в базе: client
       - если cardId && !client
         - await closeRow(row.id, "skipped", "client_deleted");
+          · зовёт closeRow()
+      - если client && !cardHasPhone(client, row.phone)
+        - await closeRow(row.id, "skipped", "phone_changed");
           · зовёт closeRow()
       - const dialed = await dialOperatorThenClient({ operator, phone: row.phone, client, topic: "пропущенный звонок,…
         · зовёт dialOperatorThenClient()

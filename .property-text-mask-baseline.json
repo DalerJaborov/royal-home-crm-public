@@ -1204,8 +1204,8 @@
       "reason": "Spread {...masked.property} — select только id/shortId/title, title сразу перекрыт maskPropertyTextForViewer"
     },
     "apps/api/src/routes/calls.ts": {
-      "danger": 3,
-      "reason": "учтено при вводе сторожа: ответ REST"
+      "danger": 4,
+      "reason": "ответ REST; расшифровка разговора идёт через phoneSafeText"
     },
     "apps/api/src/routes/clients/card.ts": {
       "danger": 11,
