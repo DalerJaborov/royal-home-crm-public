@@ -5,6 +5,7 @@ import { prisma } from "../../../db.js";
 import { automationSwitchOn } from "../../../lib/automationSwitches.js";
 import { adSpendLastDays, buildAdSpendReport } from "../../../lib/ads/adSpendReport.js";
 import { dushanbeDateString, dushanbeDateTimeString } from "../../../lib/dushanbeTime.js";
+import { dushanbeDayStartDaysAgo } from "../../../lib/propertyStats.js";
 import { matchConfidence, platformName, type MatchReason } from "../../../lib/market/ownMatch.js";
 import { findOverpricedPropertiesCached } from "../../../lib/market/overpriced.js";
 import { staleDataNote } from "../../../lib/market/sourceFreshness.js";
@@ -37,10 +38,19 @@ const periodArgs = z.object({
   days: z.coerce.number().int().min(1).max(90).optional(),
   agent: z.string().trim().max(80).optional(),
   propertyId: z.string().trim().max(60).optional(),
+  day: z.enum(["today", "yesterday"]).optional().catch(undefined),
 });
 
-function since(days: number, now = new Date()): Date {
-  return new Date(now.getTime() - days * 86_400_000);
+const DAY_PARAM = { type: "string", enum: ["today", "yesterday"], description: "один день: сегодня или вчера; тогда days не нужен" } as const;
+const daysParam = (byDefault: number) => ({ type: "number", description: `последние N дней вместе с сегодняшним, 1 — только сегодня, по умолчанию ${byDefault}` });
+
+/** Календарные дни Душанбе: «за сегодня» — с полуночи, а не последние 24 часа (жалоба владельца 25.12.2026). */
+function periodOf(args: { days?: number; day?: "today" | "yesterday" }, byDefault: number, now = new Date()) {
+  if (args.day === "yesterday") {
+    return { days: 1, day: args.day, at: { gte: dushanbeDayStartDaysAgo(1, now), lt: dushanbeDayStartDaysAgo(0, now) } };
+  }
+  const days = args.day === "today" ? 1 : args.days ?? byDefault;
+  return { days, ...(args.day ? { day: args.day } : {}), at: { gte: dushanbeDayStartDaysAgo(days - 1, now) } };
 }
 
 type AgentScope = { agentId?: string; label: string };
@@ -80,7 +90,8 @@ export const getCallCoachingTool: AssistantReadToolPlugin = {
   parameters: {
     type: "object",
     properties: {
-      days: { type: "number", description: "за сколько дней, по умолчанию 7" },
+      days: daysParam(7),
+      day: DAY_PARAM,
       agent: { type: "string", description: "имя агента (только для руководства)" },
     },
   },
@@ -92,9 +103,9 @@ export const getCallCoachingTool: AssistantReadToolPlugin = {
     if (!canAll && !has(actor, "calls.ownTranscripts")) return { error: "Разбор звонков вам не открыт." };
     const scope = await scopeAgent(actor, canAll, args.agent);
     if ("error" in scope) return scope;
-    const days = args.days ?? 7;
+    const { at, ...period } = periodOf(args, 7);
     const rows = await prisma.callAnalysis.findMany({
-      where: { createdAt: { gte: since(days) }, ...(scope.agentId ? { agentId: scope.agentId } : {}) },
+      where: { createdAt: at, ...(scope.agentId ? { agentId: scope.agentId } : {}) },
       select: {
         score: true, greeted: true, foundNeed: true, presentedValue: true, handledObjection: true, agreedNextStep: true,
         objections: true, coaching: true, summary: true, createdAt: true, agentId: true,
@@ -104,7 +115,7 @@ export const getCallCoachingTool: AssistantReadToolPlugin = {
       orderBy: { createdAt: "desc" },
       take: 1000,
     });
-    if (rows.length === 0) return { scope: scope.label, days, n: 0, note: "Оценённых звонков за этот срок нет." };
+    if (rows.length === 0) return { scope: scope.label, ...period, n: 0, note: "Оценённых звонков за этот срок нет." };
     const share = (k: "greeted" | "foundNeed" | "presentedValue" | "handledObjection" | "agreedNextStep") =>
       Math.round((rows.filter((r) => r[k]).length / rows.length) * 100);
     const objections = new Map<string, number>();
@@ -118,7 +129,7 @@ export const getCallCoachingTool: AssistantReadToolPlugin = {
     }
     return {
       scope: scope.label,
-      days,
+      ...period,
       n: rows.length,
       avgScore: Math.round(rows.reduce((s, r) => s + r.score, 0) / rows.length),
       sharePercent: {
@@ -194,28 +205,28 @@ export const getPropertyInterestTool: AssistantReadToolPlugin = {
     "Интерес к объекту на сайте royalhome.tj по дням: просмотры, посетители, нажатия на телефон, WhatsApp, Telegram, " +
     "«поделиться», «в избранное». Без объекта — самые просматриваемые объекты (агенту — его). Зови на «сколько " +
     "смотрели ОБ-140», «какие объекты смотрят».",
-  parameters: { type: "object", properties: { propertyId: { type: "string", description: "номер объекта (ОБ-140, 140) или id" }, days: { type: "number" } } },
+  parameters: { type: "object", properties: { propertyId: { type: "string", description: "номер объекта (ОБ-140, 140) или id" }, days: daysParam(14), day: DAY_PARAM } },
   statusPhrase: "Смотрю просмотры на сайте…",
   async run(raw, { actor }) {
     if (!(await automationSwitchOn("shabnamBrainAccessEnabled"))) return OFF;
     const args = periodArgs.parse(raw ?? {});
-    const days = args.days ?? 14;
+    const { at, ...period } = periodOf(args, 14);
     const canAll = actor.canViewAllClients || isLeader(actor) || has(actor, "marketing.access");
     if (args.propertyId) {
       const p = await propertyIdOf(args.propertyId);
       if (!p) return { error: "Объект не найден" };
       if (!canAll && p.assignedAgentId !== actor.id) return { error: "Это не ваш объект: просмотры видит его агент и руководство." };
-      const rows = await prisma.sitePropertyDay.findMany({ where: { propertyId: p.id, day: { gte: since(days) } }, orderBy: { day: "asc" }, take: 120 });
+      const rows = await prisma.sitePropertyDay.findMany({ where: { propertyId: p.id, day: at }, orderBy: { day: "asc" }, take: 120 });
       const sum = (k: "views" | "visitors" | "phoneClicks" | "whatsappClicks" | "telegramClicks" | "favoriteClicks") => rows.reduce((s, r) => s + r[k], 0);
       return {
-        property: formatPropertyCode(p.shortId), days,
+        property: formatPropertyCode(p.shortId), ...period,
         totals: { views: sum("views"), visitors: sum("visitors"), phoneClicks: sum("phoneClicks"), whatsappClicks: sum("whatsappClicks"), telegramClicks: sum("telegramClicks"), favoriteClicks: sum("favoriteClicks") },
         byDay: rows.map((r) => ({ day: dushanbeDateString(r.day), views: r.views, phone: r.phoneClicks + r.whatsappClicks + r.telegramClicks })),
       };
     }
     const grouped = await prisma.sitePropertyDay.groupBy({
       by: ["propertyId"],
-      where: { day: { gte: since(days) }, ...(canAll ? {} : { property: { assignedAgentId: actor.id } }) },
+      where: { day: at, ...(canAll ? {} : { property: { assignedAgentId: actor.id } }) },
       _sum: { views: true, phoneClicks: true, whatsappClicks: true, telegramClicks: true },
       orderBy: { _sum: { views: "desc" } },
       take: 10,
@@ -223,7 +234,7 @@ export const getPropertyInterestTool: AssistantReadToolPlugin = {
     const props = await prisma.property.findMany({ where: { id: { in: grouped.map((g) => g.propertyId) } }, select: { id: true, shortId: true, title: true } });
     const byId = new Map(props.map((p) => [p.id, p]));
     return {
-      days,
+      ...period,
       top: grouped.map((g) => ({
         property: byId.get(g.propertyId) ? `${formatPropertyCode(byId.get(g.propertyId)!.shortId)} ${propertyTextFor(byId.get(g.propertyId)!.title, actor)}` : g.propertyId,
         views: g._sum.views ?? 0,
@@ -241,7 +252,7 @@ export const getPostShowingResultsTool: AssistantReadToolPlugin = {
   description:
     "Что сказал клиент роботу после показа: понравилось или нет, цитата, что смутило (красные флаги), кратко. Зови на " +
     "«что сказал клиент после показа», «почему отказались от ОБ-120». Агент видит свои показы, руководство все.",
-  parameters: { type: "object", properties: { propertyId: { type: "string" }, days: { type: "number" }, agent: { type: "string" } } },
+  parameters: { type: "object", properties: { propertyId: { type: "string" }, days: daysParam(30), day: DAY_PARAM, agent: { type: "string" } } },
   statusPhrase: "Смотрю итоги показов…",
   async run(raw, { actor }) {
     if (!(await automationSwitchOn("shabnamBrainAccessEnabled"))) return OFF;
@@ -251,13 +262,17 @@ export const getPostShowingResultsTool: AssistantReadToolPlugin = {
     if ("error" in scope) return scope;
     const p = args.propertyId ? await propertyIdOf(args.propertyId) : null;
     if (args.propertyId && !p) return { error: "Объект не найден" };
+    const { at, ...period } = periodOf(args, 30);
+    const where = {
+      talkedAt: { not: null, ...at },
+      previewOnly: false,
+      ...(scope.agentId ? { agentId: scope.agentId } : {}),
+      ...(p ? { propertyId: p.id } : {}),
+    };
+    // Всего — счётом базы: в списке только последние 15.
+    const n = await prisma.postShowingCall.count({ where });
     const rows = await prisma.postShowingCall.findMany({
-      where: {
-        talkedAt: { not: null, gte: since(args.days ?? 30) },
-        previewOnly: false,
-        ...(scope.agentId ? { agentId: scope.agentId } : {}),
-        ...(p ? { propertyId: p.id } : {}),
-      },
+      where,
       select: {
         talkedAt: true, outcome: true, quote: true, redFlags: true, summary: true,
         client: { select: { shortId: true, kind: true } },
@@ -269,7 +284,8 @@ export const getPostShowingResultsTool: AssistantReadToolPlugin = {
     });
     return {
       scope: scope.label,
-      n: rows.length,
+      ...period,
+      n,
       calls: rows.map((r) => ({
         at: r.talkedAt ? dushanbeDateTimeString(r.talkedAt) : null,
         agent: r.agent.fullName,
@@ -289,7 +305,7 @@ export const getScoreEventsTool: AssistantReadToolPlugin = {
   description:
     "Royal Score: за что начислены или сняты баллы (журнал), итог за период. Зови на «за что мне сняли баллы», «почему " +
     "у меня мало баллов», «кто набрал больше всех». Свои — каждому, чужие — руководству.",
-  parameters: { type: "object", properties: { days: { type: "number" }, agent: { type: "string" } } },
+  parameters: { type: "object", properties: { days: daysParam(7), day: DAY_PARAM, agent: { type: "string" } } },
   statusPhrase: "Смотрю баллы…",
   async run(raw, { actor }) {
     if (!(await automationSwitchOn("shabnamBrainAccessEnabled"))) return OFF;
@@ -297,16 +313,20 @@ export const getScoreEventsTool: AssistantReadToolPlugin = {
     const canAll = has(actor, "team.viewFull") || isLeader(actor);
     const scope = await scopeAgent(actor, canAll, args.agent);
     if ("error" in scope) return scope;
-    const from = since(args.days ?? 7);
+    const { at, ...period } = periodOf(args, 7);
     if (!scope.agentId) {
-      const grouped = await prisma.royalScoreEvent.groupBy({ by: ["agentId"], where: { at: { gte: from } }, _sum: { delta: true }, orderBy: { _sum: { delta: "desc" } }, take: 30 });
+      const grouped = await prisma.royalScoreEvent.groupBy({ by: ["agentId"], where: { at }, _sum: { delta: true }, orderBy: { _sum: { delta: "desc" } }, take: 30 });
       const names = new Map((await prisma.agent.findMany({ where: { id: { in: grouped.map((g) => g.agentId) } }, select: { id: true, fullName: true } })).map((a) => [a.id, a.fullName]));
-      return { scope: scope.label, ranking: grouped.map((g) => ({ name: names.get(g.agentId) ?? "?", delta: Math.round((g._sum.delta ?? 0) * 10) / 10 })) };
+      return { scope: scope.label, ...period, ranking: grouped.map((g) => ({ name: names.get(g.agentId) ?? "?", delta: Math.round((g._sum.delta ?? 0) * 10) / 10 })) };
     }
-    const events = await prisma.royalScoreEvent.findMany({ where: { agentId: scope.agentId, at: { gte: from } }, orderBy: { at: "desc" }, take: 40 });
+    const where = { agentId: scope.agentId, at };
+    // Итог — суммой базы: в списке только последние 40 событий.
+    const sum = await prisma.royalScoreEvent.aggregate({ where, _sum: { delta: true } });
+    const events = await prisma.royalScoreEvent.findMany({ where, orderBy: { at: "desc" }, take: 40 });
     return {
       scope: scope.label,
-      total: Math.round(events.reduce((s, e) => s + e.delta, 0) * 10) / 10,
+      ...period,
+      total: Math.round((sum._sum.delta ?? 0) * 10) / 10,
       events: events.map((e) => ({ at: dushanbeDateTimeString(e.at), delta: e.delta, reason: e.reason })),
     };
   },
@@ -386,7 +406,8 @@ export const getVideoStatsTool: AssistantReadToolPlugin = {
     const args = periodArgs.parse(raw ?? {});
     const p = args.propertyId ? await propertyIdOf(args.propertyId) : null;
     const days = args.days ?? 7;
-    const fromDay = dushanbeDateString(since(days));
+    // Прирост считается от снимка накануне, поэтому здесь на день больше, чем в периоде.
+    const fromDay = dushanbeDateString(new Date(Date.now() - days * 86_400_000));
     const rows = await prisma.videoStatsDaily.findMany({
       where: { day: { gte: fromDay }, ...(p ? { propertyId: p.id } : {}) },
       orderBy: [{ postKey: "asc" }, { channel: "asc" }, { day: "asc" }],
