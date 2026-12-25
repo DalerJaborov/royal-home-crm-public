@@ -4,7 +4,8 @@ import { raiseCriticalAlarm } from "../channelKeyAlarm.js";
 import { describeError } from "../describeError.js";
 import { logSystemError } from "../systemError.js";
 import type { MetaAdsCredentials } from "./metaAdsApi.js";
-import { fetchAdSetAds, mediaIdOfBoostAdName, type AdSetAd } from "./reelsAutoBoostMeta.js";
+import { fetchAdSetAds, fetchAdStatus, isStoppedStatus, mediaIdOfBoostAdName, type AdSetAd } from "./reelsAutoBoostMeta.js";
+import { noteOldGroupUnread, type ReelAdGroups } from "./reelsAutoBoostSpend.js";
 import { closeIfStoppedInMeta, rowSnapshot, stopReelAds, stopStrayAd } from "./reelsAutoBoostStop.js";
 
 /**
@@ -16,12 +17,13 @@ import { closeIfStoppedInMeta, rowSnapshot, stopReelAds, stopStrayAd } from "./r
  */
 
 export const REEL_ADS_FOREIGN_ALARM_TAG = "reels-autoboost-foreign";
+const REEL_ADS_RELEASED_ALARM_TAG = "reels-autoboost-released";
 const DAY_MS = 86_400_000;
 /** Номер публикации Instagram: по нему узнаём своё объявление, даже если объект уже удалён навсегда. */
 const INSTAGRAM_MEDIA_ID = /^\d{10,}$/;
 
 export interface ReconcileResult {
-  /** Списки всех групп прочитаны. */
+  /** Списки всех нужных групп прочитаны (старые, где ничего не идёт, не в счёт). */
   read: boolean;
   stopped: number;
   failed: number;
@@ -29,9 +31,55 @@ export interface ReconcileResult {
   foreign: number | null;
 }
 
+/** Объявления, которые директор назвал остановленными, а Meta этого ещё не подтвердила. */
+export const pendingReleasedAds = () => prisma.reelAutoBoostReleasedAd.findMany({ where: { confirmedAt: null }, orderBy: { releasedAt: "asc" } });
+
+/**
+ * Директор сказал «я остановил рекламу», пока Meta молчала. Спрашиваем её каждый проход, пока не подтвердит:
+ * объявление всё-таки шло — на паузу и срочная тревога. Возвращает, сколько пришлось остановить самим.
+ */
+export async function checkReleasedAds(p: {
+  creds: MetaAdsCredentials | null;
+  ads: Awaited<ReturnType<typeof pendingReleasedAds>>;
+  now: Date;
+  deadline: number;
+}): Promise<{ stopped: number; failed: number }> {
+  const result = { stopped: 0, failed: 0 };
+  if (!p.creds) return result;
+  for (const { metaAdId } of p.ads) {
+    if (Date.now() >= p.deadline) break;
+    let status: string | null;
+    try {
+      status = await fetchAdStatus(p.creds, metaAdId);
+    } catch (err) {
+      await logSystemError("ads", `Автопродвижение роликов: не проверил объявление ${metaAdId}, которое остановили вручную — ${describeError(err)}`, {
+        dedupKey: "reels-autoboost-released",
+        dedupWindowMs: DAY_MS,
+      });
+      continue;
+    }
+    if (status === "ACTIVE") {
+      if (!(await stopStrayAd(p.creds, metaAdId))) {
+        result.failed++;
+        continue;
+      }
+      result.stopped++;
+      await raiseCriticalAlarm({
+        tag: `${REEL_ADS_RELEASED_ALARM_TAG}:${metaAdId}`,
+        title: "Реклама удалённого объекта ещё шла",
+        body: `Объявление ${metaAdId} подтвердили как остановленное, но в Meta оно было включено. CRM поставила его на паузу, проверьте в Ads Manager.`,
+        url: "/settings?tab=channels",
+        everyMs: DAY_MS,
+      });
+    } else if (!isStoppedStatus(status)) continue;
+    await prisma.reelAutoBoostReleasedAd.updateMany({ where: { metaAdId }, data: { confirmedAt: p.now } });
+  }
+  return result;
+}
+
 export async function reconcileReelAds(p: {
   creds: MetaAdsCredentials | null;
-  groups: Set<string>;
+  groups: ReelAdGroups;
   /** Группа из настроек: чужие считаем только в ней. null — не считаем. */
   currentGroup: string | null;
   /** Объявления, которые этот проход уже ставил на паузу: список Meta мог отстать. */
@@ -40,17 +88,21 @@ export async function reconcileReelAds(p: {
   deadline: number;
 }): Promise<ReconcileResult> {
   const result: ReconcileResult = { read: true, stopped: 0, failed: 0, foreign: null };
-  if (p.groups.size === 0) return result;
+  if (p.groups.all.size === 0) return result;
   if (!p.creds) return { ...result, read: false };
   const creds = p.creds;
   const before = new Map((await prisma.reelAutoBoostAd.findMany()).map((r) => [r.id, r]));
 
   const lists = new Map<string, AdSetAd[]>();
-  for (const group of p.groups) {
+  for (const group of p.groups.all) {
     try {
       if (Date.now() >= p.deadline) throw new Error("не хватило времени прохода");
       lists.set(group, await fetchAdSetAds(creds, group));
     } catch (err) {
+      if (!p.groups.required.has(group)) {
+        await noteOldGroupUnread(err);
+        continue;
+      }
       result.read = false;
       await logSystemError("ads", `Автопродвижение роликов: список объявлений группы не прочитан — ${describeError(err)}`, {
         dedupKey: "reels-autoboost-ads-list",
@@ -81,6 +133,9 @@ export async function reconcileReelAds(p: {
     return out.failed.length === 0;
   };
 
+  /** Время прохода вышло: дверь остановки такое отклоняет сама, прямая пауза — здесь. */
+  const pauseStray = async (adId: string) => Date.now() < p.deadline && (await stopStrayAd(creds, adId));
+
   for (const [group, ads] of lists) {
     let foreign = 0;
     const enabled = new Set<string>();
@@ -98,13 +153,14 @@ export async function reconcileReelAds(p: {
       }
       // Номер в строке занят другим объявлением: строку не трогаем, лишнее просто ставим на паузу.
       const owner = row ?? (named && !named.metaAdId ? named : undefined);
-      if (await (owner ? stopLost(owner, ad, group) : stopStrayAd(creds, ad.id))) result.stopped++;
+      if (await (owner ? stopLost(owner, ad, group) : pauseStray(ad.id))) result.stopped++;
       else result.failed++;
     }
 
     for (const row of rows) {
       if (row.status !== "ACTIVE" || row.activationPending || row.metaAdSetId !== group || !row.metaAdId) continue;
       if (enabled.has(row.metaAdId) || p.skip.has(row.metaAdId)) continue;
+      if (Date.now() >= p.deadline) break;
       // Строку меняли, пока читали список: список мог устареть, решит следующий проход.
       if (before.get(row.id)?.updatedAt.getTime() !== row.updatedAt.getTime()) continue;
       if (await closeIfStoppedInMeta(creds, row, p.now).catch(() => false)) result.stopped++;

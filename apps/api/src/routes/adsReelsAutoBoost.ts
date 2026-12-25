@@ -14,7 +14,7 @@ import { maskPropertyTextForViewer } from "../lib/ownerContact.js";
 import { describeError } from "../lib/describeError.js";
 import { logSystemError } from "../lib/systemError.js";
 import { runReelsAutoBoostGuarded, stopReelAdsAfterSettingsChange } from "../lib/ads/reelsAutoBoost.js";
-import { isLiveMode, loadControl, loadReelsAutoBoostSettings, saveControl } from "../lib/ads/reelsAutoBoostControl.js";
+import { answerWithin, isLiveMode, loadControl, loadReelsAutoBoostSettings, saveControl } from "../lib/ads/reelsAutoBoostControl.js";
 import { countStoppingReelAds, forgetCapPauses } from "../lib/ads/reelsAutoBoostStop.js";
 
 /**
@@ -24,6 +24,8 @@ import { countStoppingReelAds, forgetCapPauses } from "../lib/ads/reelsAutoBoost
  */
 
 const ROWS_LIMIT = 60;
+/** Сколько смена настроек ждёт паузу в Meta: весь ответ укладывается в 20 секунд. */
+const STOP_ANSWER_MS = 15_000;
 
 type Guard = (req: Request, res: Response, next: NextFunction) => unknown;
 
@@ -133,12 +135,16 @@ export function createReelsAutoBoostRouter(guards: { read: Guard; write: Guard }
     await forgetCapPauses(next);
     // Выключили, вернули пробный режим или сменили группу: идущие объявления на паузу сразу.
     // Не вышло — настройка уже сохранена, экран покажет «останавливаю N», добьёт следующий проход.
-    try {
-      if ((await countStoppingReelAds(next)) > 0) await stopReelAdsAfterSettingsChange();
-    } catch (err) {
-      await logSystemError("ads", `Автопродвижение роликов: остановка после смены настроек прервалась — ${describeError(err)}`, {
-        dedupKey: "reels-autoboost-settings-stop",
-      });
+    // Meta молчит — отвечаем через STOP_ANSWER_MS, паузы доводятся в фоне.
+    if ((await countStoppingReelAds(next)) > 0) {
+      const work = stopReelAdsAfterSettingsChange().then(
+        () => undefined,
+        (err) =>
+          logSystemError("ads", `Автопродвижение роликов: остановка после смены настроек прервалась — ${describeError(err)}`, {
+            dedupKey: "reels-autoboost-settings-stop",
+          }).then(() => undefined)
+      );
+      await answerWithin(work, STOP_ANSWER_MS, undefined);
     }
     res.json(await buildOverview(can(req, "properties.viewOwners")));
   });

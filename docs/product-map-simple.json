@@ -16,10 +16,10 @@
   "paths": 832,
   "cron": 176,
   "jobs": 40,
-  "conditions": 4769,
+  "conditions": 4770,
   "untranslatedUnique": 588,
   "untranslatedTotal": 735,
-  "partialUnique": 1268,
+  "partialUnique": 1269,
   "translatedShare": 85
  },
  "untranslated": [
@@ -45094,6 +45094,19 @@
      ]
     },
     {
+     "t": "если нет: Meta ad",
+     "k": "if",
+     "a": [],
+     "c": [
+      {
+       "t": "отказ: такое уже есть: «Объявление ещё идёт, остановите его в Ads Manager»",
+       "k": "do",
+       "a": [],
+       "c": []
+      }
+     ]
+    },
+    {
      "t": "если Meta ad количество больше 0",
      "k": "if",
      "a": [],
@@ -68860,22 +68873,8 @@
      "c": []
     },
     {
-     "t": "пробует сделать",
-     "k": "try",
-     "a": [],
-     "c": [
-      {
-       "t": "если (await countStoppingReelAds(next)) > 0",
-       "k": "if",
-       "a": [],
-       "c": [],
-       "raw": "(await countStoppingReelAds(next)) > 0"
-      }
-     ]
-    },
-    {
-     "t": "если не получилось",
-     "k": "catch",
+     "t": "если (await countStoppingReelAds(next)) > 0",
+     "k": "if",
      "a": [],
      "c": [
       {
@@ -68884,7 +68883,8 @@
        "a": [],
        "c": []
       }
-     ]
+     ],
+     "raw": "(await countStoppingReelAds(next)) > 0"
     },
     {
      "t": "всё хорошо, отвечает данными",

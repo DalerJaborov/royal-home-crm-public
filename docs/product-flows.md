@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **832**. Развилок в самих путях: **2638**; вместе с задачами по расписанию и фоновыми заданиями — **4808**. Модулей: **93**.
+Путей: **832**. Развилок в самих путях: **2639**; вместе с задачами по расписанию и фоновыми заданиями — **4809**. Модулей: **93**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -81,13 +81,11 @@
   · зовёт logAudit()
 - await forgetCapPauses(next);
   · зовёт forgetCapPauses()
-- пробует
-  - если (await countStoppingReelAds(next)) > 0
-    - await stopReelAdsAfterSettingsChange();
-      · зовёт stopReelAdsAfterSettingsChange()
-- если сорвалось
-  - await logSystemError("ads", `Автопродвижение роликов: остановка после смены настроек прервалась — ${describeE…
+- если (await countStoppingReelAds(next)) > 0
+  - const work = stopReelAdsAfterSettingsChange().then( ()
     · запись в журнал ошибок
+  - await answerWithin(work, STOP_ANSWER_MS, undefined);
+    · зовёт answerWithin()
 - res.json(await buildOverview(can(req, "properties.viewOwners")));
   · ответ 200
 
@@ -11807,7 +11805,7 @@
 - const adStillLive = await stopReelAdsBeforePurge(property.id);
   · зовёт stopReelAdsBeforePurge()
 - если adStillLive
-  - return res.status(409).json({ error: adStillLive, code: REEL_AD_LIVE_CODE });
+  - return res.status(409).json(adStillLive);
     · ответ 409
 - const openShowings = await prisma.interaction.findMany({ where: { propertyId: property.id, nextAction: { not:…
   · читает в базе: interaction
@@ -12408,6 +12406,9 @@
     · ответ 404 — «Объект не найден в корзине»
 - const metaAdIds = await confirmReelAdsStoppedByHand(property.id);
   · зовёт confirmReelAdsStoppedByHand()
+- если !metaAdIds
+  - return res.status(409).json({ error: "Объявление ещё идёт, остановите его в Ads Manager", code: REEL_AD_LIVE_…
+    · ответ 409 — «Объявление ещё идёт, остановите его в Ads Manager»
 - если metaAdIds.length > 0
   - logAudit(req, "REEL_AD_STOPPED_BY_HAND", "Property", property.id, { shortId: property.shortId, metaAdIds });
     · зовёт logAudit()

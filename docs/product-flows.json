@@ -2,7 +2,7 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 832,
-  "forks": 4808,
+  "forks": 4809,
   "mounts": 93,
   "cron": 176,
   "jobs": 40,
@@ -52627,7 +52627,7 @@
      "c": [
       {
        "k": "do",
-       "t": "return res.status(409).json({ error: adStillLive, code: REEL_AD_LIVE_CODE });",
+       "t": "return res.status(409).json(adStillLive);",
        "a": [
         "ответ 409"
        ],
@@ -55328,6 +55328,21 @@
       "зовёт confirmReelAdsStoppedByHand()"
      ],
      "c": []
+    },
+    {
+     "k": "if",
+     "t": "!metaAdIds",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(409).json({ error: \"Объявление ещё идёт, остановите его в Ads Manager\", code: REEL_AD_LIVE_…",
+       "a": [
+        "ответ 409 — «Объявление ещё идёт, остановите его в Ads Manager»"
+       ],
+       "c": []
+      }
+     ]
     },
     {
      "k": "if",
@@ -92153,37 +92168,23 @@
      "c": []
     },
     {
-     "k": "try",
-     "t": "пробует",
-     "a": [],
-     "c": [
-      {
-       "k": "if",
-       "t": "(await countStoppingReelAds(next)) > 0",
-       "a": [],
-       "c": [
-        {
-         "k": "do",
-         "t": "await stopReelAdsAfterSettingsChange();",
-         "a": [
-          "зовёт stopReelAdsAfterSettingsChange()"
-         ],
-         "c": []
-        }
-       ]
-      }
-     ]
-    },
-    {
-     "k": "catch",
-     "t": "если сорвалось",
+     "k": "if",
+     "t": "(await countStoppingReelAds(next)) > 0",
      "a": [],
      "c": [
       {
        "k": "do",
-       "t": "await logSystemError(\"ads\", `Автопродвижение роликов: остановка после смены настроек прервалась — ${describeE…",
+       "t": "const work = stopReelAdsAfterSettingsChange().then( ()",
        "a": [
         "запись в журнал ошибок"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "await answerWithin(work, STOP_ANSWER_MS, undefined);",
+       "a": [
+        "зовёт answerWithin()"
        ],
        "c": []
       }

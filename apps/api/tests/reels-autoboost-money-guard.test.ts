@@ -13,7 +13,7 @@ import request from "supertest";
  */
 
 interface FakeAd { id: string; mediaId: string; adSetId: string; status: "ACTIVE" | "PAUSED" | "DELETED" | "ARCHIVED"; name?: string }
-const net = () => new Error("The operation was aborted due to timeout");
+const net = vi.hoisted(() => () => new Error("The operation was aborted due to timeout"));
 
 const fake = vi.hoisted(() => ({
   ads: new Map<string, { id: string; mediaId: string; adSetId: string; status: "ACTIVE" | "PAUSED" | "DELETED" | "ARCHIVED"; name?: string }>(),
@@ -23,10 +23,14 @@ const fake = vi.hoisted(() => ({
   /** Статус объявления и список объявлений группы не читаются. */
   statusError: null as Error | null,
   listError: null as Error | null,
+  /** Группы, которые Meta не отдаёт вовсе. */
+  brokenGroups: new Set<string>(),
+  onStatus: null as null | (() => Promise<void> | void),
+  statusCalls: 0,
   instagram: "ig-1" as string | null,
   adSet: { accountId: "act_1", effectiveStatus: "ACTIVE" as string | null, dailyBudget: 10 as number | null },
   adSetError: null as Error | null,
-  spend: { today: 0, month: 0 },
+  spend: { today: 0, month: 0 } as { today: number; month: number; todayStart?: string; monthStart?: string },
   spendError: null as Error | null,
   stats: new Map<string, { spend: number; conversations: number }>(),
   statsError: null as Error | null,
@@ -74,11 +78,13 @@ vi.mock("../src/lib/ads/reelsAutoBoostMeta.js", async (importOriginal) => ({
     else await fake.onPause?.(id);
   },
   fetchAdStatus: async (_c: unknown, id: string) => {
+    fake.statusCalls++;
+    await fake.onStatus?.();
     if (fake.statusError) throw fake.statusError;
     return fake.ads.get(id)?.status ?? "DELETED";
   },
   fetchAdSetAds: async (_c: unknown, adSetId: string) => {
-    if (fake.listError) throw fake.listError;
+    if (fake.listError || fake.brokenGroups.has(adSetId)) throw fake.listError ?? net();
     return [...fake.ads.values()]
       .filter((a) => a.adSetId === adSetId && a.status !== "DELETED" && a.status !== "ARCHIVED")
       .map((a) => ({ id: a.id, name: a.name ?? `Reels 1 ${a.mediaId}`, status: a.status }));
@@ -87,8 +93,8 @@ vi.mock("../src/lib/ads/reelsAutoBoostMeta.js", async (importOriginal) => ({
     if (fake.statsError) throw fake.statsError;
     return fake.stats;
   },
-  fetchAdSetSpend: async () => {
-    if (fake.spendError) throw fake.spendError;
+  fetchAdSetSpend: async (_c: unknown, adSetId: string) => {
+    if (fake.spendError || fake.brokenGroups.has(adSetId)) throw fake.spendError ?? net();
     return fake.spend;
   },
 }));
@@ -184,13 +190,15 @@ beforeEach(async () => {
   await prisma.property.deleteMany({ where: { id: { in: propertyIds.splice(0) } } });
   await prisma.pendingDirectorAlert.deleteMany({ where: { tag: { startsWith: "reels-autoboost" } } });
   await prisma.reelAutoBoostControl.deleteMany();
+  await prisma.reelAutoBoostReleasedAd.deleteMany();
   fake.ads.clear();
   fake.stats = new Map();
   fake.refusePause.clear();
+  fake.brokenGroups.clear();
   Object.assign(fake, {
     token: "test-token", currency: "USD", instagram: "ig-1", statusError: null, listError: null, adSetError: null, spendError: null, statsError: null,
     adSet: { accountId: "act_1", effectiveStatus: "ACTIVE", dailyBudget: 10 }, spend: { today: 0, month: 0 },
-    onCreative: null, onCreate: null, onActivate: null, onPause: null, createdCount: 0,
+    onCreative: null, onCreate: null, onActivate: null, onPause: null, onStatus: null, statusCalls: 0, createdCount: 0,
   });
   await live();
 });
@@ -199,6 +207,7 @@ afterAll(async () => {
   await prisma.reelAutoBoostAd.deleteMany();
   await prisma.property.deleteMany({ where: { id: { in: propertyIds } } });
   await prisma.reelAutoBoostControl.deleteMany();
+  await prisma.reelAutoBoostReleasedAd.deleteMany();
   await prisma.pendingDirectorAlert.deleteMany({ where: { tag: REEL_ADS_STOP_ALARM_TAG } });
   await prisma.district.deleteMany({ where: { id: districtId } });
   await prisma.settings.update({ where: { id: "singleton" }, data: saved });
@@ -349,6 +358,34 @@ describe("выключатель, пробный режим, смена груп
     expect(await alarms()).toBe(2);
     expect((await prisma.pendingDirectorAlert.findFirst({ where: { tag: REEL_ADS_STOP_ALARM_TAG } }))?.urgent).toBe(true);
   });
+
+  it("Meta молчит → настройка сохранена, ответ раньше 20 секунд, пауза доводится в фоне", async () => {
+    const { id } = await makeActive("bg");
+    let release = () => {};
+    fake.onPause = () => new Promise<void>((resolve) => { release = resolve; setTimeout(resolve, 22_000); });
+    const started = Date.now();
+    const res = await patch(directorToken, { enabled: false });
+    expect(Date.now() - started).toBeLessThan(20_000);
+    expect(res.body).toMatchObject({ settings: { enabled: false }, health: { stopping: 1 } });
+    release();
+    await expect.poll(async () => (await row("bg"))?.status, { timeout: 5_000 }).toBe("PAUSED");
+    expect(fake.ads.get(id)?.status).toBe("PAUSED");
+  }, 30_000);
+
+  it.each([["без идущих", "PAUSED", 1], ["с идущим", "ACTIVE", 0]] as const)(
+    "старая группа %s не читается → новых создано: %s, %i",
+    async (_name, status, created) => {
+      const old = "120000000000333";
+      await makeActive("oldgroup", {}, { metaAdSetId: old, status });
+      fake.ads.get((await row("oldgroup"))!.metaAdId!)!.adSetId = old;
+      fake.ads.get((await row("oldgroup"))!.metaAdId!)!.status = status;
+      if (status === "ACTIVE") fake.refusePause.add((await row("oldgroup"))!.metaAdId!);
+      await makeProperty("new");
+      fake.brokenGroups.add(old);
+      await runReelsAutoBoostGuarded();
+      expect(fake.createdCount).toBe(created);
+    }
+  );
 
   it("вернули пробный режим → на паузу", async () => {
     await makeActive("dry");
@@ -679,9 +716,8 @@ describe("траты не прочитаны", () => {
   });
 
   it.each([
-    ["сумма дня упала", { today: 2, month: 50 }],
-    ["список пришёл пустым", { today: 0, month: 0 }],
-    ["сумма месяца упала", { today: 5, month: 30 }],
+    ["список дня пришёл пустым", { today: 0, month: 50 }],
+    ["оба списка пришли пустыми", { today: 0, month: 0 }],
   ])("%s внутри тех же суток → недочитано: новых нет, тревога, на экране прежняя большая сумма", async (_name, spend) => {
     const { id } = await makeActive("drop");
     fake.stats = new Map([[id, { spend: 1, conversations: 1 }]]);
@@ -695,6 +731,65 @@ describe("траты не прочитаны", () => {
     expect(await alarms()).toBe(1);
     const saved = await prisma.reelAutoBoostControl.findUnique({ where: { id: "singleton" } });
     expect([Number(saved?.spentTodayUsd), Number(saved?.spentMonthUsd)]).toEqual([5, 50]);
+  });
+
+  it("месяц 100 → 98 держится: два чтения верим большей сумме, третье принимает новую; тревог нет", async () => {
+    const { id } = await makeActive("low");
+    const at = (h: number) => new Date(NOW.getTime() + h * HOUR);
+    const day = { todayStart: "2026-12-25", monthStart: "2026-12-01" };
+    fake.stats = new Map([[id, { spend: 1, conversations: 1 }]]);
+    fake.spend = { today: 1, month: 100, ...day };
+    await runReelsAutoBoostGuarded(NOW);
+    fake.spend = { today: 1, month: 98, ...day };
+    for (const h of [1, 2]) {
+      expect((await runReelsAutoBoostGuarded(at(h)))?.note).toContain("потолок месяца: потрачено 100.00");
+      expect(enabledInMeta()).toEqual([]);
+    }
+    expect(await runReelsAutoBoostGuarded(at(3))).toMatchObject({ note: null });
+    expect(enabledInMeta()).toEqual([id]);
+    expect(await alarms()).toBe(0);
+  });
+
+  it("день 0,30 → 0,20: проход идёт дальше, новые создаются, тревоги нет", async () => {
+    const { id } = await makeActive("cents");
+    fake.stats = new Map([[id, { spend: 0.2, conversations: 0 }]]);
+    fake.spend = { today: 0.3, month: 5, todayStart: "2026-12-25", monthStart: "2026-12-01" };
+    await runReelsAutoBoostGuarded();
+    await makeProperty("new");
+    fake.spend = { ...fake.spend, today: 0.2 };
+    expect(await runReelsAutoBoostGuarded()).toMatchObject({ created: 1, note: null });
+    expect(await alarms()).toBe(0);
+  });
+
+  it("пустой список после 9 $ два часа → временная пауза; список вернулся → включается сам", async () => {
+    const { id } = await makeActive("nine");
+    fake.stats = new Map([[id, { spend: 1, conversations: 1 }]]);
+    fake.spend = { today: 9, month: 9 };
+    await runReelsAutoBoostGuarded(NOW);
+    fake.spend = { today: 0, month: 0 };
+    // Те же сутки: сдвигаем не часы прохода, а начало слепоты.
+    await runReelsAutoBoostGuarded(NOW);
+    expect(await alarms()).toBe(1);
+    await control({ spendUnreadSince: new Date(NOW.getTime() - 2 * HOUR) });
+    await runReelsAutoBoostGuarded(NOW);
+    expect(enabledInMeta()).toEqual([]);
+    fake.spend = { today: 9, month: 9 };
+    await runReelsAutoBoostGuarded(NOW);
+    expect(enabledInMeta()).toEqual([id]);
+  });
+
+  it("время прохода вышло посреди опроса статусов → остальные ждут следующего прохода", async () => {
+    for (const tag of ["t1", "t2", "t3"]) await makeActive(tag, {}, { spendUsd: 3, conversations: 1 });
+    const real = Date.now.bind(Date);
+    let shift = 0;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => real() + shift);
+    try {
+      fake.onStatus = () => { shift = 9 * 60_000; };
+      await runReelsAutoBoostGuarded();
+    } finally {
+      clock.mockRestore();
+    }
+    expect(fake.statusCalls).toBe(1);
   });
 
   it("потолок дня достигнут, список опустел → потолок держится по большей сумме", async () => {
@@ -858,6 +953,7 @@ describe("удалить навсегда, когда Meta недоступна"
     expect(refused.body.code).toBe("REEL_AD_LIVE");
     expect((await byHand(p.id, marketingToken)).status).toBe(403);
     expect((await byHand(p.id, directorToken)).status).toBe(200);
+    expect(await prisma.reelAutoBoostReleasedAd.findUnique({ where: { metaAdId: id } })).toMatchObject({ metaAdSetId: SET, confirmedAt: null });
     await expect.poll(() => prisma.auditLog.count({ where: { action: "REEL_AD_STOPPED_BY_HAND", entityId: p.id } })).toBe(1);
     await prisma.pendingDirectorAlert.deleteMany({ where: { tag: REEL_ADS_STOP_ALARM_TAG } });
     expect((await purge(p.id)).status).toBeLessThan(300);
@@ -866,6 +962,78 @@ describe("удалить навсегда, когда Meta недоступна"
     await runReelsAutoBoostGuarded();
     expect(await alarms()).toBe(0);
   });
+
+  /** Удалить объект по слову директора, пока Meta молчит. */
+  const releaseBlind = async (tag: string) => {
+    const { p, id } = await makeActive(tag, { deletedAt: new Date() });
+    fake.statusError = net();
+    expect((await byHand(p.id, directorToken)).status).toBe(200);
+    expect((await purge(p.id)).status).toBeLessThan(300);
+    fake.statusError = null;
+    return id;
+  };
+  const released = (id: string) => prisma.reelAutoBoostReleasedAd.findUnique({ where: { metaAdId: id } });
+
+  it("Meta говорит «включено» → отказ, строка остаётся ACTIVE; уже стоит → закрыто без проверки на будущее", async () => {
+    const { p, id } = await makeActive("lie", { deletedAt: new Date() });
+    const refused = await byHand(p.id, directorToken);
+    expect(refused.status).toBe(409);
+    expect(refused.body).toMatchObject({ error: "Объявление ещё идёт, остановите его в Ads Manager", code: "REEL_AD_LIVE" });
+    expect((await row("lie"))?.status).toBe("ACTIVE");
+    fake.ads.get(id)!.status = "PAUSED";
+    expect((await byHand(p.id, directorToken)).status).toBe(200);
+    expect(await released(id)).toBeNull();
+  });
+
+  it("статус не отвечает → ждём не дольше 5 секунд и разрешаем", async () => {
+    const { p, id } = await makeActive("mute", { deletedAt: new Date() });
+    let release = () => {};
+    fake.onStatus = () => new Promise<void>((resolve) => { release = resolve; setTimeout(resolve, 9_000); });
+    const started = Date.now();
+    expect((await byHand(p.id, directorToken)).status).toBe(200);
+    expect(Date.now() - started).toBeLessThan(8_000);
+    release();
+    expect(await released(id)).not.toBeNull();
+  }, 20_000);
+
+  it.each([["боевой режим", {}], ["выключено", { reelsAutoBoostEnabled: false }], ["пробный режим", { reelsAutoBoostDryRun: true }]])(
+    "%s: подтвердили, а объявление шло → на паузу и срочная тревога, потом больше не спрашиваем",
+    async (_name, mode) => {
+      const id = await releaseBlind("wrong");
+      // Имя сменили, группу опустошили: узнать объявление можно только по записанному номеру.
+      Object.assign(fake.ads.get(id)!, { name: "Без имени", adSetId: "120000000000555" });
+      await live(mode);
+      await runReelsAutoBoostGuarded();
+      expect(fake.ads.get(id)?.status).toBe("PAUSED");
+      expect(await prisma.pendingDirectorAlert.count({ where: { tag: { startsWith: "reels-autoboost" }, urgent: true } })).toBe(1);
+      expect((await released(id))?.confirmedAt).not.toBeNull();
+      fake.statusCalls = 0;
+      await runReelsAutoBoostGuarded();
+      expect(fake.statusCalls).toBe(0);
+    }
+  );
+
+  it("Meta всё ещё молчит → запись ждёт; ответила «на паузе» → закрыта без тревоги", async () => {
+    const id = await releaseBlind("wait");
+    fake.statusError = net();
+    await runReelsAutoBoostGuarded();
+    expect((await released(id))?.confirmedAt).toBeNull();
+    fake.statusError = null;
+    fake.ads.get(id)!.status = "PAUSED";
+    await runReelsAutoBoostGuarded();
+    expect((await released(id))?.confirmedAt).not.toBeNull();
+    expect(await alarms()).toBe(0);
+  });
+
+  it("идёт проверка рекламы → свой код и «подождите минуту», а не «остановите сами»", async () => {
+    const { p } = await makeActive("locked", { deletedAt: new Date() });
+    await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(${REELS_AUTOBOOST_LOCK_ID}::bigint)::text AS locked`;
+      const res = await purge(p.id);
+      expect(res.status).toBe(409);
+      expect(res.body).toMatchObject({ code: "REEL_AD_BUSY", error: expect.stringMatching(/подождите минуту/i) });
+    }, { timeout: 25_000 });
+  }, 30_000);
 
   it("объект не в Корзине → подтверждать нечего, строка остаётся ACTIVE", async () => {
     const { p } = await makeActive("notrash");

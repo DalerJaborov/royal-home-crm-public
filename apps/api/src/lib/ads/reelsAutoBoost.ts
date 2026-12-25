@@ -29,7 +29,7 @@ import {
   findAdByMediaId,
   setAdStatus,
 } from "./reelsAutoBoostMeta.js";
-import { reconcileReelAds } from "./reelsAutoBoostReconcile.js";
+import { checkReleasedAds, pendingReleasedAds, reconcileReelAds } from "./reelsAutoBoostReconcile.js";
 import { readReelAdsSpend, reelAdGroups, SPEND_BLIND_LIMIT_MS, type SpendMemory } from "./reelsAutoBoostSpend.js";
 import {
   closeIfStoppedInMeta,
@@ -223,7 +223,8 @@ async function refreshAdStats(
   creds: MetaAdsCredentials | null,
   settings: ReelsAutoBoostSettings,
   rows: DbRecord[],
-  now: Date
+  now: Date,
+  deadline: number
 ): Promise<{ unread: Set<string>; closed: number }> {
   const groups = new Map<string | null, DbRecord[]>();
   for (const r of activeRows(rows)) {
@@ -246,7 +247,7 @@ async function refreshAdStats(
         // либо объявление остановили и удалили в Ads Manager (спрашиваем его статус), либо недочитанный
         // ответ: прежнюю цифру нулём не затираем.
         if (!st && Number(r.spendUsd ?? 0) > 0) {
-          if (await closeIfStoppedInMeta(creds, r, now).catch(() => false)) closed++;
+          if (Date.now() < deadline && (await closeIfStoppedInMeta(creds, r, now).catch(() => false))) closed++;
           else unread.add(r.id);
           continue;
         }
@@ -349,12 +350,15 @@ async function idlePass(now: Date, deadline: number, countStops: (out: StopOutco
   // Отсчёт «траты не читаются два часа» относится только к боевому режиму.
   await prisma.reelAutoBoostControl.updateMany({ where: { spendUnreadSince: { not: null } }, data: { spendUnreadSince: null } });
   const rows = await prisma.reelAutoBoostAd.findMany({ where: { metaAdId: { not: null } } });
-  const groups = reelAdGroups({ adSetId: null }, rows, now);
-  if (groups.size === 0) return;
+  const released = await pendingReleasedAds();
+  const groups = reelAdGroups({ adSetId: null }, rows, released, now);
+  if (groups.all.size === 0 && released.length === 0) return;
+  const creds = await loadAdsCredentialsSafe();
+  const checked = await checkReleasedAds({ creds, ads: released, now, deadline });
   // Идущие только что останавливали: неудача уже в тревоге, второй раз за проход их не трогаем.
   const skip = new Set(activeRows(rows).flatMap((r) => r.metaAdId ?? []));
-  const seen = await reconcileReelAds({ creds: await loadAdsCredentialsSafe(), groups, currentGroup: null, skip, now, deadline });
-  countStops({ stopped: Array(seen.stopped).fill(""), failed: Array(seen.failed).fill("") });
+  const seen = await reconcileReelAds({ creds, groups, currentGroup: null, skip, now, deadline });
+  countStops({ stopped: Array(checked.stopped + seen.stopped).fill(""), failed: Array(checked.failed + seen.failed).fill("") });
 }
 
 /** Пробный режим: решения только в журнал. */
@@ -442,7 +446,7 @@ async function livePass(
       .map((row) => ({ row, reason: "Meta не подтвердила включение, попробуем позже", finalStatus: "FAILED" as const }))
   );
 
-  const { unread, closed } = await refreshAdStats(creds, settings, rows.filter((r) => !attempted.has(r.instagramMediaId)), now);
+  const { unread, closed } = await refreshAdStats(creds, settings, rows.filter((r) => !attempted.has(r.instagramMediaId)), now, deadline);
   result.paused += closed;
   ({ rows, byMedia } = await readRows());
   const { props, facts } = await loadFacts(rows, settings.maxAgeDays, now);
@@ -457,7 +461,9 @@ async function livePass(
     decideReelsAutoBoost({ facts, records: rows.map(toReelRecord) }, now, { ...settings, capReached, starts });
   await stopDecided(decide(null, 0), byMedia);
 
-  const groups = reelAdGroups(settings, rows, now);
+  const released = await pendingReleasedAds();
+  const checked = await checkReleasedAds({ creds, ads: released, now, deadline });
+  const groups = reelAdGroups(settings, rows, released, now);
   const seen = await reconcileReelAds({
     creds,
     groups,
@@ -466,8 +472,9 @@ async function livePass(
     now,
     deadline,
   });
-  result.paused += seen.stopped;
-  result.failed += seen.failed;
+  const lostFailed = checked.failed + seen.failed;
+  result.paused += checked.stopped + seen.stopped;
+  result.failed += lostFailed;
 
   // Дальше — подготовка: её отказ паузам выше уже не мешает.
   let ctx: LiveContext | null = null;
@@ -524,9 +531,9 @@ async function livePass(
 
   if (!block && !seen.read) block = "Не удалось прочитать список объявлений группы в Meta";
   if (!block && !spend) block = "Не удалось прочитать траты в Meta";
-  if (!block && reading?.dropped) block = "Meta отдала траты меньше прежних, считаю их недочитанными";
+  if (!block && reading?.dropped) block = "Meta не вернула траты, которые уже были, считаю их недочитанными";
   if (!block && unread.size > 0) block = "Не удалось прочитать расход идущих объявлений";
-  if (!block && stopFailed.size + seen.failed > 0) block = "Meta не ставит на паузу идущие объявления";
+  if (!block && stopFailed.size + lostFailed > 0) block = "Meta не ставит на паузу идущие объявления";
   if (!block && capReached) block = `Достигнут ${capReached}`;
 
   // Паузы «вышли за лимит» — до создания: не встало на паузу старое, новому места нет.

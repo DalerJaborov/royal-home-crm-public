@@ -417,6 +417,9 @@ function PropertyDeleteRequestsQueue() {
 }
 
 /** «Новый вид» (пачка records): метка раздела над экраном; без признака разметка прежняя. */
+const isReelAdLive = (err: unknown): err is ApiError =>
+  err instanceof ApiError && (err.data as { code?: string } | null)?.code === REEL_AD_LIVE_CODE;
+
 export function Archive() {
   return (
     <RecordsSection>
@@ -561,6 +564,12 @@ function ArchiveScreen() {
       markGone(liveAd.id);
       toast.success("Удалено навсегда");
     } catch (err) {
+      // Meta говорит, что объявление ещё идёт: окно остаётся, отметку надо поставить заново.
+      if (isReelAdLive(err)) {
+        setLiveAd({ ...liveAd, error: err.message });
+        setAdChecked(false);
+        return;
+      }
       failPurge(err);
     }
     closeLiveAd();
@@ -576,9 +585,8 @@ function ArchiveScreen() {
       toast.success("Удалено навсегда");
       setConfirmPurge(null);
     } catch (err) {
-      const code = err instanceof ApiError ? (err.data as { code?: string } | null)?.code : undefined;
-      if (code === REEL_AD_LIVE_CODE && (role === "DIRECTOR" || role === "ADMIN")) {
-        setLiveAd({ id: confirmPurge.id, name: confirmPurge.name, error: (err as ApiError).message });
+      if (isReelAdLive(err) && (role === "DIRECTOR" || role === "ADMIN")) {
+        setLiveAd({ id: confirmPurge.id, name: confirmPurge.name, error: err.message });
       } else {
         failPurge(err);
       }

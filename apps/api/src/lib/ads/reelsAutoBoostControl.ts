@@ -65,6 +65,22 @@ export async function saveControl(data: Omit<Prisma.ReelAutoBoostControlUnchecke
   });
 }
 
+/**
+ * Человек ждёт ответа не дольше `ms`: не успели — отдаём `late`, а начатая работа доводится до конца в фоне.
+ * `work` обязан сам ловить свои ошибки: после ответа их уже некому показать.
+ */
+export async function answerWithin<T>(work: Promise<T>, ms: number, late: T): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const silence = new Promise<T>((resolve) => {
+    timer = setTimeout(() => resolve(late), ms);
+  });
+  try {
+    return await Promise.race([work, silence]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** Ключ advisory-замка (произвольная константа проекта, рядом с ADS_SYNC_LOCK_ID). */
 export const REELS_AUTOBOOST_LOCK_ID = 7_310_030_309;
 /**

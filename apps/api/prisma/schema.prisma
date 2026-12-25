@@ -11973,6 +11973,18 @@ model ReelAutoBoostControl {
   updatedAt                 DateTime  @default(now()) @updatedAt
 }
 
+/// Объявления, которые директор назвал остановленными, пока Meta не отвечала (25.12.2026). Связи с объектом нет:
+/// объект удалён навсегда, а номер сверяем каждый проход, пока Meta не подтвердит остановку.
+model ReelAutoBoostReleasedAd {
+  metaAdId    String    @id
+  metaAdSetId String?
+  releasedAt  DateTime  @default(now())
+  /// Meta подтвердила, что объявление стоит; null: ещё проверяем.
+  confirmedAt DateTime?
+
+  @@index([confirmedAt])
+}
+
 /// Private investigation workspace; signals never equal a finding of guilt.
 model InvestigationCase {
   assignmentAt DateTime?

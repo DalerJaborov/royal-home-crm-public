@@ -1760,7 +1760,8 @@ crudRouter.post("/:id/restore", requireAuth, async (req, res) => {
 /**
  * «Я остановил рекламу в Ads Manager» (25.12.2026): Meta недоступна, пауза не ставится, а объект надо удалить
  * навсегда. Только директор и только для объекта в Корзине; номера объявлений остаются в истории действий.
- * Если объявление всё-таки идёт, его поставит на паузу сверка с Meta (lib/ads/reelsAutoBoostReconcile.ts).
+ * Meta ответила «включено» — отказ; не ответила — номер сверяется каждый проход, пока она не подтвердит
+ * остановку (lib/ads/reelsAutoBoostReconcile.ts::checkReleasedAds).
  */
 crudRouter.post("/:id/reel-ad-stopped", requireAuth, requirePermission("properties.purge"), async (req, res) => {
   if (req.agent!.role !== "DIRECTOR" && req.agent!.role !== "ADMIN") {
@@ -1769,6 +1770,9 @@ crudRouter.post("/:id/reel-ad-stopped", requireAuth, requirePermission("properti
   const property = await prisma.property.findUnique({ where: { id: req.params.id }, select: { id: true, shortId: true, deletedAt: true } });
   if (!property?.deletedAt) return res.status(404).json({ error: "Объект не найден в корзине" });
   const metaAdIds = await confirmReelAdsStoppedByHand(property.id);
+  if (!metaAdIds) {
+    return res.status(409).json({ error: "Объявление ещё идёт, остановите его в Ads Manager", code: REEL_AD_LIVE_CODE });
+  }
   if (metaAdIds.length > 0) {
     logAudit(req, "REEL_AD_STOPPED_BY_HAND", "Property", property.id, { shortId: property.shortId, metaAdIds });
   }
@@ -1799,7 +1803,7 @@ crudRouter.delete("/:id/permanent", requireAuth, requirePermission("properties.p
 
   // Реклама ролика (25.12.2026): строка объявления уходит каскадом, поэтому сначала пауза в Meta.
   const adStillLive = await stopReelAdsBeforePurge(property.id);
-  if (adStillLive) return res.status(409).json({ error: adStillLive, code: REEL_AD_LIVE_CODE });
+  if (adStillLive) return res.status(409).json(adStillLive);
 
   /**
    * ЗАДАЧА С ПОКАЗОМ ПО УДАЛЁННОМУ ОБЪЕКТУ (07.09.2026, разведка «осиротевшие

@@ -19,8 +19,14 @@ describe("траты группы", () => {
     expect(mergeGroupSpend(prev, { today: 0, month: 0 }, "2026-12-25")).toMatchObject({ spend: { today: 5, monthTotal: 50 }, dropped: true });
   });
 
-  it("Meta вычла копейки за недействительные клики — большая сумма остаётся, но это не обрыв", () => {
-    expect(mergeGroupSpend(prev, { today: 4.97, month: 49.6 }, "2026-12-25")).toMatchObject({ spend: { today: 5, monthTotal: 50 }, dropped: false });
+  it("меньшая непустая сумма: два чтения держим прежнюю, третье подряд принимаем; рост сбрасывает счёт", () => {
+    const start = { todayStart: "2026-12-25", monthStart: "2026-12-01" };
+    const read = (from: GroupSpend, today: number, month: number) => mergeGroupSpend(from, { today, month, ...start }, "2026-12-25");
+    const one = read(prev, 4, 48);
+    const two = read(one.spend, 4, 48);
+    expect([one, two].map((r) => [r.spend.today, r.spend.monthTotal, r.dropped])).toEqual([[5, 50, false], [5, 50, false]]);
+    expect(read(two.spend, 4, 48)).toMatchObject({ spend: { today: 4, monthTotal: 48 }, dropped: false });
+    expect(read(read(two.spend, 6, 51).spend, 4, 48).spend).toMatchObject({ today: 6, monthTotal: 51 });
   });
 
   it("новые сутки обнуляют день, но не месяц; новый месяц обнуляет оба", () => {

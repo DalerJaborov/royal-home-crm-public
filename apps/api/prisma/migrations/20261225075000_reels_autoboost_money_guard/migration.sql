@@ -22,6 +22,17 @@ CREATE TABLE "ReelAutoBoostControl" (
 );
 INSERT INTO "ReelAutoBoostControl" ("id") VALUES ('singleton') ON CONFLICT DO NOTHING;
 
+-- Без внешнего ключа на объект: запись нужна именно после удаления объекта навсегда.
+CREATE TABLE "ReelAutoBoostReleasedAd" (
+    "metaAdId" TEXT NOT NULL,
+    "metaAdSetId" TEXT,
+    "releasedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "confirmedAt" TIMESTAMP(3),
+
+    CONSTRAINT "ReelAutoBoostReleasedAd_pkey" PRIMARY KEY ("metaAdId")
+);
+CREATE INDEX "ReelAutoBoostReleasedAd_confirmedAt_idx" ON "ReelAutoBoostReleasedAd"("confirmedAt");
+
 ALTER TABLE "ReelAutoBoostAd" ADD COLUMN "metaAdSetId" TEXT;
 ALTER TABLE "ReelAutoBoostAd" ADD COLUMN "activationPending" BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE "ReelAutoBoostAd" ADD COLUMN "stopRequestedAt" TIMESTAMP(3);

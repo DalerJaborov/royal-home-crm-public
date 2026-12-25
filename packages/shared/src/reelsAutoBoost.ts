@@ -58,6 +58,8 @@ export const REELS_AUTOBOOST_BUDGET_SAFE_SHARE = 0.57;
 
 /** Код отказа «удалить навсегда»: реклама ролика ещё идёт, директор может подтвердить, что остановил её сам. */
 export const REEL_AD_LIVE_CODE = "REEL_AD_LIVE";
+/** Код отказа «удалить навсегда»: идёт проверка рекламы, надо подождать минуту. */
+export const REEL_AD_BUSY_CODE = "REEL_AD_BUSY";
 
 export const REELS_AUTOBOOST_STATUSES = ["PLANNED", "ACTIVE", "PAUSED", "FAILED", "SKIPPED"] as const;
 export type ReelsAutoBoostStatus = (typeof REELS_AUTOBOOST_STATUSES)[number];
