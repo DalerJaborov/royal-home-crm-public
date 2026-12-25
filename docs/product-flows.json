@@ -2,7 +2,7 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 835,
-  "forks": 4854,
+  "forks": 4858,
   "mounts": 93,
   "cron": 176,
   "jobs": 40,
@@ -145764,6 +145764,36 @@
       },
       {
        "k": "if",
+       "t": "intake.scenario === \"referral\"",
+       "a": [],
+       "c": [
+        {
+         "k": "if",
+         "t": "!sealed.phone",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return { status: \"skipped\", reason: \"no_phone\" };",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const referral = await acceptReferralLead({ conversationId: conversation.id, phone: sealed.phone, name: seale…",
+         "a": [
+          "зовёт acceptReferralLead()"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
        "t": "intake.scenario === \"note\"",
        "a": [],
        "c": [
@@ -146131,6 +146161,36 @@
             "зовёт leadOnlyNoteWithCallbackTime()"
            ],
            "c": []
+          },
+          {
+           "k": "if",
+           "t": "intake.scenario === \"referral\"",
+           "a": [],
+           "c": [
+            {
+             "k": "if",
+             "t": "!sealed.phone",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "return { status: \"skipped\", reason: \"no_phone\" };",
+               "a": [
+                "дословно из кода"
+               ],
+               "c": []
+              }
+             ]
+            },
+            {
+             "k": "do",
+             "t": "const referral = await acceptReferralLead({ conversationId: conversation.id, phone: sealed.phone, name: seale…",
+             "a": [
+              "зовёт acceptReferralLead()"
+             ],
+             "c": []
+            }
+           ]
           },
           {
            "k": "if",

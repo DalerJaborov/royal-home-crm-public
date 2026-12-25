@@ -174,6 +174,7 @@ import {
 import { contactProfileForPrompt, rememberContactTurn } from "../lib/contactProfileMemory.js";
 import { collectSellerFacts } from "../ai/sellerIntake.js";
 import { describeError } from "../lib/describeError.js";
+import { rememberReferralPhone, withoutReferralPhones } from "../lib/referralLead.js";
 import {
   aiDailyBudgetOf,
   noticeAiBudgetHandover,
@@ -1419,7 +1420,8 @@ export async function acceptLead(
     // Номер, С КОТОРОГО пишут, хранится отдельно от того, по которому просят
     // перезвонить: это разные вещи, и адрес переписки терять нельзя.
     whatsappPhone: options?.whatsappPhone,
-    extraPhones: options?.extraPhones,
+    // Номер знакомого из того же сообщения — его отдельная заявка (lib/referralLead.ts), клиенту в запасные не кладём.
+    extraPhones: await withoutReferralPhones(conversationId, options?.extraPhones),
     });
   } catch (err) {
     // Захват хода выше уже поставил stage='accepting', и без отката диалог
@@ -1581,7 +1583,7 @@ export async function acceptLead(
    * (сохранение в карточку) это исключение уже делает через `dedupePhones`;
    * здесь тот же приём для решения «спрашивать ли».
    */
-  const hasExtraPhones = dedupePhones(options?.extraPhones ?? [], [phone]).length > 0;
+  const hasExtraPhones = dedupePhones((await withoutReferralPhones(conversationId, options?.extraPhones)) ?? [], [phone]).length > 0;
   const askExtraPhonesNow = hasRealName && !hasExtraPhones;
   // Тихий приём (бот молчит по правилам выше): карточка создана, реплика клиента
   // с номером уходит в переписку, ответа нет и модель не зовётся.
@@ -3138,8 +3140,14 @@ async function processMessengerTurnImpl(input: MessengerTurnInput): Promise<Mess
     const setup = await loadOperatorTurnSetup({ channel, conversationId: conversation.id, config: leadOnlyConfig, focusPropertyId,
       phoneKnownByChannel: !!wa?.leadPhone, peerPhone: channel === "WHATSAPP" ? subscriberId : null });
     const recent = history.slice(-8).map((m) => ({ role: m.role === "user" ? "user" as const : "assistant" as const, text: String(m.content ?? "") }));
-    const operator = await runOperatorTurn({ storedState: setup.stored, ctx: setup.ctx, ownWords: { enabled: leadOnlyConfig.ownWords === true },
+    const operator = await runOperatorTurn({ storedState: setup.stored, ctx: setup.ctx, catalog: setup.catalog, ownWords: { enabled: leadOnlyConfig.ownWords === true },
       input: { current: said, recent, conversationId: conversation.id, ...(attachments ? { attachments } : {}) } });
+    // Номера знакомых — в память переписки ДО приёма заявки клиента: приём вычитает их из его запасных
+    // (lib/referralLead.ts::withoutReferralPhones), порядок действий здесь не важен (ревью #653, четвёртый круг).
+    for (const action of operator.actions) {
+      if (action.type === "refer_lead") await rememberReferralPhone(prisma, conversation.id, action.phone)
+        .catch((err) => console.error("[messenger] номер знакомого не запомнен:", err instanceof Error ? err.message : err));
+    }
     for (const action of operator.actions) {
       if (action.type === "accept_lead") {
         const phone = action.phone ?? wa?.leadPhone ?? null;
@@ -3171,6 +3179,17 @@ async function processMessengerTurnImpl(input: MessengerTurnInput): Promise<Mess
             `(диалог ${conversation.id}). Позвоните клиенту или напишите ему.`, { dedupKey: `lead-only-other-promised:${conversation.id}` });
           await alarmLeadOnlyIntake({ conversationId: conversation.id, propertyId: action.propertyId, reason: "no_agent" })
             .catch((err) => console.error("[messenger] тревога о заявке:", err));
+        }
+      } else if (action.type === "refer_lead") {
+        // Номер знакомого (ревью #653, п.2): отдельная карточка ему, переписка остаётся собеседника. Одна дверь с ядром.
+        try {
+          const { acceptReferralLead } = await import("../lib/referralLead.js");
+          await acceptReferralLead({ conversationId: conversation.id, phone: action.phone, name: action.name, role: action.role,
+            note: action.note, deferAssignment: !(await isWithinWorkingHours()) });
+        } catch (err) {
+          void logSystemError("ai", `[alarm] Оператор заявок: номер знакомого клиента не оформлен (диалог ${conversation.id}): ` +
+            `${err instanceof Error ? err.message : String(err)}. Откройте переписку и заведите карточку руками.`,
+            { dedupKey: `lead-only-referral-failed:${conversation.id}` });
         }
       } else if (action.type === "append_note") {
         const noted = action.phone

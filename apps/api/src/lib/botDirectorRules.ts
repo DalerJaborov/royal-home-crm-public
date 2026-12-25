@@ -135,6 +135,15 @@ export const DIRECTOR_STEP_LABELS: Readonly<Record<PhraseKey, string>> = {
   property_details_other: "факты объекта, другие подберёт агент",
   reviewer_reset: "служебная строка проверки",
   ask_property_ref: "просьба прислать номер объекта или скриншот объявления",
+  catalog_match: "ответ по каталогу: под запрос есть объект (номер, что это, цена)",
+  catalog_nearest: "ответ по каталогу: точно такого нет, ближайший объект",
+  catalog_none: "ответ по каталогу: под запрос сейчас ничего нет",
+  catalog_none_budget: "ответ по каталогу: под названную сумму ничего нет, ближайшее намного дороже",
+  catalog_unknown: "ответ «что есть под ваш запрос, скажет специалист» (каталог не ответил или выключен)",
+  developer_answer: "ответ на «вы строите дома?» — мы агентство, помогаем купить и продать",
+  other_person_ask: "просьба номера ДРУГОГО человека, которого клиент советует",
+  third_party_received: "номер знакомого клиента принят, специалист свяжется с ним",
+  honest_by_specialist: "честное «на этот вопрос ответит специалист» вместо пустого «понял»",
 };
 
 export function isDirectorRuleStepKey(key: string): key is PhraseKey {
@@ -538,6 +547,7 @@ export function sampleVars(language: OperatorLanguage): Record<string, PhraseVar
     id: 217,
     price: language === "tg" ? "235 000 сомонӣ" : "235 000 сомони",
     place: "Сино",
+    what: language === "tg" ? "хонаи 2-ҳуҷрагӣ, Сино" : "2-комнатная квартира, Сино",
     // Адрес офиса — настоящий, из одного места (фраза office_address, аудит личек 09.12.2026).
     address: officeStreetAddress(language),
     missing: ["rooms", "district"],

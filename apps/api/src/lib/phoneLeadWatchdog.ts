@@ -11,6 +11,7 @@ import { stripUntrusted } from "../ai/untrustedContent.js";
 import { customerAgentIntake } from "../ai/customerAgentIntake.js";
 import { customerRoleSignals } from "../ai/customerAgentRole.js";
 import { phoneTail } from "./clientPhones.js";
+import { splitOwnAndOtherPhones } from "../ai/operator/turnAsks.js";
 import { maskClientPhone } from "./clientPhone.js";
 import { dushanbeDateTimeString } from "./dushanbeTime.js";
 import { notifyFeedOnly, shouldAlert } from "./notifications.js";
@@ -209,6 +210,7 @@ export async function findPhonesWithoutLead(
       lastMessageAt: true,
       watchdogAttemptedAt: true,
       optedOutAt: true,
+      referralPhones: true,
       customerInquiry: { select: { id: true, publicState: true } },
     },
     orderBy: { lastMessageAt: "desc" },
@@ -229,8 +231,17 @@ export async function findPhonesWithoutLead(
     let phone: string | null = null;
     let raw: string | null = null;
     let phoneText = "";
+    // Номер знакомого, переданный ботом в отдельную карточку (lib/referralLead.ts, ревью #653, п.2), — не номер собеседника.
+    const referral = new Set((row.referralPhones ?? []).map(phoneTail));
     for (const text of texts) {
-      phone = phone ?? volunteeredClientPhone(text);
+      // Первый номер, который НЕ знакомого: по памяти переписки и по меткам этого же сообщения («номер брата 91…, мой 93…» —
+      // та же функция ролей, что у приёма, ai/operator/turnAsks.ts). Сообщение только с номерами знакомых — пропускаем.
+      const others = new Set([...referral, ...(splitOwnAndOtherPhones(text)?.other ?? []).map(phoneTail)]);
+      const first = volunteeredClientPhone(text);
+      const candidate = first && !others.has(phoneTail(first)) ? first
+        : first ? extractAllPhones(text).find((p) => !isOwnAgencyNumber(p) && !others.has(phoneTail(p))) ?? null : null;
+      phone = phone ?? candidate;
+      if (first && !phone) continue;
       if (phone) {
         phoneText = text;
         break;

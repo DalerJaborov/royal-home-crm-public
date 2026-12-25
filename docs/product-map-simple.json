@@ -16,10 +16,10 @@
   "paths": 835,
   "cron": 176,
   "jobs": 40,
-  "conditions": 4815,
+  "conditions": 4819,
   "untranslatedUnique": 600,
   "untranslatedTotal": 749,
-  "partialUnique": 1279,
+  "partialUnique": 1280,
   "translatedShare": 84
  },
  "untranslated": [
@@ -90995,6 +90995,19 @@
        ]
       },
       {
+       "t": "если scenario — «referral»",
+       "k": "if",
+       "a": [],
+       "c": [
+        {
+         "t": "если нет: телефон",
+         "k": "if",
+         "a": [],
+         "c": []
+        }
+       ]
+      },
+      {
        "t": "если scenario — «note»",
        "k": "if",
        "a": [],
@@ -91151,6 +91164,13 @@
           },
           {
            "t": "если нет: sealed",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "если scenario — «referral»",
            "k": "if",
            "a": [],
            "c": [],

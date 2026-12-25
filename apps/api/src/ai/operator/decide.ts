@@ -27,7 +27,7 @@
 import { officeStreetAddress } from "../vacancyFacts.js";
 import { operatorCallbackTimeText, operatorPropertyFactsText, operatorWhereVar } from "./phrases.js";
 import {
-  OPERATOR_DETAIL_FIELDS, type OperatorAction, type OperatorContext, type OperatorDecision, type OperatorDetailField, type OperatorDetails,
+  OPERATOR_DETAIL_FIELDS, type OperatorAction, type OperatorCatalogQuery, type OperatorContext, type OperatorDecision, type OperatorDetailField, type OperatorDetails,
   type OperatorLanguage, type OperatorRole, type OperatorState, type OperatorStepOut, type PhraseKey, type PhraseVars, type Understanding,
 } from "./types.js";
 
@@ -54,6 +54,36 @@ export function operatorPropertyLineAsked(u: Understanding, fresh: boolean): boo
 }
 const AVAILABILITY_ASK = /(?<![\p{L}])(?:прода[её]тс\p{L}*|продан\p{L}*|актуальн\p{L}*|фур[уӯ]хта\p{L}*|ҳаст|хаст)(?![\p{L}])|в\s+продаже/iu;
 const TELL_ABOUT = /(?<![\p{L}])(?:расскаж\p{L}*|дар\s+бора(?:и|ӣ)|ма[ъ]?лумот\s+(?:ди[ҳх]\p{L}*|г[ӯу]\p{L}*|навис\p{L}*))(?![\p{L}])/iu;
+/** Пометка агенту: номер в заявке — не самого клиента, а человека, которого он советует (24.12.2026). */
+export const THIRD_PARTY_NOTE = "Номер ДРУГОГО человека: клиент передал контакт знакомого, которому нужна недвижимость";
+/**
+ * Номер этого хода — номер другого человека: клиент явно сказал так в этом же сообщении («номер брата 93…») или бот только что
+ * просил именно его. Своё слово («мой номер», «мне звоните», «рақами ман») — всегда номер самого клиента (ревью #653, п.1).
+ */
+export function operatorThirdPartyPhone(s: OperatorState, u: Understanding): boolean {
+  if (!u.phone || u.ownNumber) return false;
+  const asked = s.flags.thirdPartyPending;
+  return !!u.otherPersonContact || (asked !== undefined && (s.flags.clientTurns ?? 0) - asked <= 2);
+}
+
+/**
+ * ВОПРОС ИЛИ ПРОСЬБА КЛИЕНТА В ЭТОМ ХОДЕ (24.12.2026, инвариант «на вопрос — сначала ответ»): такой ход не может получить в
+ * ответ только «понял», приветствие или наш вопрос (роль, номер). Проверяет одно место — index.ts::answerQuestionFirst.
+ * «Позовите человека» и «когда позвоните?» сюда не входят: их ответ и есть просьба номера («специалист позвонит»).
+ */
+/** Клиент прислал нашу же приветственную строку («Здравствуйте! Чем мы можем вам помочь?» — шаблон Meta): это не вопрос к нам. */
+const BUSINESS_GREETING_ECHO = /чем\s+(?:мы\s+)?(?:можем|могу)\s+(?:вам\s+)?помочь|чӣ\s+(?:хел\s+)?ёрӣ\s+(?:расонда\s+)?метавонем|ба\s+шумо\s+чӣ\s+ёрӣ/iu;
+export function operatorQuestionTurn(u: Understanding): boolean {
+  if (BUSINESS_GREETING_ECHO.test(u.quote)) return false;
+  if (!u.hasText || u.ackOnly || u.thanksOnly || u.greetingOnly || u.adOpener || u.rude || u.complaint || u.offTopic) return false;
+  if (u.role === "job" || u.role === "rent" || u.phone) return false;
+  if (u.catalogQuestion || u.developerQuestion || u.otherPersonContact || u.answerFirst) return true;
+  if (u.officeQuestion || u.agencyPhoneQuestion || u.installmentQuestion || u.stockQuestion || u.photoRequest || u.appointmentQuestion ||
+    u.botQuestion || u.placeQuestion) return true;
+  if (u.question === "none" || u.question === "staff" || u.question === "status") return false;
+  return askedForReal(u);
+}
+
 /** Справочные ответы, которые в разговоре звучат один раз (повтор — не та же фраза, а сигнал человеку). */
 export const ONCE_PER_CONVERSATION: ReadonlySet<PhraseKey> = new Set(["where_work", "work_hours", "identity", "bot_identity", "buyer_free",
   "no_installment", "stock_yes", "services_intro", "appointment_by_phone"]);
@@ -273,12 +303,25 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
     // повторять его — пластинка (живые диалоги 12–14.11: «работаем только в Душанбе» по три раза). Повтор вопроса — без
     // той же фразы; если сказать больше нечего — сигнал человеку (ревью #333, часовая сверка 20.11).
     const repeated = answers.filter(item => ONCE_PER_CONVERSATION.has(item.key) && said(item.key));
+    // Снятый повтор справки помним: если ответ хода без него стал бы одним «понял» или нашим вопросом, index.ts вернёт его
+    // другими словами (инвариант «на вопрос — сначала ответ», 24.12.2026; класс: «где работаете?» дважды → только вопрос о роли).
+    const repeatedAnswers = repeated.map(item => ({ key: item.key, vars: item.vars }));
     if (repeated.length) {
       for (const item of repeated) answers.splice(answers.indexOf(item), 1);
       if (!answers.length && !flow.length && !u.ackOnly && !u.thanksOnly &&
         !actions.some(action => action.type === "call_staff" || action.type === "follow_up")) actions.push({ type: "call_staff", reason: "repeat_question" });
     }
+    // «Мой номер …, а это номер брата …»: номер брата — отдельной заявкой ПЕРВЫМ действием (старый путь запоминает его до
+    // приёма заявки клиента, и приём не кладёт его клиенту в запасные, lib/referralLead.ts::withoutReferralPhones).
+    if (u.otherPhones?.length && !actions.some(action => action.type === "refer_lead")) {
+      actions.unshift(...u.otherPhones.map(phone => referLead(s, { ...u, phone })));
+    }
     const decision = compose(s, language, answers, flow, actions, ctx.focus?.propertyId ?? null);
+    // Номер другого человека: следующий номер клиента — его (заявке пометка), пока номер не пришёл (24.12.2026).
+    if (decision.steps.some(step => step.key === "other_person_ask")) {
+      s.flags.thirdPartyPending = s.flags.clientTurns ?? 0;
+      if (u.quote) s.flags.thirdPartyWords = u.quote.slice(0, 300);
+    } else if (u.phone) { delete s.flags.thirdPartyPending; delete s.flags.thirdPartyWords; }
     // ИНВАРИАНТ (ревью #333): после заявки карточка без живого агента, бот молчит не на «ок» и человека в этом ходе не
     // звали — руководство узнаёт дверью «клиент ждёт». С живым агентом сигнал — его штатный пуш о каждом сообщении.
     if (decision.silent && !handoff && s.leadAccepted && !ctx.cardAgentActive && !u.ackOnly && !u.thanksOnly &&
@@ -288,7 +331,8 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
       !decision.actions.some(action => action.type === "append_note")) {
       decision.actions.push({ type: "append_note", note: u.quote ? `Клиент пишет: «${u.quote}»` : operatorFilesNote(u.attachments.files), phone: null });
     }
-    return { ...decision, ...(handoff ? { handoff } : {}), ...(yielded ? { yielded: true as const } : {}) };
+    return { ...decision, ...(handoff ? { handoff } : {}), ...(yielded ? { yielded: true as const } : {}),
+      ...(repeatedAnswers.length ? { repeatedAnswers } : {}) };
   };
 
   // ── факты хода в память ────────────────────────────────────────────────────
@@ -341,6 +385,7 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
     // Разговор ведёт человек (грубость; после жалобы — её повтор): бот молчит, но номер клиента — всегда заявка, а новая
     // деталь — заметка; человек узнаёт и о новом сообщении (один сигнал на эпизод, держит дверь).
     if (u.phone && !s.leadAccepted) acceptLeadSilently(s, u, ctx, actions);
+    else if (s.leadAccepted && u.phone && operatorThirdPartyPhone(s, u)) actions.push(referLead(s, u));
     else if (s.leadAccepted && (u.phone || u.hasDetails)) actions.push({ type: "append_note", note: operatorLeadNote(s, u, ctx), phone: u.phone });
     // Повтор — не новая жалоба: агенту (копия руководству была один раз, при самой жалобе) (ревью #333, четвёртый круг).
     if (!u.ackOnly && !u.thanksOnly) actions.push({ type: "call_staff", reason: "closed_followup" });
@@ -451,6 +496,24 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
   }
   if (u.attachments.foreignPost && !said("foreign_post")) answers.push(draft("foreign_post"));
 
+  /** Ответ каталога (index.ts спросил каталог до решения): только то, что правда в продаже; иначе честно и без выдумки. */
+  const catalogDraft = (): Draft => {
+    // Рубильник «Бот отвечает, что есть в продаже» выключен — прежний ответ «в Душанбе у нас есть варианты» (ревью #653, п.4).
+    if (!ctx.catalogAnswers) return draft("stock_yes");
+    const found = ctx.catalog;
+    if (found?.status === "match" || found?.status === "nearest") {
+      return draft(found.status === "match" ? "catalog_match" : "catalog_nearest", { id: found.id, what: found.what[language], price: found.price[language] });
+    }
+    if (found?.status === "any") return draft("stock_yes");
+    if (found?.status === "none") return draft("catalog_none");
+    if (found?.status === "none_budget") return draft("catalog_none_budget");
+    return draft("catalog_unknown");
+  };
+  /**
+   * «Сначала ответ, потом номер» и «дам номер другого человека» (живой случай 24.12.2026): в этом ходе номер клиента не
+   * просим и вопросом о деталях не давим — ответ на его вопрос и есть весь ход. Номер в словах — заявка, как всегда.
+   */
+  const holdContact = !u.phone && (u.answerFirst === true || u.otherPersonContact === true);
   // ── ответы на прямые вопросы клиента (вопросов от бота здесь нет) ─────────
   const answerQuestions = () => {
     // «Какие у вас условия?» от продавца — тот же вопрос о комиссии (живой прогон 19.11, перенесено из неотправленной правки).
@@ -491,7 +554,15 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
     // Ответы, которые знаем сами (владелец 22.11.2026: «на простые вопросы отвечает сам»): ипотеки и рассрочки нет; в Душанбе
     // объекты есть (не продавцу: «есть квартира в Душанбе» от продавца — о своём); после заявки делать ничего не нужно.
     if (u.installmentQuestion && !u.offTopic && u.role !== "seller" && s.role !== "seller") answers.push(draft("no_installment"));
-    if (u.stockQuestion && u.role !== "seller" && s.role !== "seller") answers.push(draft("stock_yes"));
+    // «Есть что-нибудь за 400 000?» (живые случаи 24.12.2026): ответ из живого каталога, а не «есть варианты» и не просьба номера.
+    // Объект рекламы с фактами отвечает сам («есть 3 комнатные?» → «у объекта №214 комнат: 3, другие подберёт специалист», ревью #425).
+    const catalogTurn = u.catalogQuestion && u.role !== "seller" && s.role !== "seller" && !propertyFactsWanted(s, u, ctx.focus);
+    if (catalogTurn) answers.push(catalogDraft());
+    else if (u.stockQuestion && u.role !== "seller" && s.role !== "seller") answers.push(draft("stock_yes"));
+    // «Вы строите дома?», «Шумо.дом.созен» — кто мы (живой случай 24.12.2026: был тот же вопрос «купить или продать?»).
+    if (u.developerQuestion && !u.catalogQuestion) answers.push(draft("developer_answer"));
+    // «Дам номер другого человека» — его номер, не свой (живой случай 24.12.2026: бот повторил просьбу номера клиента).
+    if (u.otherPersonContact && !u.phone) answers.push(draft("other_person_ask"));
     if (u.nextStepQuestion && s.leadAccepted) answers.push(draft("next_step"));
     // «Вы бот?» модель часто метит и как «кто вы»: «Нет, это агентство…» прозвучало бы отрицанием бота (живой прогон 19.11).
     if (u.question === "identity" && !u.botQuestion) answers.push(draft("identity", { brand: ctx.brandName }));
@@ -601,6 +672,10 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
       s.noCall = true;
       note("Просит не звонить");
       if (!said("no_call_ack")) flow.push(draft("no_call_ack"));
+    } else if (u.phone && operatorThirdPartyPhone(s, u)) {
+      // Номер ДРУГОГО человека после заявки — своя карточка знакомому, карточка клиента не меняется (ревью #653, п.2).
+      actions.push(referLead(s, u));
+      flow.push(draft("third_party_received"));
     } else if (u.phone) {
       note("Клиент написал номер для звонка", { phone: u.phone });
       noted("note_added");
@@ -706,7 +781,7 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
   // объекта, который сервер знает (фокус), и не голое приветствие — это интерес к объекту (SPEC, таблица ролей).
   else if (s.role === "unknown" && ctx.ad.topic === "property" && ctx.focus && !u.greetingOnly && !u.roleConflict) candidate = "buyer_property";
   // «Дома в Душанбе есть?» — ищет жильё: покупатель (ответ «есть» и вопрос, что нужно; прод 23.11.2026, 2cc65bc3).
-  else if (s.role === "unknown" && u.stockQuestion && !u.roleConflict) candidate = "buyer";
+  else if (s.role === "unknown" && (u.stockQuestion || u.catalogQuestion) && !u.roleConflict) candidate = "buyer";
   // «Хочу купить» у покупателя объекта — тот же покупатель объекта, а не общий поиск.
   if (candidate === "buyer" && s.role === "buyer_property") candidate = null;
   if (candidate && candidate !== s.role) {
@@ -716,6 +791,13 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
     switchRole(s, candidate);
   }
   for (const field of OPERATOR_DETAIL_FIELDS) { const value = u.details[field]; if (value) s.details[field] = value; }
+  // Названное в вопросе к каталогу («есть за 400 000?», «барои 400 000», «2-комнатная в Сино?») — тоже детали: второй раз не
+  // спрашиваем (ревью #653, п.3: бот назвал вариант и тут же просил «район, сколько комнат и бюджет»).
+  if (u.catalogQuery && u.role !== "seller" && s.role !== "seller") {
+    for (const [field, value] of Object.entries(catalogQueryDetails(u.catalogQuery)) as Array<[OperatorDetailField, string]>) {
+      if (!s.details[field]) s.details[field] = value;
+    }
+  }
   if (s.role === "buyer_property") {
     // Объект, названный ЭТИМ сообщением, сменяет прежний (реклама, память): клиент показал на другой (05.12.2026).
     if ((propertyRef || ctx.focusFresh) && ctx.focus) s.propertyId = ctx.focus.propertyId;
@@ -763,6 +845,8 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
       : draft("lead_and_details_missing", { missing });
   };
   const leadMessage = (): Draft => {
+    // Номер знакомого: звонить будут ему, детали клиента и «вам позвонит» здесь неправда (24.12.2026).
+    if (operatorThirdPartyPhone(s, u)) return draft("third_party_received");
     if (s.outOfArea) return draft("out_of_area_accepted");
     // «Пишите» или «не звоните» (Р3): заявка без обещания звонка — агент напишет.
     if (s.callback.textOnly || s.noCall) return draft("lead_text_only", { where: operatorWhereVar(ctx.channel) });
@@ -787,7 +871,7 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
    */
   // Детали внутри ПЕРВОГО вопроса («хонаҳои бо таъмир ипотека медиҳад ё на?») — это ещё вопрос, а не интерес к звонку: сначала
   // ответ и предложение звонка (часовая сверка 21.11.2026, da83282b). Детали без вопроса или после предложения — интерес.
-  const questionTurn = u.question !== "none" || !!u.placeQuestion || !!u.agentTopic;
+  const questionTurn = u.question !== "none" || !!u.placeQuestion || !!u.agentTopic || !!u.catalogQuestion;
   const detailsInterest = u.hasDetails && !(questionTurn && !said("offer_call"));
   // Тот же класс, что у знаков: «ок» / «да» — согласие, только когда последней фразой бота было предложение звонка или просьба номера.
   const agreedToCall = said("offer_call") && lastOffer && u.declines !== true && (u.agrees === true || u.ackOnly);
@@ -912,6 +996,8 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
     // Ипотека, документы без роли: «расскажет агент» — пока не обещание без пути к агенту; сначала вопрос о роли, фраза про
     // агента — вместе с предложением звонка или просьбой номера (ревью #358).
     if (u.agentTopic) s.flags.agentTopicPending = true;
+    // Клиент просил сначала ответ или советует другого человека: ответ — весь ход, вопрос о роли подождёт (24.12.2026).
+    if (holdContact && answers.length) return finish();
     // Первое слово бота в переписке на номере или странице ОТДЕЛЬНОГО бренда («Арван», 27.11.2026): клиент должен понять, куда
     // написал, — вопрос «купить или продать?» от имени бренда. Основной бренд — прежний вопрос.
     const firstWord = s.asked.role === 0 && Object.values(s.spoken).every(count => !count);
@@ -959,7 +1045,7 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
       u.question !== "property_price" && askedForReal(u) && contactPathOpen()) {
       answers.push(draft(u.agentTopic ? "topic_by_agent" : "details_by_agent"));
     }
-    contact();
+    if (!holdContact) contact();
     greetBack();
     const decision = finish();
     // Строку объекта вытеснил ответ на вопрос клиента (не больше двух шагов): объект ещё не назван.
@@ -980,9 +1066,9 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
   // слово и ОДИН короткий вопрос по делу (покупателю — район, комнаты, бюджет; продавцу — что и где), номер — следующим ходом.
   // В WhatsApp номер известен: заявка сразу (contact), вслух номер не просим.
   // Клиент уже пишет номер (пусть с ошибкой): сначала номер, вопрос по делу — потом.
-  const firstQuestion = u.phoneProblem && !ctx.phoneKnown ? null : roleFirstQuestion(s, u, ctx.phoneKnown);
+  const firstQuestion = u.phoneProblem && !ctx.phoneKnown || holdContact ? null : roleFirstQuestion(s, u, ctx.phoneKnown);
   if (firstQuestion) { flow.push(firstQuestion); greetBack(); return finish(); }
-  contact();
+  if (!holdContact) contact();
   greetBack();
   return finish();
 }
@@ -1055,12 +1141,40 @@ function roleFirstQuestion(s: OperatorState, u: Understanding, channelPhone: boo
     : draft("role_details_missing", { missing });
 }
 
-/** Заявка: действие для приёма и «заявка принята» в памяти. Номер — из слов этого хода, иначе номер канала (WhatsApp). */
+/**
+ * Заявка: действие для приёма и «заявка принята» в памяти. Номер — из слов этого хода, иначе номер канала (WhatsApp).
+ * Номер ЗНАКОМОГО — не заявка этого разговора (ревью #653, п.2): отдельная карточка ему, разговор остаётся без заявки,
+ * собственный номер клиента бот попросит позже обычным порядком.
+ */
 function acceptLeadSilently(s: OperatorState, u: Understanding, ctx: OperatorContext, actions: OperatorAction[]): void {
+  if (operatorThirdPartyPhone(s, u)) { actions.push(referLead(s, u)); return; }
   actions.push({ type: "accept_lead", role: leadRole(s.role), propertyId: s.role === "buyer_property" ? s.propertyId : null,
     phone: u.phone, note: operatorLeadNote(s, u, ctx), outOfArea: s.outOfArea, callbackWhen: s.callback.when,
     textOnly: s.callback.textOnly, noCall: s.noCall });
   s.leadAccepted = true; s.step = "done"; s.flags.leadHere = true;
+}
+
+const SELL_WORDS = /(?<![\p{L}])(?:прода\p{L}*|фур[ӯу]ш\p{L}*|мефур[ӯу]ш\p{L}*)(?![\p{L}])/iu;
+/** Заявка знакомому: его номер, имя (только названное словами), что ему нужно — словами клиента, кто порекомендовал — дверь. */
+function referLead(s: OperatorState, u: Understanding): Extract<OperatorAction, { type: "refer_lead" }> {
+  const words = [s.flags.thirdPartyWords, u.quote].filter((text): text is string => !!text);
+  const unique = words.filter((text, i) => words.indexOf(text) === i);
+  const role = unique.some(text => SELL_WORDS.test(text)) ? "seller" as const : "buyer" as const;
+  const note = [THIRD_PARTY_NOTE, ...unique.map(text => `Слова клиента: «${text}»`)].join(". ").slice(0, 600);
+  return { type: "refer_lead", phone: u.phone!, name: u.otherPersonName ?? null, role, note };
+}
+
+/** Детали из вопроса к каталогу — в том же виде, что у разбора поиска (understand.ts::detailsFromSearch). */
+export function catalogQueryDetails(q: OperatorCatalogQuery): Partial<Record<OperatorDetailField, string>> {
+  const out: Partial<Record<OperatorDetailField, string>> = {};
+  if (q.rooms) out.rooms = String(q.rooms);
+  const place = q.districtName ?? q.placeText;
+  if (place) out.district = place.slice(0, 80);
+  const range = (min?: number | null, max?: number | null) => [min, max].filter(Boolean).join("-");
+  if (q.budgetMinTjs || q.budgetMaxTjs) out.budget = `${range(q.budgetMinTjs, q.budgetMaxTjs)} TJS`;
+  else if (q.budgetMinUsd || q.budgetMaxUsd) out.budget = `${range(q.budgetMinUsd, q.budgetMaxUsd)} USD`;
+  if (q.renovation) out.renovation = q.renovation === "with" ? "с ремонтом" : "без ремонта";
+  return out;
 }
 
 /** Пометка агенту (22.12.2026): клиент за рубежом или сам просит WhatsApp — звонить туда, номер может быть не таджикский. */
