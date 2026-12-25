@@ -1,3 +1,4 @@
+import { dealPayoutState, type DealPayoutStatus } from "@royal-home/shared";
 import { prisma } from "../db.js";
 import { dealSalaryAutoKey } from "./companyProfit.js";
 import { dushanbeMonthRange, dushanbeWallClock } from "./dushanbeTime.js";
@@ -21,6 +22,9 @@ import { fromCents, toCents } from "./money.js";
  * подписывает его «по курсу сегодня».
  *
  * ВЫПЛАТА. Отметку выплаты в CRM имеет только доля агента сделки (realtorPayoutAt).
+ * С 25.12.2026 отметка хранит выданную сумму: «выплачено» — то, что реально отдали, а не доля сегодня. Разница
+ * после правки сделки — «должны ещё» или «переплата», аннулированная выплаченная — «агент должен вернуть»
+ * (правило — dealPayoutState, packages/shared/src/dealMoney.ts). У старых отметок суммы нет: так и пишем.
  * У доли за приём объекта отметки нет вовсе — она отдаётся отдельной строкой
  * «выплата приёмщику в CRM не отмечается», а не «ждёт» навсегда.
  */
@@ -70,17 +74,36 @@ export interface PayoutDealLine {
   paidAt: string | null;
 }
 
+/** Сделка, где выданное не равно доле: доплатить, вернуть или уточнить старую отметку. */
+export interface PayoutDifferenceLine {
+  dealId: string;
+  propertyShortId: number;
+  closedAt: string | null;
+  status: Extract<DealPayoutStatus, "DUE_MORE" | "OVERPAID" | "MUST_RETURN" | "AMOUNT_UNKNOWN">;
+  currency: string;
+  shareCents: number;
+  paidCents: number | null;
+  diffCents: number | null;
+}
+
 export interface AgentMonthPayout {
   month: string;
   /** Доля агента: всего, выплачено, ждёт выплаты — по валютам. */
   earned: CentsByCurrency;
   paid: CentsByCurrency;
   due: CentsByCurrency;
+  /** Выдали больше, чем доля сейчас. */
+  overpaid: CentsByCurrency;
+  /** Сделку аннулировали после выплаты: агент должен вернуть. */
+  toReturn: CentsByCurrency;
+  /** Доли со старой отметкой без суммы: ни в «выплачено», ни в «должны» не входят. */
+  paidAmountUnknown: CentsByCurrency;
   /** Доля за приём объекта: выплату в CRM не отмечают. */
   intakeNotTracked: CentsByCurrency;
   /** Строка «Зарплата из сделок» в Финансах (сомони, заморожена), если заведена. */
   salaryRowTjs: number | null;
   unpaidDeals: PayoutDealLine[];
+  differences: PayoutDifferenceLine[];
 }
 
 export interface AgentPayouts {
@@ -121,13 +144,20 @@ export async function agentPayoutsReport(scope: PayoutScope, opts: { agentId?: s
     "month" in scope
       ? (() => {
           const { from, to } = dushanbeMonthRange(scope.month);
-          return { stage: "COMPLETED" as const, closedAt: { gte: from, lt: to }, ...mine };
+          return {
+            closedAt: { gte: from, lt: to },
+            AND: [mine, { OR: [{ stage: "COMPLETED" as const }, { annulledAt: { not: null }, realtorPayoutAt: { not: null } }] }],
+          };
         })()
       : {
-          stage: "COMPLETED" as const,
-          realtorPayoutAt: null,
-          commissionRealtorAmount: { gt: 0 },
           ...(opts.agentId ? { agentId: opts.agentId } : {}),
+          OR: [
+            { stage: "COMPLETED" as const, realtorPayoutAt: null, commissionRealtorAmount: { gt: 0 } },
+            // Выдали не столько, сколько доля сейчас: сравнение колонок в самой базе, без выборки всех выплат.
+            { stage: "COMPLETED" as const, realtorPayoutAt: { not: null }, NOT: { realtorPayoutAmount: { equals: prisma.deal.fields.commissionRealtorAmount } } },
+            { stage: "COMPLETED" as const, realtorPayoutAt: { not: null }, NOT: { realtorPayoutCurrency: { equals: prisma.deal.fields.currency } } },
+            { annulledAt: { not: null }, realtorPayoutAt: { not: null }, OR: [{ realtorPayoutAmount: null }, { realtorPayoutAmount: { gt: 0 } }] },
+          ],
         };
   const deals = await prisma.deal.findMany({
     where,
@@ -135,11 +165,15 @@ export async function agentPayoutsReport(scope: PayoutScope, opts: { agentId?: s
       id: true,
       agentId: true,
       currency: true,
+      exchangeRate: true,
       closedAt: true,
+      annulledAt: true,
       commissionRealtorAmount: true,
       commissionIntakeAgentId: true,
       commissionIntakeAmount: true,
       realtorPayoutAt: true,
+      realtorPayoutAmount: true,
+      realtorPayoutCurrency: true,
       property: { select: { shortId: true } },
     },
     orderBy: { closedAt: "asc" },
@@ -153,14 +187,33 @@ export async function agentPayoutsReport(scope: PayoutScope, opts: { agentId?: s
     let months = byAgent.get(agentId);
     if (!months) byAgent.set(agentId, (months = new Map()));
     let m = months.get(month);
-    if (!m) months.set(month, (m = { month, earned: {}, paid: {}, due: {}, intakeNotTracked: {}, salaryRowTjs: null, unpaidDeals: [] }));
+    if (!m) months.set(month, (m = { month, earned: {}, paid: {}, due: {}, overpaid: {}, toReturn: {}, paidAmountUnknown: {}, intakeNotTracked: {}, salaryRowTjs: null, unpaidDeals: [], differences: [] }));
     return m;
   };
 
   for (const d of rows) {
     const month = d.closedAt ? monthKeyOfInstant(d.closedAt) : "—";
+    const day = d.closedAt ? dushanbeWallClock(d.closedAt).toISOString().slice(0, 10) : null;
+    const state = dealPayoutState(d);
+    const difference = (m: AgentMonthPayout, status: PayoutDifferenceLine["status"]) => {
+      if (m.differences.length < UNPAID_LINES_PER_MONTH) {
+        m.differences.push({
+          dealId: d.id, propertyShortId: d.property.shortId, closedAt: day, status, currency: d.currency,
+          shareCents: state.shareCents, paidCents: state.paidCents, diffCents: state.diffCents,
+        });
+      }
+    };
+    if (d.annulledAt) {
+      // Доли у аннулированной сделки больше нет; остались только деньги, которые агент успел получить.
+      if (state.status !== "MUST_RETURN" || (opts.agentId && d.agentId !== opts.agentId)) continue;
+      const m = monthOf(d.agentId, month);
+      if (state.diffCents !== null) addTo(m.toReturn, state.currency, state.diffCents);
+      difference(m, "MUST_RETURN");
+      continue;
+    }
     for (const share of dealShareEntries(d)) {
-      if (share.cents === 0) continue;
+      // Нулевая доля в отчёт не идёт, если только по ней уже не выдали деньги (обнулили после выплаты).
+      if (share.cents === 0 && !(share.kind === "realtor" && state.status === "OVERPAID")) continue;
       if (opts.agentId && share.agentId !== opts.agentId) continue;
       // «Должны» за все месяцы — только доля агента: у доли приёмщика отметки выплаты нет.
       if (!("month" in scope) && share.kind === "intake") continue;
@@ -170,14 +223,21 @@ export async function agentPayoutsReport(scope: PayoutScope, opts: { agentId?: s
         continue;
       }
       addTo(m.earned, share.currency, share.cents);
-      if (d.realtorPayoutAt) addTo(m.paid, share.currency, share.cents);
-      else {
+      if (state.status === "AMOUNT_UNKNOWN") {
+        addTo(m.paidAmountUnknown, share.currency, share.cents);
+        difference(m, state.status);
+      } else if (d.realtorPayoutAt) {
+        addTo(m.paid, share.currency, state.paidCents ?? 0);
+        if (state.status === "DUE_MORE") addTo(m.due, share.currency, state.diffCents!);
+        if (state.status === "OVERPAID") addTo(m.overpaid, share.currency, state.diffCents!);
+        if (state.status === "DUE_MORE" || state.status === "OVERPAID") difference(m, state.status);
+      } else {
         addTo(m.due, share.currency, share.cents);
         if (m.unpaidDeals.length < UNPAID_LINES_PER_MONTH) {
           m.unpaidDeals.push({
             dealId: d.id,
             propertyShortId: d.property.shortId,
-            closedAt: d.closedAt ? dushanbeWallClock(d.closedAt).toISOString().slice(0, 10) : null,
+            closedAt: day,
             currency: d.currency,
             realtorCents: share.cents,
             paidAt: null,
@@ -225,9 +285,18 @@ export function payoutsReportAmounts(report: Awaited<ReturnType<typeof agentPayo
         earned: amounts(m.earned),
         paid: amounts(m.paid),
         due: amounts(m.due),
+        overpaid: amounts(m.overpaid),
+        toReturn: amounts(m.toReturn),
+        paidAmountUnknown: amounts(m.paidAmountUnknown),
         intakeNotTracked: amounts(m.intakeNotTracked),
         salaryRowTjs: m.salaryRowTjs,
         unpaidDeals: m.unpaidDeals.map(({ realtorCents, ...d }) => ({ ...d, realtorShare: fromCents(realtorCents) })),
+        differences: m.differences.map(({ shareCents, paidCents, diffCents, ...d }) => ({
+          ...d,
+          share: fromCents(shareCents),
+          paid: paidCents === null ? null : fromCents(paidCents),
+          difference: diffCents === null ? null : fromCents(diffCents),
+        })),
       })),
     })),
   };

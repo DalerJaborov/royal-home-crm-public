@@ -13,7 +13,7 @@ const { buildExpenseForecast, processRecurringExpenses, upsertSalaryExpenses } =
 );
 const { flushDirectorAlertQueue } = await import("../src/lib/directorAlertQueue.js");
 const { DUSHANBE_OFFSET_MS, dushanbeWallClock } = await import("../src/lib/dushanbeTime.js");
-const { loadMoneyContext, toTjs } = await import("../src/lib/money.js");
+
 
 /** Автоматика финансов (financeAutomation.ts) трогает живые деньги из ночного
  *  крона, а тестов у неё не было вовсе. Проверяем три обещания модуля:
@@ -73,6 +73,8 @@ async function createDeal(data: {
       stage: data.stage ?? "COMPLETED",
       closedAt: data.closedAt ?? closedPrevMonth,
       currency: data.currency ?? "TJS",
+      // Курс закрытия: с 25.12.2026 доля в долларах идёт в зарплату по нему, а не по сегодняшнему.
+      exchangeRate: data.currency === "USD" ? 11 : null,
       commissionRealtorAmount: data.commissionRealtorAmount,
       commissionIntakeAmount: data.commissionIntakeAmount,
       commissionIntakeAgentId: data.commissionIntakeAgentId,
@@ -162,8 +164,8 @@ describe("upsertSalaryExpenses — зарплата из закрытых сде
     expect(rowA?.agentId).toBe(realtorId);
     expect(rowA?.month.toISOString().slice(0, 7)).toBe(prevMonth);
 
-    const money = await loadMoneyContext();
-    const expectedB = Math.round((500 + toTjs(100, "USD", money)) * 100) / 100;
+    // 500 с. + $100 по курсу закрытия 11, какой бы ни был курс в Настройках.
+    const expectedB = 1600;
     const rowB = await prisma.expense.findUnique({ where: { autoKey: salaryKeyB } });
     expect(Number(rowB?.amount)).toBe(expectedB);
   });

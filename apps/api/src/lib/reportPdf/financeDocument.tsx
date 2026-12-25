@@ -1,5 +1,5 @@
 import { View } from "@react-pdf/renderer";
-import { CLIENT_SOURCE_LABELS, EXPENSE_CATEGORY_LABELS, type ClientSource, type CommissionForecast, type ExpenseCategory, type FounderTotals } from "@royal-home/shared";
+import { agentPayoutsText, CLIENT_SOURCE_LABELS, dealPayoutText, dealsWithoutRateText, EXPENSE_CATEGORY_LABELS, type ClientSource, type CommissionForecast, type ExpenseCategory, type FounderTotals } from "@royal-home/shared";
 import type { buildExpenseSummary } from "../expenseQueries.js";
 import { BarChart, BarList, DataTable, KpiGrid, Note, ReportDocument, Section } from "./kit.js";
 import { C, money, monthShort, monthTitle, num, percent } from "./theme.js";
@@ -12,6 +12,9 @@ import { C, money, monthShort, monthTitle, num, percent } from "./theme.js";
  */
 export type FinanceSummary = Awaited<ReturnType<typeof buildExpenseSummary>>;
 type FinanceMonth = FinanceSummary["months"][number];
+
+/** Сумма в валюте сделки: выплату выдают в ней, а не в пересчёте. */
+const moneyIn = (amount: number, currency: string) => (currency === "USD" ? `$${money(amount).replace(" с.", "")}` : money(amount));
 
 /** Сколько строк выплат печатать: дальше — пометка «показаны первые N». */
 export const PAYOUT_ROWS_LIMIT = 200;
@@ -54,6 +57,7 @@ export function FinanceReport({ month, summary, forecast, inProgress = false, pr
     : [];
   const payouts = cur ? [...cur.payouts].sort((a, b) => b.total - a.total) : [];
   const payoutRows = payouts.slice(0, PAYOUT_ROWS_LIMIT);
+  const withoutRate = dealsWithoutRateText(cur?.dealsWithoutRate);
   const historyTotals = months.reduce(
     (acc, m) => ({ revenue: acc.revenue + m.revenue, company: acc.company + m.companyRevenue, opex: acc.opex + m.operatingExpenses, profit: acc.profit + m.profit }),
     { revenue: 0, company: 0, opex: 0, profit: 0 },
@@ -61,7 +65,7 @@ export function FinanceReport({ month, summary, forecast, inProgress = false, pr
 
   return (
     <ReportDocument title="Финансовый отчёт" periodLabel={periodLabel} preparedBy={preparedBy} generatedAtLabel={generatedAtLabel}>
-      <Section title="Главное за месяц" hint="Всё в сомони; долларовые сделки и расходы пересчитаны по курсу из Настроек CRM.">
+      <Section title="Главное за месяц" hint="Всё в сомони; долларовые сделки пересчитаны по курсу на день закрытия, расходы по записанному у них курсу.">
         {cur ? (
           <KpiGrid
             items={[
@@ -74,6 +78,7 @@ export function FinanceReport({ month, summary, forecast, inProgress = false, pr
         ) : (
           <Note>За выбранный месяц сводки нет. Это отсутствие данных, а не нулевой результат.</Note>
         )}
+        {withoutRate ? <Note>{withoutRate}</Note> : null}
         {cur ? <Note>{`${inProgress ? "Месяц ещё идёт — цифры на момент выгрузки, сравнение с прошлым месяцем появится после его окончания. " : ""}Новых заявок за месяц: ${num(cur.leads)}. Все расходы месяца с зарплатами из сделок: ${money(cur.totalExpenses)}`}</Note> : null}
       </Section>
 
@@ -138,14 +143,15 @@ export function FinanceReport({ month, summary, forecast, inProgress = false, pr
           columns={[
             { title: "Агент", flex: 2 },
             { title: "Сделок", flex: 0.7, align: "right" },
-            { title: "Выплачено", flex: 0.9, align: "right" },
+            { title: "Выплата", flex: 2 },
             { title: "К выплате всего", flex: 1.2, align: "right" },
           ]}
-          rows={payoutRows.map((p) => [p.name, num(p.deals.length), `${p.deals.filter((d) => d.payoutAt).length} из ${p.deals.length}`, money(p.total)])}
+          rows={payoutRows.map((p) => [p.name, num(p.deals.length), agentPayoutsText(p.deals.map((d) => d.payout), moneyIn), money(p.total)])}
           totals={payoutRows.length > 0 ? ["Итого", num(payouts.reduce((s, p) => s + p.deals.length, 0)), "", money(payouts.reduce((s, p) => s + p.total, 0))] : undefined}
           note={payouts.length > PAYOUT_ROWS_LIMIT ? `Показаны первые ${PAYOUT_ROWS_LIMIT} из ${payouts.length}; итог — по всем.` : undefined}
           emptyText="За месяц нет начисленных долей в закрытых сделках."
         />
+        {(cur?.payoutReturns ?? []).map((r) => <Note key={r.dealId}>{`${r.name}, ${r.propertyTitle}: ${dealPayoutText(r.payout, moneyIn)}`}</Note>)}
       </Section>
 
       <Section together title="Реклама: цена заявки и сделки" hint="Только каналы с рекламным расходом в этом месяце. «—» — заявок или сделок по каналу не было.">

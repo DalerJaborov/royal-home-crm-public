@@ -42,6 +42,8 @@ import { logSystemError } from "../../lib/systemError.js";
 import { detachPurgedPropertyFromAutoMatch } from "../../lib/autoMatchHistory.js";
 import { logAgentAudit, logAudit } from "../../lib/audit.js";
 import { detachPropertyFromAds } from "../../lib/ads/adAllocation.js";
+import { seesDealMoneyFor } from "../../lib/dealWrites.js";
+import { DEAL_CURRENCY_CONFIRM_CODE, DealCurrencyError, syncOpenDealCurrency, type DealCurrencyRecalc } from "../../lib/dealCurrency.js";
 import { confirmReelAdsStoppedByHand, countLiveReelAds, REEL_AD_STILL_LIVE, stopReelAdsBeforePurge } from "../../lib/ads/reelsAutoBoostStop.js";
 import { applySellerPhoneFix, planOwnerPhoneChange, type OwnerPhonePlan } from "../../lib/propertyOwnerRelink.js";
 import { removeMessagePhoto } from "../../lib/messagePhoto.js";
@@ -142,6 +144,10 @@ class DuplicatePropertyError extends Error {
  * Property.version в schema.prisma) — PATCH прислал version, но ни одна строка
  * с ним больше не совпала: кто-то уже записал поверх того, что читала эта форма.
  */
+function logDealCurrencyRecalc(req: Request, recalc: DealCurrencyRecalc, propertyId: string) {
+  logAudit(req, "DEAL_CURRENCY_CHANGE", "Deal", recalc.dealId, { propertyId, reason: "Исправлена валюта объекта", before: recalc.before, after: recalc.after });
+}
+
 class PropertyConflictError extends Error {
   constructor() {
     super("Объект изменён другим пользователем, обновите страницу");
@@ -1023,7 +1029,7 @@ crudRouter.patch("/:id", requireAuth, async (req, res) => {
    * бы в список «изменилось» и включал замок монтажа на пустом месте.
    */
   const changedFields = changedPropertyFields(
-    Object.fromEntries(Object.entries(parsed.data).filter(([k]) => k !== "version" && k !== "clientId")),
+    Object.fromEntries(Object.entries(parsed.data).filter(([k]) => k !== "version" && k !== "clientId" && k !== "recalcDealCurrency")),
     existing as unknown as Record<string, unknown>
   );
 
@@ -1122,7 +1128,7 @@ crudRouter.patch("/:id", requireAuth, async (req, res) => {
    * Снимаем его здесь, там же, где ниже снимается version; на связь с продавцом
    * PATCH никогда не влиял, так что поведение не меняется — только код ответа.
    */
-  const { clientId: _sellerClientId, ...data } = parsed.data;
+  const { clientId: _sellerClientId, recalcDealCurrency, ...data } = parsed.data;
 
   // Скрытый номер владельца форма получает пустым и шлёт обратно `null` — правка
   // этажа стирала номер собственника у того, кому он не показан (аудит 23.09.2026,
@@ -1329,6 +1335,7 @@ crudRouter.patch("/:id", requireAuth, async (req, res) => {
   let updated: PropertyRecord;
   let priceBefore: PropertyRecord;
   let priceDelivery: PropertyPriceDelivery | null;
+  let dealRecalc: DealCurrencyRecalc | null = null;
   try {
     ({ updated, priceBefore, priceDelivery } = await prisma.$transaction(async (tx) => {
       // The price, its audit record and outbound work use the same locked predecessor.
@@ -1406,6 +1413,8 @@ crudRouter.patch("/:id", requireAuth, async (req, res) => {
       if (!writesPrice || (!amountChanged && !currencyChanged)) {
         return { updated: after, priceBefore: before, priceDelivery: null };
       }
+      // Живая сделка помнит прежнюю валюту: без явной отметки вся правка откатывается (lib/dealCurrency.ts).
+      dealRecalc = await syncOpenDealCurrency(tx, { propertyId: before.id, before, after, confirmed: recalcDealCurrency === true });
 
       await tx.priceChange.create({
         data: {
@@ -1430,8 +1439,18 @@ crudRouter.patch("/:id", requireAuth, async (req, res) => {
     if (err instanceof PropertyConflictError) {
       return res.status(409).json({ error: err.message });
     }
+    if (err instanceof DealCurrencyError) {
+      // Суммы чужой сделки — только тем, кому они видны и в самих сделках.
+      const recalc = err.recalc;
+      return res.status(409).json({
+        error: err.message,
+        ...(recalc ? { code: DEAL_CURRENCY_CONFIRM_CODE } : {}),
+        ...(recalc && seesDealMoneyFor(req, recalc) ? { before: recalc.before, after: recalc.after } : {}),
+      });
+    }
     throw err;
   }
+  if (dealRecalc) logDealCurrencyRecalc(req, dealRecalc, existing.id);
 
   // СЕМАНТИЧЕСКИЙ ВЕКТОР — пересчитываем фоново, только если поменялось что-то,
   // от чего зависит его текст (см. EMBEDDING_RELEVANT_FIELDS, тот же приём, что и

@@ -19,7 +19,7 @@ import {
 import { prisma } from "../db.js";
 import { can, requireAuth, requirePermission } from "../auth/middleware.js";
 import { dushanbeEndOfDay, dushanbeDayRange } from "../lib/dushanbeTime.js";
-import { generateMonthlyReport, liveMonthlyMoney, liveMonthlyMoneyMap, monthKeyLabel, withLiveMoney, type LiveMonthlyMoney } from "../lib/monthlyReport.js";
+import { generateMonthlyReport, liveMonthlyMoney, liveMonthlyMoneyMap, monthKeyLabel, withChangesAfterClose, type LiveMonthlyMoney } from "../lib/monthlyReport.js";
 import { collectPostShowingCohort } from "../lib/postShowingCohort.js";
 import { projectMonthlyPublicInteractions } from "../lib/monthlyPublicProjection.js";
 import { generateProblemReport } from "../lib/problemReport.js";
@@ -318,8 +318,8 @@ reportsRouter.get("/marketing-insights", async (req, res) => {
 /**
  * Месячные отчёты руководству (примечание владельца от 30.07).
  *
- * Цифры — снапшот на момент составления, кроме денег: комиссия, расходы и прибыль считаются
- * живыми той же функцией, что «Финансы» (снимок — справкой *AtClose, аудит денег 17.11).
+ * Цифры — снапшот на момент составления целиком, вместе с деньгами; что поправили после
+ * закрытия, приходит отдельным списком changesAfterClose (lib/monthlyReport.ts, 25.12.2026).
  * Заметки владелец правит когда угодно.
  * Отдельное право не заводим: отчёты и так под reports.view, а видеть месячный
  * итог должны те же люди, что и остальную аналитику.
@@ -333,8 +333,10 @@ export function withoutMoney(metrics: unknown): unknown {
     commission: null,
     expenses: null,
     profit: null,
-    commissionAtClose: null,
-    expensesAtClose: null,
+    // Поправки после закрытия и сделки без курса тоже про деньги.
+    changesAfterClose: null,
+    dealsWithoutRate: null,
+    dealsWithoutRateNow: null,
     agents: Array.isArray(m.agents)
       ? m.agents.map((a) => (a && typeof a === "object" ? { ...(a as object), commission: null } : a))
       : m.agents,
@@ -393,10 +395,10 @@ async function presentMonthlyReport<T extends { metrics: unknown; periodStart: D
     }
   }
   if (!can(req, "finance.view")) return { ...report, metrics: withoutMoney(metrics) };
-  // Деньги месяца — живые, той же функцией, что «Финансы»; снимок — справкой (аудит денег 17.11, D1).
+  // Снимок не меняем; рядом список того, что поправили после закрытия месяца.
   if (metrics && typeof metrics === "object" && !Array.isArray(metrics)) {
     const month = monthKeyLabel(report.periodStart);
-    metrics = withLiveMoney(metrics as Record<string, unknown>, liveMap ? liveMap.get(month) ?? null : await liveMonthlyMoney(month));
+    metrics = withChangesAfterClose(metrics as Record<string, unknown>, liveMap ? liveMap.get(month) ?? null : await liveMonthlyMoney(month));
   }
   return { ...report, metrics };
 }

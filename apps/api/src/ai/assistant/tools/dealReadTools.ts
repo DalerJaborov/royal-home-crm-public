@@ -1,11 +1,11 @@
 import { z } from "zod";
-import { DEAL_DOCUMENT_KIND_LABELS, formatClientCode, formatPropertyCode, type DealDocumentKind } from "@royal-home/shared";
+import { DEAL_DOCUMENT_KIND_LABELS, dealPayoutState, formatClientCode, formatPropertyCode, type DealDocumentKind } from "@royal-home/shared";
 import { can, scopeDealsToOwnAgent } from "../../../auth/middleware.js";
 import { prisma } from "../../../db.js";
 import { clientNamePhoneSafe } from "../../../lib/clientPhone.js";
 import { getDealRequiredDocuments, listDealDocuments } from "../../../lib/dealDocumentsDb.js";
 import { seesDealMoneyFor } from "../../../lib/dealWrites.js";
-import { agentPayoutsReport, type AgentMonthPayout, type CentsByCurrency } from "../../../lib/dealPayouts.js";
+import { agentPayoutsReport, type AgentMonthPayout, type CentsByCurrency, type PayoutDifferenceLine } from "../../../lib/dealPayouts.js";
 import { dushanbeWallClock } from "../../../lib/dushanbeTime.js";
 import { fromCents, loadConfiguredUsdRate, toCents } from "../../../lib/money.js";
 import { safeField } from "./safeField.js";
@@ -75,12 +75,28 @@ const INTAKE_NOTE = {
   tg: "пардохт ба қабулкунанда дар CRM қайд намешавад",
 } as const;
 
+/** Разница между выданным и долей: словами, на языке сотрудника. */
+const DIFFERENCE: Record<PayoutDifferenceLine["status"], Record<DealLang, string>> = {
+  DUE_MORE: { ru: "должны ещё", tg: "боз қарзем" },
+  OVERPAID: { ru: "переплата", tg: "зиёд дода шуд" },
+  MUST_RETURN: { ru: "сделка аннулирована, агент должен вернуть", tg: "муомила бекор шуд, агент бояд баргардонад" },
+  AMOUNT_UNKNOWN: { ru: "выплачено, сумма не записана", tg: "пардохт шуд, маблағ сабт нашудааст" },
+};
+function differenceText(status: PayoutDifferenceLine["status"], diffCents: number | null, currency: string, lang: DealLang): string {
+  if (status === "AMOUNT_UNKNOWN") return DIFFERENCE[status][lang];
+  const sum = diffCents === null ? (lang === "tg" ? "маблағ сабт нашудааст" : "сумма не записана") : money(fromCents(diffCents), currency, lang);
+  return `${DIFFERENCE[status][lang]}: ${sum}`;
+}
+
 function monthView(m: AgentMonthPayout, rate: number | null, lang: DealLang) {
   return {
     month: m.month,
     earned: totalsView(m.earned, rate, lang),
     paid: totalsView(m.paid, rate, lang),
     due: totalsView(m.due, rate, lang),
+    ...(m.differences.length
+      ? { differences: m.differences.map((d) => ({ dealId: d.dealId, property: formatPropertyCode(d.propertyShortId), closedAt: d.closedAt, text: differenceText(d.status, d.diffCents, d.currency, lang) })) }
+      : {}),
     ...(nonZero(m.intakeNotTracked) ? { intakeShare: { ...totalsView(m.intakeNotTracked, rate, lang), note: INTAKE_NOTE[lang] } } : {}),
     // Строка «Зарплата из сделок» в Финансах: заморожена, с ней сходятся итоги месяца.
     salaryRowTJS: m.salaryRowTjs,
@@ -128,22 +144,29 @@ export const getDealCardTool: AssistantReadToolPlugin = {
     if (!deal || deal.client.deletedAt || (own && deal.agentId !== own)) return { error: "Сделка не найдена" };
 
     const seesMoney = seesDealMoneyFor(req, deal);
-    const rate = deal.currency === "USD" && seesMoney ? await loadConfiguredUsdRate() : null;
+    // Закрытая долларовая сделка — по курсу закрытия (он записан в сделке), живая — по сегодняшнему.
+    const rate = deal.currency === "USD" && seesMoney
+      ? deal.stage === "COMPLETED" ? (deal.exchangeRate === null ? null : Number(deal.exchangeRate)) : await loadConfiguredUsdRate()
+      : null;
     const cur = deal.currency;
     const intake = deal.commissionIntakeAmount !== null && toCents(deal.commissionIntakeAmount) > 0 ? deal.commissionIntakeAmount : null;
     const moneyBlock = seesMoney
       ? {
           currency: cur,
           usdToTjsRate: cur === "USD" ? rate : undefined,
-          soldPrice: deal.soldPrice !== null ? moneyWithRate(deal.soldPrice, cur, rate, lang) : null,
-          commission: deal.commissionAmount !== null ? moneyWithRate(deal.commissionAmount, cur, rate, lang) : null,
+          soldPrice: deal.soldPrice !== null ? moneyWithRate(deal.soldPrice, cur, rate, lang, deal.stage === "COMPLETED") : null,
+          commission: deal.commissionAmount !== null ? moneyWithRate(deal.commissionAmount, cur, rate, lang, deal.stage === "COMPLETED") : null,
           commissionPercent: deal.commissionPercent !== null ? Number(deal.commissionPercent) : null,
-          realtorShare: deal.commissionRealtorAmount !== null ? moneyWithRate(deal.commissionRealtorAmount, cur, rate, lang) : null,
-          companyShare: deal.commissionCompanyAmount !== null ? moneyWithRate(deal.commissionCompanyAmount, cur, rate, lang) : null,
-          ...(intake ? { intakeShare: moneyWithRate(intake, cur, rate, lang) } : {}),
+          realtorShare: deal.commissionRealtorAmount !== null ? moneyWithRate(deal.commissionRealtorAmount, cur, rate, lang, deal.stage === "COMPLETED") : null,
+          companyShare: deal.commissionCompanyAmount !== null ? moneyWithRate(deal.commissionCompanyAmount, cur, rate, lang, deal.stage === "COMPLETED") : null,
+          ...(intake ? { intakeShare: moneyWithRate(intake, cur, rate, lang, deal.stage === "COMPLETED") } : {}),
         }
       : null;
     const paid = deal.realtorPayoutAt ? ISO_DAY(dushanbeWallClock(deal.realtorPayoutAt)) : null;
+    const payoutState = seesMoney && paid ? dealPayoutState(deal) : null;
+    const difference = payoutState && payoutState.status in DIFFERENCE
+      ? differenceText(payoutState.status as PayoutDifferenceLine["status"], payoutState.diffCents, payoutState.currency, lang)
+      : null;
 
     let documents: { kind: string; name: string | null; uploadedAt: string }[] | undefined;
     let missingDocuments: string[] | undefined;
@@ -173,6 +196,7 @@ export const getDealCardTool: AssistantReadToolPlugin = {
           ]
         : []),
       deal.stage === "COMPLETED" ? (paid ? `✅ ${w.paid}: ${paid}` : `⏳ ${w.waiting}`) : null,
+      difference,
     ].filter(Boolean).join("\n");
 
     return {
@@ -189,6 +213,7 @@ export const getDealCardTool: AssistantReadToolPlugin = {
       closedAt: deal.closedAt ? ISO_DAY(dushanbeWallClock(deal.closedAt)) : null,
       ...(moneyBlock ? { money: moneyBlock } : { money: "Суммы этой сделки вам не показываются" }),
       ...(deal.stage === "COMPLETED" ? { realtorPaidAt: paid } : {}),
+      ...(difference ? { payoutDifference: difference } : {}),
       ...(documents ? { documents, missingDocuments } : {}),
       href: `/deals`,
       display,
@@ -228,7 +253,7 @@ export const getMyCommissionTool: AssistantReadToolPlugin = {
     let unpaidDeals = 0;
     for (const m of openReport.agents.find((a) => a.agentId === actor.id)?.months ?? []) {
       merge(allDue, m.due);
-      unpaidDeals += m.unpaidDeals.length;
+      unpaidDeals += m.unpaidDeals.length + m.differences.filter((d) => d.status === "DUE_MORE").length;
     }
     const unpaid = totalsView(allDue, rate, lang);
     const earned = view?.earned ?? totalsView({}, rate, lang);
@@ -291,6 +316,7 @@ export const getPayoutsDueTool: AssistantReadToolPlugin = {
           ...agents.flatMap((a) => a.months.map((m) =>
             `👤 ${a.agent}${month ? "" : ` (${m.month})`}: ⏳ ${m.due.text}` +
             (m.paid.byCurrency.length ? ` · ✅ ${w.paid.toLowerCase()} ${m.paid.text}` : "") +
+            (m.differences ?? []).map((d) => ` · ${d.property}: ${d.text}`).join("") +
             (m.intakeShare ? ` · ${w.intake.toLowerCase()} ${m.intakeShare.text} (${m.intakeShare.note})` : "") +
             (m.salaryRowTJS !== null ? finance(m.salaryRowTJS) : ""),
           )),

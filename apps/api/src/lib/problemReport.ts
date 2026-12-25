@@ -24,7 +24,7 @@ import {
 } from "./dushanbeTime.js";
 import { sendPushToAgent } from "../push.js";
 import { enqueueDirectorAlert } from "./directorAlertQueue.js";
-import { COUNTED_SHOWING_WHERE } from "./tasks.js";
+import { heldShowingsWhere } from "./conductedShowing.js";
 import { AWAITING_REVIEW_WHERE } from "./telephony/awaitingReview.js";
 import {
   CATEGORY_OF,
@@ -530,7 +530,7 @@ async function buildPropertiesSection(ctx: BuildContext): Promise<ProblemSection
   const prev = within(ctx.previous);
   const notFinished: PropertyStatus[] = ["SOLD", "WITHDRAWN"];
 
-  const [deadlines, inPipeline, freshCurrent, freshPrevious, shownRows, available] = await Promise.all([
+  const [deadlines, inPipeline, freshCurrent, freshPrevious, shownCurrentRows, shownPreviousRows, available] = await Promise.all([
     loadPipelineDeadlines(),
     prisma.property.findMany({
       where: { deletedAt: null, status: { in: [...PROPERTY_PIPELINE_STATUSES] } },
@@ -551,17 +551,14 @@ async function buildPropertiesSection(ctx: BuildContext): Promise<ProblemSection
       select: { instagramUrl: true, _count: { select: { photos: true } } },
       take: PROPERTY_SCAN_LIMIT,
     }),
-    // По каким объектам показы вообще были — за оба периода сразу, одним запросом.
+    // По каким объектам показы состоялись: по дню показа, отдельно за каждый период.
     prisma.interaction.groupBy({
       by: ["propertyId"],
-      where: {
-        type: "SHOWING",
-        ...COUNTED_SHOWING_WHERE,
-        propertyId: { not: null },
-        createdAt: { gte: ctx.previous.from, lt: ctx.current.to },
-      },
-      _min: { createdAt: true },
-      _max: { createdAt: true },
+      where: { AND: [heldShowingsWhere({ gte: ctx.current.from, lt: ctx.current.to }), { propertyId: { not: null } }] },
+    }),
+    prisma.interaction.groupBy({
+      by: ["propertyId"],
+      where: { AND: [heldShowingsWhere({ gte: ctx.previous.from, lt: ctx.current.from }), { propertyId: { not: null } }] },
     }),
     prisma.property.findMany({
       where: { deletedAt: null, status: "AVAILABLE" },
@@ -601,12 +598,8 @@ async function buildPropertiesSection(ctx: BuildContext): Promise<ProblemSection
   ).length;
 
   // Показы периода — множествами: объект, который никто не смотрел, и есть «висит».
-  const shownCurrent = new Set(
-    shownRows.filter((r) => (r._max.createdAt?.getTime() ?? 0) >= ctx.current.from.getTime()).map((r) => r.propertyId!)
-  );
-  const shownPrevious = new Set(
-    shownRows.filter((r) => (r._min.createdAt?.getTime() ?? Infinity) < ctx.current.from.getTime()).map((r) => r.propertyId!)
-  );
+  const shownCurrent = new Set(shownCurrentRows.map((r) => r.propertyId!));
+  const shownPrevious = new Set(shownPreviousRows.map((r) => r.propertyId!));
   const idleNow = available.filter((p) => p.createdAt < ctx.current.from && !shownCurrent.has(p.id));
   const idlePrev = available.filter((p) => p.createdAt < ctx.previous.from && !shownPrevious.has(p.id)).length;
 

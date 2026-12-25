@@ -5741,6 +5741,16 @@ model Deal {
   realtorPayoutById       String?
   realtorPayoutBy         Agent?    @relation("DealRealtorPayoutBy", fields: [realtorPayoutById], references: [id])
   realtorPayoutNote       String?
+  /// СКОЛЬКО И КОМУ ВЫДАЛИ (25.12.2026). Доля сделки может измениться после выплаты, поэтому выданное хранится
+  /// отдельно: долг или переплата = доля минус выдано (packages/shared/src/dealMoney.ts). null у отмеченной
+  /// выплаты = отметка старше 25.12.2026, сумма не записана (не додумываем). realtorPayoutToId без связи: снимок.
+  realtorPayoutAmount     Decimal?
+  realtorPayoutCurrency   Currency?
+  realtorPayoutToId       String?
+  /// Курс доллара, зафиксированный при закрытии долларовой сделки (25.12.2026), тем же правилом, что у расходов
+  /// (usdRateForWrite). Отчёты прошлых месяцев считают по нему. null у долларовой закрытой = курс не записан:
+  /// отчёт называет такую сделку отдельно и по сегодняшнему курсу не считает. У сомони не нужен.
+  exchangeRate            Decimal?
 
   /// АННУЛИРОВАНИЕ ЗАКРЫТОЙ СДЕЛКИ (глубокая проверка 02.10.2026, C10; решение
   /// владельца «да, по советам»). Директор аннулирует сделку (мошенничество,

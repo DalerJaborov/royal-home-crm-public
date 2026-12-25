@@ -1,3 +1,4 @@
+import { hidePhonesCompletely } from "./phoneTextMask.js";
 import { z } from "zod";
 import {
   COMMISSION_COMPANY_PERCENT,
@@ -8,14 +9,14 @@ import {
 } from "@royal-home/shared";
 import { prisma } from "../db.js";
 import { isDealSalaryExpense } from "./companyProfit.js";
-import { getDealPayouts } from "./dealDocumentsDb.js";
 import { dushanbeDayRange, dushanbeEndOfDay, dushanbeWallClock, DUSHANBE_OFFSET_MS } from "./dushanbeTime.js";
 import { ExpenseCommandError } from "./expenseCommands.js";
 import {
   expenseDay, expenseDtos, expenseWhere, ExpenseLifecycleError, occurrenceDates, orderedExpenseIds, todayExpenseDay,
 } from "./expenseWorkspace.js";
-import { centsToTjs, expenseCentsToTjs, fromCents, loadMoneyContext, splitCents, toCents } from "./money.js";
+import { expenseCentsToTjs, fromCents, loadMoneyContext, splitCents, toCents } from "./money.js";
 import { logSystemError } from "./systemError.js";
+import { sumClosedDealsCents, closedDealCentsToTjs, dealRateMissing, dealPayoutState, type DealPayoutState } from "@royal-home/shared";
 
 /**
  * ЧТЕНИЕ РАСХОДОВ — ОДНО МЕСТО ДЛЯ ЭКРАНА «РАСХОДЫ» И ПОМОЩНИЦЫ (10.11.2026).
@@ -175,7 +176,7 @@ export async function buildExpenseSummary(query: { months?: unknown; through?: u
   const from = through.data?new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth()-monthsBack+1,1)-DUSHANBE_OFFSET_MS):dushanbeMonthStart(monthsBack - 1);
   const until=through.data?new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth()+1,1)-DUSHANBE_OFFSET_MS):undefined;
 
-  const [expenses, completedDeals, clients, money] = await Promise.all([
+  const [expenses, completedDeals, returnDeals, clients, money] = await Promise.all([
     prisma.expense.findMany({ where: { month: { gte: from,...(until?{lt:until}:{}) }, deletedAt: null,status:"PAID" }, take: FINANCE_ROW_LIMIT }),
     prisma.deal.findMany({
       where: { stage: "COMPLETED", closedAt: { gte: from,...(until?{lt:until}:{}) } },
@@ -186,6 +187,11 @@ export async function buildExpenseSummary(query: { months?: unknown; through?: u
         closedAt: true,
         commissionAmount: true,
         currency: true,
+        exchangeRate: true,
+        annulledAt: true,
+        realtorPayoutAt: true,
+        realtorPayoutAmount: true,
+        realtorPayoutCurrency: true,
         commissionIntakeAmount: true,
         commissionRealtorAmount: true,
         commissionCompanyAmount: true,
@@ -196,6 +202,17 @@ export async function buildExpenseSummary(query: { months?: unknown; through?: u
         // называет сделку рядом с датой выплаты, не только сумму по агенту.
         client: { select: { source: true, fullName: true } },
         property: { select: { title: true } },
+      },
+    }),
+    // Аннулированы после выплаты: доли уже нет, а деньги у агента (lib/dealPayouts.ts, то же правило).
+    prisma.deal.findMany({
+      where: { annulledAt: { not: null }, realtorPayoutAt: { not: null }, closedAt: { gte: from,...(until?{lt:until}:{}) } },
+      orderBy: { closedAt: "desc" },
+      take: FINANCE_ROW_LIMIT,
+      select: {
+        id: true, closedAt: true, currency: true, exchangeRate: true, annulledAt: true, commissionRealtorAmount: true,
+        realtorPayoutAt: true, realtorPayoutAmount: true, realtorPayoutCurrency: true,
+        agent: { select: { id: true, fullName: true } }, client: { select: { fullName: true } }, property: { select: { title: true } },
       },
     }),
     // deletedAt — удалённые клиенты не должны раздувать знаменатель стоимости лида.
@@ -218,19 +235,13 @@ export async function buildExpenseSummary(query: { months?: unknown; through?: u
     );
   }
 
-  // Даты выплаты риелторам — одним запросом на все закрытые сделки окна разом
-  // (ночная проверка 24.09.2026, №206: «Выплаты агентам» раньше не показывали,
-  // выплачена ли комиссия и когда). Только выплаченные — карта короче.
-  const payoutByDealId = await getDealPayouts(completedDeals.map((d) => d.id));
-
   // Для старых сделок без снапшота долей — восстановление по текущим настройкам
   // (той же пропорцией, что и при закрытии): полная картина без дыр в истории.
   // Доли — 1% агенту и 1% компании (shared/commissionShares.ts, владелец 25.11.2026);
   // приёма 0,5% нет, у сделок со снапшотом историческая доля интейка идёт в доход компании.
   const pRealtor = COMMISSION_REALTOR_PERCENT;
   const pCompany = COMMISSION_COMPANY_PERCENT;
-  // Все доли возвращаются УЖЕ в сомони: сделка по объекту в долларах хранит комиссию
-  // в долларах, и без конвертации она складывалась с сомони один к одному.
+  // Все доли возвращаются УЖЕ в сомони, по курсу закрытия сделки (shared/dealMoney.ts).
 
   /**
    * Доли сделки В ЦЕЛЫХ СОТЫХ СОМОНИ.
@@ -243,7 +254,9 @@ export async function buildExpenseSummary(query: { months?: unknown; through?: u
    * (routes/deals.ts): независимые округления давали сумму долей, не равную комиссии.
    */
   const splitOf = (d: (typeof completedDeals)[number]) => {
-    const cents = (value: unknown) => centsToTjs(toCents(value), d.currency, money);
+    // null: доллары без записанного курса. В суммы не идут, отчёт называет их отдельно (dealsWithoutRate).
+    if (dealRateMissing(d)) return null;
+    const cents = (value: unknown) => closedDealCentsToTjs(d, toCents(value)) ?? 0;
     if (d.commissionCompanyAmount !== null) {
       return {
         realtor: cents(d.commissionRealtorAmount),
@@ -278,21 +291,35 @@ export async function buildExpenseSummary(query: { months?: unknown; through?: u
     }
     const monthDeals = completedDeals.filter((d) => d.closedAt && monthKey(d.closedAt) === m);
     // Полная честность: валовая комиссия → выплаты агентам → доход компании. Всё в сомони.
-    const grossCommission = monthDeals.reduce(
-      (s, d) => s + centsToTjs(toCents(d.commissionAmount), d.currency, money),
-      0
-    );
+    const { cents: grossCommission, withoutRate: dealsWithoutRate } = sumClosedDealsCents(monthDeals, (d) => d.commissionAmount);
+    /** Сделки и комиссия по людям: с ними сверяется закрытый месячный отчёт (shared/monthlyChanges.ts). */
+    const dealsByAgent = new Map<string, { deals: number; cents: number }>();
     let realtorPayouts = 0;
     let companyRevenue = 0;
     const payoutByAgent = new Map<
       string,
-      { name: string; realtor: number; deals: { dealId: string; clientName: string | null; propertyTitle: string; realtor: number; payoutAt: string | null }[] }
+      {
+        name: string;
+        realtor: number;
+        deals: {
+          dealId: string; clientName: string | null; propertyTitle: string; payoutAt: string | null;
+          /** Доля в сомони; null: курс при закрытии не записан, сумма в `payout` в валюте сделки. */
+          realtor: number | null;
+          payout: DealPayoutState;
+        }[];
+      }
     >();
     for (const d of monthDeals) {
-      const { realtor, company } = splitOf(d);
+      const own = dealsByAgent.get(d.agent.id) ?? { deals: 0, cents: 0 };
+      own.deals += 1;
+      own.cents += closedDealCentsToTjs(d, toCents(d.commissionAmount)) ?? 0;
+      dealsByAgent.set(d.agent.id, own);
+      const split = splitOf(d);
+      const payout = dealPayoutState(d);
+      const realtor = split?.realtor ?? 0;
       realtorPayouts += realtor;
-      companyRevenue += company;
-      if (realtor > 0) {
+      companyRevenue += split?.company ?? 0;
+      if (realtor > 0 || payout.status !== "NOTHING") {
         const p = payoutByAgent.get(d.agent.id) ?? { name: d.agent.fullName, realtor: 0, deals: [] };
         p.realtor += realtor;
         // Дата выплаты рядом со сделкой (ночная проверка 24.09.2026, №206) —
@@ -302,8 +329,9 @@ export async function buildExpenseSummary(query: { months?: unknown; through?: u
           dealId: d.id,
           clientName: d.client?.fullName ?? null,
           propertyTitle: d.property.title,
-          realtor: fromCents(realtor),
-          payoutAt: payoutByDealId.get(d.id)?.toISOString() ?? null,
+          realtor: split ? fromCents(realtor) : null,
+          payoutAt: d.realtorPayoutAt?.toISOString() ?? null,
+          payout,
         });
         payoutByAgent.set(d.agent.id, p);
       }
@@ -358,6 +386,19 @@ export async function buildExpenseSummary(query: { months?: unknown; through?: u
       revenue: fromCents(revenue),
       /** Из неё: выплаты риелторам и доход компании (0,5% «за приём объекта»
        *  отменены 11.09.2026 — эта доля больше не выделяется отдельно). */
+      /** Закрыто сделок в месяце (все валюты). */
+      dealsCount: monthDeals.length,
+      /** Доллары без записанного курса: в суммы месяца не вошли. */
+      dealsWithoutRate,
+      agentDeals: [...dealsByAgent].map(([agentId, a]) => ({ agentId, deals: a.deals, commission: fromCents(a.cents) })),
+      /** Аннулированы после выплаты: агент должен вернуть. */
+      payoutReturns: returnDeals
+        .filter((d) => d.closedAt && monthKey(d.closedAt) === m)
+        .map((d) => ({
+          dealId: d.id, agentId: d.agent.id, name: d.agent.fullName, clientName: d.client?.fullName ?? null,
+          propertyTitle: hidePhonesCompletely(d.property.title), payoutAt: d.realtorPayoutAt?.toISOString() ?? null, payout: dealPayoutState(d),
+        }))
+        .filter((r) => r.payout.status === "MUST_RETURN"),
       realtorPayouts: fromCents(realtorPayouts),
       companyRevenue: fromCents(companyRevenue),
       /** Кому сколько причитается за месяц — прозрачность выплат. */

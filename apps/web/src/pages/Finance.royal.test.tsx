@@ -47,7 +47,7 @@ const oct: FinanceMonth = {
   month: "2026-10", revenue: 21000, realtorPayouts: 7000, companyRevenue: 14000,
   expenses: { OFFICE: 2500, ADVERTISING: 16000, SALARY: 4000 }, totalExpenses: 22500, dealSalaryExpenses: 4000, operatingExpenses: 18500,
   profit: -4500.6, leads: 10,
-  payouts: [{ agentId: "a1", name: "Агент Один", realtor: 7000, total: 7000, deals: [{ dealId: "d1", realtor: 7000, payoutAt: null }] }] as unknown as FinanceMonth["payouts"],
+  payouts: [{ agentId: "a1", name: "Агент Один", realtor: 7000, total: 7000, deals: [{ dealId: "d1", realtor: 7000, payoutAt: null, payout: { status: "UNPAID", currency: "TJS", shareCents: 700000, paidCents: 0, diffCents: null } }] }] as unknown as FinanceMonth["payouts"],
   costPerLead: [{ source: "INSTAGRAM", spend: 16000, leads: 8, costPerLead: 2000, deals: 1, costPerDeal: 16000 }] as unknown as FinanceMonth["costPerLead"],
 };
 

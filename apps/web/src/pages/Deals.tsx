@@ -4,7 +4,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { DndContext, useDraggable, useDroppable, type DragEndEvent } from "@dnd-kit/core";
 import { useTouchSafeDragSensors } from "../hooks/useTouchSafeDragSensors";
 import { ChevronLeft, ChevronRight, Send } from "lucide-react";
-import type { DealStage } from "@royal-home/shared";
+import { dealsWithoutRateText, sumClosedDealsTjs, type DealStage } from "@royal-home/shared";
 import { useAnnulDeal, useDeals, useUpdateDeal } from "../hooks/useDeals";
 import { useAgents } from "../hooks/useAgents";
 import { useAuthStore } from "../store/auth";
@@ -187,10 +187,9 @@ export function Deals() {
   );
   // Итог по разным валютам сводится к сомони: доски и архив содержат сделки и в
   // долларах (валюта объекта), их нельзя складывать с сомони как есть.
-  const totalCommission = useMemo(
-    () => completed.reduce((sum, d) => sum + toTjs(d.commissionAmount, d.currency, usdToTjs), 0),
-    [completed, usdToTjs]
-  );
+  // Закрытые: по курсу, записанному при закрытии, а не по сегодняшнему (packages/shared/src/dealMoney.ts).
+  const { tjs: totalCommission, withoutRate } = useMemo(() => sumClosedDealsTjs(completed, (d) => d.commissionAmount), [completed]);
+  const withoutRateNote = dealsWithoutRateText(withoutRate);
 
   // Архив (закрытые + отменённые) сервер отдаёт не больше ARCHIVE_LIMIT строк
   // (routes/deals.ts, take: 500). Упёрлись в потолок — итог комиссий уже не «всего»,
@@ -212,10 +211,7 @@ export function Deals() {
     () => completed.filter((d) => d.closedAt && dushanbeDayKey(d.closedAt).slice(0, 7) === monthKey),
     [completed, monthKey]
   );
-  const closedThisMonthSum = useMemo(
-    () => closedThisMonth.reduce((sum, d) => sum + toTjs(d.commissionAmount, d.currency, usdToTjs), 0),
-    [closedThisMonth, usdToTjs]
-  );
+  const closedThisMonthSum = useMemo(() => sumClosedDealsTjs(closedThisMonth, (d) => d.commissionAmount).tjs, [closedThisMonth]);
 
   function handleDragEnd(event: DragEndEvent) {
     const { active: activeItem, over } = event;
@@ -436,6 +432,9 @@ export function Deals() {
               )}
             </span>
           </div>
+          {seesMoney && withoutRateNote && (
+            <p className="state">{withoutRateNote}</p>
+          )}
           <div className="wrap">
             <button className="pill ghost sm" type="button" onClick={() => setCompletedOpen((v) => !v)} aria-expanded={completedOpen}>
               {completedOpen ? "Свернуть" : "Показать"}
@@ -542,7 +541,17 @@ export function Deals() {
           {cancelledOpen && (
             <div className={royal ? "list ry-deal-list" : "list"} style={royal ? undefined : { marginTop: "var(--s3)" }}>
               {cancelledPage.visible.map((d) => royal ? (
-                <RoyalArchiveRow key={d.id} deal={d} kind="cancelled" onOpen={() => openClient(d.id)} />
+                <RoyalArchiveRow
+                  key={d.id}
+                  deal={d}
+                  kind="cancelled"
+                  onOpen={() => openClient(d.id)}
+                  actions={canPayout && d.annulledAt ? (
+                    <button className="ry-btn" data-variant="secondary" type="button" onClick={() => setArchiveDocsDealId(d.id)}>
+                      Документы
+                    </button>
+                  ) : undefined}
+                />
               ) : (
                 <div className="row done" key={d.id}>
                   <div className="t">
@@ -559,6 +568,11 @@ export function Deals() {
                     </span>
                   )}
                   <span className="meta">{formatMoney(d.property.price, d.property.currency)}</span>
+                  {canPayout && d.annulledAt && (
+                    <button className="pill ghost sm" type="button" onClick={() => setArchiveDocsDealId(d.id)}>
+                      Документы
+                    </button>
+                  )}
                 </div>
               ))}
               {cancelledPage.hasMore && (
@@ -587,7 +601,7 @@ export function Deals() {
       {archiveDocsDealId && (
         <DealDocumentsModal
           dealId={archiveDocsDealId}
-          dealStage="COMPLETED"
+          dealStage={deals?.find((d) => d.id === archiveDocsDealId)?.stage ?? "COMPLETED"}
           canPayout={canPayout}
           onClose={() => setArchiveDocsDealId(null)}
         />

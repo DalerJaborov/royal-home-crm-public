@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { ClientSource, PostShowingCohortView } from "@royal-home/shared";
+import { dealsWithoutRateText, monthlyChangeText, type ClientSource, type DealsWithoutRate, type MonthlyChange, type PostShowingCohortView } from "@royal-home/shared";
+import { formatMoney } from "../lib/format";
 import { api } from "../lib/api";
 import { CLIENT_SOURCE_LABELS } from "../lib/clientFormat";
 import { useCan } from "../lib/permissions";
@@ -19,10 +20,12 @@ interface MonthlyMetrics {
   commission: number | null;
   dealsCompleted: number;
   expenses: number | null;
-  /** Деньги отчёта живые (как в «Финансах»); это — снимок при закрытии месяца, справкой. */
+  /** null: при закрытии прибыль не записывали (снимки до 25.12.2026). */
   profit?: number | null;
-  commissionAtClose?: number | null;
-  expensesAtClose?: number | null;
+  /** Числа отчёта не меняются после закрытия месяца; поправки сервер отдаёт этим списком. */
+  changesAfterClose?: MonthlyChange[] | null;
+  /** Доллары без курса закрытия: в комиссию не вошли. */
+  dealsWithoutRateNow?: DealsWithoutRate | null;
   agents: { agentId: string; fullName: string; leads: number; showings: number | null; deals: number; commission: number | null }[];
   sources: { source: string; count: number }[];
   propertiesAdded: number;
@@ -219,6 +222,7 @@ export function ReportBody({ report, canEdit }: { report: MonthlyReport; canEdit
   const agentsMax = Math.max(1, ...m.agents.map((a) => (seesMoney ? (a.commission ?? 0) : a.deals)));
   const sourcesMax = Math.max(1, ...m.sources.map((s) => s.count));
   const silence = m.postShowingSilence;
+  const withoutRate = dealsWithoutRateText(m.dealsWithoutRateNow);
 
   return (
     <>
@@ -251,15 +255,24 @@ export function ReportBody({ report, canEdit }: { report: MonthlyReport; canEdit
             прибыль за месяц
           </span>
         )}
-        {m.expenses !== null && m.expensesAtClose != null && Math.abs(m.expenses - m.expensesAtClose) >= 0.01 && (
-          <span className="quiet">
-            расходы изменились после закрытия месяца: было <Rh2Money value={m.expensesAtClose} cur="с." />
-          </span>
-        )}
         <span>
           <b>{m.propertiesAdded}</b>объектов заведено
         </span>
       </div>
+      {!!m.changesAfterClose?.length && (
+        <div className="quiet warn">
+          <span className="dot warn" />
+          <span className="txt">
+            Изменилось после закрытия месяца: {m.changesAfterClose.map((c) => monthlyChangeText(c, (v) => formatMoney(v, "TJS"))).join("; ")}
+          </span>
+        </div>
+      )}
+      {withoutRate && (
+        <div className="quiet warn">
+          <span className="dot warn" />
+          <span className="txt">{withoutRate}</span>
+        </div>
+      )}
 
       {m.funnel.length > 0 && (
         <>

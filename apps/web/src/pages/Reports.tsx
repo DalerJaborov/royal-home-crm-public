@@ -3,7 +3,7 @@ import { ShellOwnHeader } from "../components/rh2/ShellOwnHeader";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { ClientSource } from "@royal-home/shared";
-import { reportDateRangeError } from "@royal-home/shared";
+import { dealsWithoutRateText, reportDateRangeError } from "@royal-home/shared";
 import { useCan } from "../lib/permissions";
 import { useAuthStore } from "../store/auth";
 import { useMobileUx } from "../hooks/useMobileUx";
@@ -443,6 +443,12 @@ function ReportsScreen({ royal }: { royal: boolean }) {
               {dot(from)} по {dot(to)}
             </span>
           </div>
+          {!funnelLoading && !!showings?.upcoming && (
+            <p className="state">Показы считаются в день показа и только состоявшиеся. Назначено вперёд: {showings.upcoming}.</p>
+          )}
+          {!funnelLoading && dealsWithoutRateText(deals?.dealsWithoutRate) && (
+            <p className="state">{dealsWithoutRateText(deals?.dealsWithoutRate)}</p>
+          )}
           <div className="card tight">
             {funnelLoading ? (
               <div className="state">

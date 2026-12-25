@@ -7,7 +7,7 @@ import { Prisma } from "../generated/prisma/client.js";
 import { prisma } from "../db.js";
 import { isOpenAiEnabled } from "../ai/openaiClient.js";
 import { dushanbeDayRange, dushanbeStartOfMonth, dushanbeStartOfToday, dushanbeWallClock } from "./dushanbeTime.js";
-import { centsToTjs, loadMoneyContext, roundMoney, toCents } from "./money.js";
+import { loadMoneyContext, roundMoney, toCents } from "./money.js";
 import { isBotEnabledForChannel } from "../messengers/botChannels.js";
 import { loadCredentials } from "../messengers/meta.js";
 import { HAS_INSTAGRAM_LINK_WHERE, NO_INSTAGRAM_LINK_WHERE } from "./instagramLink.js";
@@ -15,6 +15,8 @@ import { getExtensionStatuses } from "./telephony/extensionPool.js";
 import { RATED_ROLES } from "@royal-home/shared";
 import { TASK_WHERE } from "./tasks.js";
 import { findSilentAfterShowing } from "./silentAfterShowing.js";
+import { closedDealCentsToTjs } from "@royal-home/shared";
+import { heldShowingsWhere } from "./conductedShowing.js";
 
 /**
  * БЛОКИ ПУЛЬТА, КОТОРЫЕ ПОКАЗЫВАЛИ «НЕТ ДАННЫХ» (владелец 12.09.2026: «почему
@@ -538,7 +540,7 @@ export async function loadCommission12Months(now: Date): Promise<McCommission12>
   const [deals, money, expenses] = await Promise.all([
     prisma.deal.findMany({
       where: { stage: "COMPLETED", closedAt: { gte: from, lt: to } },
-      select: { closedAt: true, commissionAmount: true, currency: true },
+      select: { closedAt: true, commissionAmount: true, currency: true, exchangeRate: true },
       // Потолок: 12 месяцев сделок агентства — сотни строк, но безлимитный
       // findMany в горячем роуте недопустим по правилу пагинации.
       take: 5000,
@@ -569,7 +571,7 @@ export async function loadCommission12Months(now: Date): Promise<McCommission12>
     const bucket = buckets.get(label);
     if (!bucket) continue;
     bucket.deals += 1;
-    bucket.cents += centsToTjs(toCents(d.commissionAmount), d.currency, money);
+    bucket.cents += closedDealCentsToTjs(d, toCents(d.commissionAmount)) ?? 0;
   }
 
   const months: McCommissionMonth[] = labels.map((label) => {
@@ -812,14 +814,7 @@ export async function loadTeamDayWithCounts(now: Date, viewerRole?: string): Pro
     }),
     prisma.interaction.groupBy({
       by: ["agentId"],
-      where: {
-        type: "SHOWING",
-        ...visibleInteractionWhere(viewerRole),
-        taskCancelledAt: null,
-        createdAt: window,
-        actorKind: "AGENT",
-        NOT: { nextAction: null, declinedAt: { not: null } },
-      },
+      where: { AND: [heldShowingsWhere(window), { ...visibleInteractionWhere(viewerRole), actorKind: "AGENT" }] },
       _count: { _all: true },
     }),
     prisma.interaction.groupBy({ by: ["agentId"], where: { ...visibleInteractionWhere(viewerRole), taskCancelledAt: null, completedAt: window, actorKind: "AGENT" }, _count: { _all: true } }),
@@ -981,11 +976,11 @@ export async function loadPropertiesExtra(now: Date, viewerRole?: string): Promi
   const [weekShowings, monthShowings, available, districts] = await Promise.all([
     prisma.interaction.groupBy({
       by: ["propertyId"],
-      where: { ...visibleInteractionWhere(viewerRole), taskCancelledAt: null, type: "SHOWING", createdAt: { gte: weekAgo }, propertyId: { not: null } },
+      where: { AND: [heldShowingsWhere({ gte: weekAgo }, now), { ...visibleInteractionWhere(viewerRole), propertyId: { not: null } }] },
       _count: { _all: true },
     }),
     prisma.interaction.findMany({
-      where: { ...visibleInteractionWhere(viewerRole), taskCancelledAt: null, type: "SHOWING", createdAt: { gte: monthAgo }, propertyId: { not: null } },
+      where: { AND: [heldShowingsWhere({ gte: monthAgo }, now), { ...visibleInteractionWhere(viewerRole), propertyId: { not: null } }] },
       select: { propertyId: true },
       take: 5000,
     }),

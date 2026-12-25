@@ -4,6 +4,7 @@ import { dushanbeWallClock } from "../dushanbeTime.js";
 import { adSpendToTjsCents, centsToTjs, fromCents, loadMoneyContext, toCents, type MoneyContext } from "../money.js";
 import type { AdSpendSharedAds } from "@royal-home/shared";
 import { adsOfPropertiesWhere, allocateCents, loadAdAllocations } from "./adAllocation.js";
+import { closedDealCentsToTjs } from "@royal-home/shared";
 
 /**
  * ОТЧЁТ «СКОЛЬКО ВЛОЖЕНО В КАЖДЫЙ ОБЪЕКТ».
@@ -355,7 +356,7 @@ async function enrichRows(rows: AdSpendPropertyRow[], money: MoneyContext): Prom
     // закрытии (см. schema.prisma) — прибыль не переписывается сменой настроек.
     prisma.deal.findMany({
       where: { propertyId: { in: ids }, stage: "COMPLETED" },
-      select: { propertyId: true, commissionAmount: true, commissionCompanyAmount: true, currency: true },
+      select: { propertyId: true, commissionAmount: true, commissionCompanyAmount: true, currency: true, exchangeRate: true },
     }),
     /**
      * Расход за ВСЁ ВРЕМЯ по каждому объекту отчёта — одним запросом на всех.
@@ -394,7 +395,7 @@ async function enrichRows(rows: AdSpendPropertyRow[], money: MoneyContext): Prom
     // честнее нуля, и это видно по слагаемым).
     const cents = toCents(d.commissionCompanyAmount ?? d.commissionAmount ?? 0);
     const prev = dealByProperty.get(d.propertyId) ?? { companyCents: 0 };
-    prev.companyCents += centsToTjs(cents, d.currency, money);
+    prev.companyCents += closedDealCentsToTjs(d, cents) ?? 0;
     dealByProperty.set(d.propertyId, prev);
   }
 

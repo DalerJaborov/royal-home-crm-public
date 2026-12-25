@@ -11,7 +11,7 @@ import { loadMetaAdsCredentials, isMetaAdsConfigured } from "../lib/ads/metaAdsA
 import { syncMetaAdsQuietly } from "../lib/ads/syncMetaAds.js";
 import { z } from "zod";
 import { COMMISSION_COMPANY_PERCENT, COMMISSION_REALTOR_PERCENT } from "@royal-home/shared";
-import { centsToTjs, fromCents, loadMoneyContext, splitCents, toCents } from "../lib/money.js";
+import { fromCents, loadMoneyContext, splitCents, toCents } from "../lib/money.js";
 import { dushanbeWallClock } from "../lib/dushanbeTime.js";
 import { logSystemError } from "../lib/systemError.js";
 import { csvSafeText } from "../lib/csv.js";
@@ -25,6 +25,7 @@ import {
 import {
   buildExpenseSummary, dushanbeMonthStart, FINANCE_ROW_LIMIT, listArchivedExpenses, listExpenses, listRecurringExpenses, monthKey,
 } from "../lib/expenseQueries.js";
+import { closedDealCentsToTjs } from "@royal-home/shared";
 
 export const expensesRouter = Router();
 
@@ -144,6 +145,7 @@ expensesRouter.get("/export", async (req, res) => {
         soldPrice: true,
         commissionAmount: true,
         currency: true,
+        exchangeRate: true,
         commissionIntakeAmount: true,
         commissionRealtorAmount: true,
         commissionCompanyAmount: true,
@@ -179,8 +181,10 @@ expensesRouter.get("/export", async (req, res) => {
   /** Деньги в выгрузке — всегда с двумя знаками: «1200» и «1200.5» в одной
    *  колонке заставляют бухгалтера гадать, копейки это или сомони. */
   const m = (cents: number) => fromCents(cents).toFixed(2);
+  /** Сделка в долларах без записанного курса: пишем это словами, а не сегодняшним курсом. */
+  const dealSum = (cents: number | null) => (cents === null ? "курс не записан" : m(cents));
   const lines: string[] = [];
-  lines.push(`СДЕЛКИ (закрытые). Все суммы в сомони, доллары пересчитаны по курсу ${money.usdToTjs}`);
+  lines.push(`СДЕЛКИ (закрытые). Все суммы в сомони, доллары по курсу, записанному при закрытии сделки`);
   lines.push(
     [
       "Дата",
@@ -197,18 +201,20 @@ expensesRouter.get("/export", async (req, res) => {
       .join(";")
   );
   for (const d of deals) {
-    const cents = (value: unknown) => centsToTjs(toCents(value), d.currency, money);
+    const cents = (value: unknown) => closedDealCentsToTjs(d, toCents(value));
     const base = cents(d.commissionAmount);
     /**
      * Доли: снапшот сделки (доля интейка, если была историческая, прибавляется
      * к доле компании), а у legacy-сделок без снапшота — то же деление методом
      * наибольшего остатка, что при закрытии и в сводке.
      */
-    let realtor: number;
-    let company: number;
-    if (d.commissionCompanyAmount !== null) {
+    let realtor: number | null = null;
+    let company: number | null = null;
+    if (base === null) {
+      // Курса нет: доли в сомони не посчитать.
+    } else if (d.commissionCompanyAmount !== null) {
       realtor = cents(d.commissionRealtorAmount);
-      company = cents(d.commissionCompanyAmount) + cents(d.commissionIntakeAmount);
+      company = cents(d.commissionCompanyAmount)! + cents(d.commissionIntakeAmount)!;
     } else {
       [realtor, company] = splitCents(base, [pRealtor, pCompany]);
     }
@@ -229,15 +235,15 @@ expensesRouter.get("/export", async (req, res) => {
         // сделки — пишется только Deal.soldPrice (в валюте сделки), и выгрузка с
         // объекта показывала старую. Объект — только запасной вариант для старых
         // сделок без своей цены.
-        m(
+        dealSum(
           d.soldPrice !== null
-            ? centsToTjs(toCents(d.soldPrice), d.currency, money)
-            : centsToTjs(toCents(d.property.soldPrice ?? d.property.price), d.property.currency, money)
+            ? cents(d.soldPrice)
+            : closedDealCentsToTjs({ currency: d.property.currency, exchangeRate: d.exchangeRate }, toCents(d.property.soldPrice ?? d.property.price))
         ),
-        m(base),
+        dealSum(base),
         d.agent.fullName,
-        m(realtor),
-        m(company),
+        dealSum(realtor),
+        dealSum(company),
       ]
         .map(q)
         .join(";")

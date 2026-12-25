@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { DemandSupplyResponse, ResponseSpeedResponse } from "@royal-home/shared";
+import type { DealsWithoutRate, DemandSupplyResponse, ResponseSpeedResponse } from "@royal-home/shared";
 import { api } from "../lib/api";
 
 /** Выгрузка объектов (CSV/JSON) — общая для десктопных и мобильных «Отчётов»:
@@ -22,6 +22,10 @@ export interface FunnelStage {
   count: number;
   /** null — у смотрящего нет права на финансы (аудит 23.09.2026, №44). */
   commission?: number | null;
+  /** Показы, назначенные вперёд: в `count` не входят. */
+  upcoming?: number;
+  /** Доллары без курса закрытия: в комиссию не вошли. */
+  dealsWithoutRate?: DealsWithoutRate | null;
 }
 
 /**

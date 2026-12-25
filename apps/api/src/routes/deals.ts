@@ -5,6 +5,7 @@ import { prisma } from "../db.js";
 import { can, requireAuth, scopeDealsToOwnAgent } from "../auth/middleware.js";
 import { dealTextPhoneSafe, withMaskedClient } from "../lib/clientPhone.js";
 import { createDealFor, seesDealMoneyFor, updateDealFor } from "../lib/dealWrites.js";
+import { changeDealCurrencyFor } from "../lib/dealMoneyWrites.js";
 
 import { maskNestedPropertyTitle } from "../lib/ownerContact.js";
 /**
@@ -39,6 +40,8 @@ const DEAL_MONEY_FIELDS = [
   "commissionIntakeAmount",
   "commissionRealtorAmount",
   "commissionCompanyAmount",
+  "exchangeRate",
+  "realtorPayoutAmount",
 ] as const;
 
 /**
@@ -203,4 +206,11 @@ dealsRouter.patch("/:id", requireAuth, async (req, res) => {
   if (!("deal" in outcome)) throw new Error("updateDealFor вернул план без dryRun");
   const seesPhones = can(req, "clients.viewPhone");
   res.json(serializeDealMoney(dealTextPhoneSafe(outcome.deal, seesPhones), seesDealMoney(req, outcome.deal)));
+});
+
+/** Исправить валюту сделки или записать курс закрытия (lib/dealMoneyWrites.ts). */
+dealsRouter.post("/:id/currency", requireAuth, async (req, res) => {
+  const outcome = await changeDealCurrencyFor(req, req.params.id, req.body);
+  if (!outcome.ok) return res.status(outcome.status).json(outcome.body);
+  res.json(serializeDealMoney(dealTextPhoneSafe(outcome.deal, can(req, "clients.viewPhone")), seesDealMoney(req, outcome.deal)));
 });

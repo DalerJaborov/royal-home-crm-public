@@ -336,7 +336,7 @@ export function ManagerHome() {
                     <span className="dot ok" aria-hidden="true" />
                   </div>
                   <b>{data.kpis.showingsWeek}</b>
-                  <small>по всей команде</small>
+                  <small>{data.kpis.showingsUpcoming ? `состоялись, ещё назначено ${data.kpis.showingsUpcoming}` : "состоялись, по всей команде"}</small>
                 </button>
               </div>
             </>

@@ -1,12 +1,12 @@
-import { READ_ONLY_ROLES } from "@royal-home/shared";
+import { monthlyChangesAfterClose, READ_ONLY_ROLES, sumClosedDealsTjs, type DealsWithoutRate, type MonthlyLiveFacts } from "@royal-home/shared";
 import { findReportRecipients } from "./reportRecipients.js";
 import { buildExpenseSummary } from "./expenseQueries.js";
 import { prisma } from "../db.js";
-import { loadMoneyContext, roundMoney, toTjs, expenseCentsToTjs, fromCents } from "./money.js";
+import { loadMoneyContext, expenseCentsToTjs, fromCents } from "./money.js";
 import { dushanbeStartOfMonth } from "./dushanbeTime.js";
 import { sendPushToAgent } from "../push.js";
 import { partitionByPermission } from "./recipients.js";
-import { COUNTED_SHOWING_WHERE } from "./tasks.js";
+import { heldShowingsWhere } from "./conductedShowing.js";
 import { districtDemandForMonth } from "./propertyInterest.js";
 import { computeAgentSilenceStats, findMostProvableCase, type AgentSilenceStat, type ProvableCase } from "./postShowingSilencePattern.js";
 import { RATED_ROLES, type PostShowingCohortView } from "@royal-home/shared";
@@ -16,10 +16,10 @@ import { collectPostShowingCohort } from "./postShowingCohort.js";
  * Месячный отчёт директору и админу (примечание владельца от 30.07: «сделать формулу
  * отчёта, чтобы каждый месяц они мне приходили и я имел возможность добавлять инфу»).
  *
- * Цифры СОХРАНЯЮТСЯ снапшотом 1-го числа: воронка, агенты, источники — каким месяц был.
- * ДЕНЬГИ (комиссия, расходы, прибыль) с 17.11.2026 показываются живыми — той же функцией,
- * что «Финансы» (liveMonthlyMoney ниже), а снимок денег отдаётся справкой «*AtClose»:
- * расходы, внесённые задним числом, иначе не попадали в отчёт вовсе (аудит денег 17.11).
+ * Цифры СОХРАНЯЮТСЯ снапшотом 1-го числа ЦЕЛИКОМ: воронка, агенты, источники и деньги одного дня.
+ * С 17.11 по 25.12.2026 деньги показывались живыми поверх старых людей и сделок, и отчёт не сходился
+ * сам с собой. Теперь снимок не меняется, а всё, что поправили после закрытия, идёт отдельной строкой
+ * «Изменилось после закрытия» (withChangesAfterClose ниже): расходы задним числом видны и там.
  *
  * Заметки владельца живут отдельным полем поверх цифр и правятся когда угодно.
  */
@@ -31,6 +31,10 @@ export interface MonthlyMetrics {
   /** Деньги месяца в сомони. */
   commission: number;
   dealsCompleted: number;
+  /** Прибыль компании на момент закрытия, как в «Финансах». В снимках до 25.12.2026 её нет. */
+  profit?: number | null;
+  /** Сделки в долларах без записанного курса: в суммы не вошли. */
+  dealsWithoutRate?: DealsWithoutRate;
   /** Расходы месяца в сомони — чтобы отчёт отвечал не только «сколько заработали». */
   expenses: number;
   /** По агентам: кто сколько привёл, показал и закрыл. */
@@ -88,15 +92,12 @@ function expenseMonthKey(periodStart: Date): Date {
 }
 
 /**
- * ДЕНЬГИ ОТЧЁТА — ЖИВЫЕ (аудит денег 17.11.2026, D1).
+ * НЫНЕШНИЕ ЦИФРЫ ЗАКРЫТОГО МЕСЯЦА — той же функцией, что «Финансы» (buildExpenseSummary).
  *
- * Отчёт собирается 1-го числа и хранит снимок. Раньше этот снимок денег и показывался как итог
- * месяца: расходы, внесённые задним числом (11 строк октября заведены 11.11), правки и смена курса
- * в отчёт не попадали — октябрь в отчёте 8 786,32 с., в «Финансах», PDF и у Шабнам 16 608,32 с.
- * Теперь комиссия, расходы и прибыль считаются при каждом открытии той же функцией, что «Финансы»
- * (buildExpenseSummary), а снимок отдаётся справкой `*AtClose` — «было при закрытии месяца».
+ * Нужны, чтобы сказать, что изменилось после закрытия: расходы, внесённые задним числом (11 строк октября
+ * заведены 11.11: в снимке 8 786,32 с., в «Финансах» 16 608,32 с.), аннулированные и исправленные сделки.
  */
-export interface LiveMonthlyMoney { commission: number; expenses: number; profit: number }
+export type LiveMonthlyMoney = MonthlyLiveFacts;
 const VALID_MONTH = /^(19|20|21)\d{2}-(0[1-9]|1[0-2])$/;
 
 /** Живые деньги нескольких месяцев ОДНОЙ сводкой (список отчётов — 12 месяцев, не 12 сводок). */
@@ -109,7 +110,10 @@ export async function liveMonthlyMoneyMap(months: string[]): Promise<Map<string,
   const span = (Number(last.slice(0, 4)) - Number(first.slice(0, 4))) * 12 + Number(last.slice(5)) - Number(first.slice(5)) + 1;
   const summary = await buildExpenseSummary({ months: Math.min(span, 60), through: last });
   for (const m of summary.months) {
-    if (valid.includes(m.month)) out.set(m.month, { commission: m.revenue, expenses: m.totalExpenses, profit: m.profit });
+    if (valid.includes(m.month)) out.set(m.month, {
+      commission: m.revenue, expenses: m.totalExpenses, profit: m.profit, dealsCompleted: m.dealsCount,
+      agents: m.agentDeals, dealsWithoutRate: m.dealsWithoutRate,
+    });
   }
   return out;
 }
@@ -118,16 +122,14 @@ export async function liveMonthlyMoney(month: string): Promise<LiveMonthlyMoney 
   return (await liveMonthlyMoneyMap([month])).get(month) ?? null;
 }
 
-export function withLiveMoney(metrics: Record<string, unknown>, live: LiveMonthlyMoney | null): Record<string, unknown> {
+/** Снимок как есть и список поправок после закрытия. Сами числа снимка не меняются никогда. */
+export function withChangesAfterClose(metrics: Record<string, unknown>, live: LiveMonthlyMoney | null): Record<string, unknown> {
   if (!live) return metrics;
-  const atClose = (key: string) => (typeof metrics[`${key}AtClose`] === "number" ? metrics[`${key}AtClose`] : typeof metrics[key] === "number" ? metrics[key] : null);
   return {
     ...metrics,
-    commissionAtClose: atClose("commission"),
-    expensesAtClose: atClose("expenses"),
-    commission: live.commission,
-    expenses: live.expenses,
-    profit: live.profit,
+    profit: typeof metrics.profit === "number" ? metrics.profit : null,
+    changesAfterClose: monthlyChangesAfterClose(metrics, live),
+    dealsWithoutRateNow: live.dealsWithoutRate,
   };
 }
 
@@ -158,9 +160,9 @@ export async function buildMonthlyMetrics(periodStart: Date): Promise<MonthlyMet
         select: { clientId: true },
       }),
       prisma.interaction.findMany({
-        // Отменённый показ в снапшот месяца не идёт: цифры фиксируются навсегда, и
-        // встреча, которой не было, осталась бы в отчёте до конца времён.
-        where: { investigationOnly: false, type: "SHOWING", ...COUNTED_SHOWING_WHERE, createdAt: period, client: { deletedAt: null } },
+        // Состоявшиеся по дню показа: цифры фиксируются навсегда, и встреча, которой
+        // не было, осталась бы в отчёте до конца времён.
+        where: { AND: [heldShowingsWhere(period), { investigationOnly: false, client: { deletedAt: null } }] },
         // subjectAgentId (П-10, 17.09.2026): показ ботом/системой от лица клиента
         // (agentId: null) по-прежнему на счету держателя карточки — см. ниже,
         // где agentId и subjectAgentId сведены в holderAgentId.
@@ -169,7 +171,7 @@ export async function buildMonthlyMetrics(periodStart: Date): Promise<MonthlyMet
       prisma.deal.count({ where: { startedAt: period, client: { deletedAt: null } } }),
       prisma.deal.findMany({
         where: { stage: "COMPLETED", closedAt: period },
-        select: { agentId: true, commissionAmount: true, currency: true },
+        select: { agentId: true, commissionAmount: true, currency: true, exchangeRate: true },
       }),
       // Расход привязан к МЕСЯЦУ (Expense.month — первое число), а не к дате траты:
       // зарплата за март, проведённая в апреле, относится к марту.
@@ -192,10 +194,9 @@ export async function buildMonthlyMetrics(periodStart: Date): Promise<MonthlyMet
     _count: { _all: true },
   });
 
-  // roundMoney на итогах: каждое слагаемое уже ровно до копейки (toTjs), но
-  // сложение полусотни чисел с плавающей точкой оставляет хвост в последних
-  // знаках — в отчёт, который читает директор, он попадать не должен.
-  const commission = roundMoney(completedDeals.reduce((s, d) => s + toTjs(d.commissionAmount, d.currency, money), 0));
+  const { tjs: commission, withoutRate: dealsWithoutRate } = sumClosedDealsTjs(completedDeals, (d) => d.commissionAmount);
+  // Прибыль той же функцией, что «Финансы»: снимок хранит её вместе с остальными деньгами.
+  const profit = (await liveMonthlyMoney(monthKeyLabel(periodStart)))?.profit ?? null;
   if(expenses.length>20000)throw new Error("Месячный отчёт: более 20 000 расходов, итог не усечён");
   const expensesTjs = fromCents(expenses.reduce((s,e)=>s+expenseCentsToTjs(e,money),0));
 
@@ -231,6 +232,8 @@ export async function buildMonthlyMetrics(periodStart: Date): Promise<MonthlyMet
       { key: "deals", label: "Сделки", count: completedDeals.length },
     ],
     commission,
+    profit,
+    dealsWithoutRate,
     postShowingSilence,
     postShowingCohort,
     dealsCompleted: completedDeals.length,
@@ -242,9 +245,7 @@ export async function buildMonthlyMetrics(periodStart: Date): Promise<MonthlyMet
         leads: leadsByAgent.find((l) => l.assignedAgentId === a.id)?._count._all ?? 0,
         showings: showings.filter((s) => showingHolderId(s) === a.id).length,
         deals: completedDeals.filter((d) => d.agentId === a.id).length,
-        commission: roundMoney(
-          completedDeals.filter((d) => d.agentId === a.id).reduce((s, d) => s + toTjs(d.commissionAmount, d.currency, money), 0)
-        ),
+        commission: sumClosedDealsTjs(completedDeals.filter((d) => d.agentId === a.id), (d) => d.commissionAmount).tjs,
       }))
       // Пустые строки в отчёт не идут: агент без единого действия за месяц — это
       // разговор с руководителем, а не строка таблицы с нулями.

@@ -27,6 +27,7 @@ import { prisma } from "../../db.js";
 import { requireAuth } from "../../auth/middleware.js";
 import { loadPipelineDeadlines, stageState } from "../../lib/propertyPipeline.js";
 import { logSystemError } from "../../lib/systemError.js";
+import { heldShowingsWhere } from "../../lib/conductedShowing.js";
 
 export const propertiesSummaryRouter = Router();
 
@@ -48,7 +49,7 @@ propertiesSummaryRouter.get("/summary", requireAuth, async (_req, res) => {
 
   const [showings30d, deadlines, pipelineRows, pipelineTotal] = await Promise.all([
     prisma.interaction.count({
-      where: { type: "SHOWING", propertyId: { not: null }, createdAt: { gte: cutoff } },
+      where: { AND: [heldShowingsWhere({ gte: cutoff }, now), { propertyId: { not: null } }] },
     }),
     loadPipelineDeadlines(),
     prisma.property.findMany({

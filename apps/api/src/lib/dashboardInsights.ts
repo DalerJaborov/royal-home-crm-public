@@ -1,5 +1,4 @@
 import { prisma } from "../db.js";
-import { loadMoneyContext, roundMoney, toTjs } from "./money.js";
 import { dushanbeStartOfMonth, dushanbeWallClock } from "./dushanbeTime.js";
 import { BUYERS_IN_WORK_WHERE } from "./agentLoad.js";
 import {
@@ -8,6 +7,7 @@ import {
   type RoyalScoreCategoryKey,
 } from "./scoreJournal.js";
 import { RATED_ROLES } from "@royal-home/shared";
+import { sumClosedDealsTjs } from "@royal-home/shared";
 
 /**
  * Четыре инсайт-виджета дашборда (владелец 05.08.2026, кусок 3): «слабое звено
@@ -94,17 +94,14 @@ export function isDefaultCommissionPlan(plan: number): boolean {
 
 /** Экстраполяция текущего темпа продаж на весь месяц — «умная» версия плитки «Цель месяца». */
 export async function computePlanForecast(): Promise<PlanForecastInsight> {
-  const [settings, money] = await Promise.all([
-    prisma.settings.findUnique({ where: { id: "singleton" }, select: { monthlyCommissionPlan: true } }),
-    loadMoneyContext(),
-  ]);
+  const settings = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { monthlyCommissionPlan: true } });
   const monthStart = dushanbeStartOfMonth();
   const now = new Date();
   const deals = await prisma.deal.findMany({
     where: { stage: "COMPLETED", closedAt: { gte: monthStart, lte: now } },
-    select: { commissionAmount: true, currency: true },
+    select: { commissionAmount: true, currency: true, exchangeRate: true },
   });
-  const commissionMonth = roundMoney(deals.reduce((sum, d) => sum + toTjs(d.commissionAmount, d.currency, money), 0));
+  const commissionMonth = sumClosedDealsTjs(deals, (d) => d.commissionAmount).tjs;
 
   // Граница месяца для выборки уже взята по Душанбе (dushanbeStartOfMonth) — день/дни
   // месяца для «день X из Y» на плитке считаем тем же настенным временем, иначе у
@@ -139,7 +136,7 @@ export interface PreviousMonthCommission {
  * февраля), точка упирается в его конец. Полный прошлый месяц — отдельным числом.
  *
  * Те же правила денег, что у computePlanForecast: закрытые сделки (COMPLETED) по
- * closedAt, суммы в сомони через toTjs, границы месяцев по Душанбе.
+ * closedAt, суммы в сомони по курсу закрытия (shared/dealMoney.ts), границы месяцев по Душанбе.
  */
 /** Потолок выборки сделок прошлого месяца (защита от аварии). */
 export const PREVIOUS_MONTH_DEALS_CAP = 5000;
@@ -148,26 +145,17 @@ export async function computePreviousMonthCommission(now: Date = new Date()): Pr
   const thisStart = dushanbeStartOfMonth(now);
   const prevStart = dushanbeStartOfMonth(new Date(thisStart.getTime() - 1));
   const cut = new Date(Math.min(prevStart.getTime() + (now.getTime() - thisStart.getTime()), thisStart.getTime()));
-  const [money, deals] = await Promise.all([
-    loadMoneyContext(),
-    prisma.deal.findMany({
-      where: { stage: "COMPLETED", closedAt: { gte: prevStart, lt: thisStart } },
-      select: { commissionAmount: true, currency: true, closedAt: true },
-      // Сделок за месяц у агентства десятки; потолок — от аварии, а не рабочий режим.
-      // Порядок по дате закрытия — чтобы при упоре в потолок отрезались поздние сделки
-      // месяца, а сравнение «на ту же точку» оставалось полным.
-      orderBy: [{ closedAt: "asc" }, { id: "asc" }],
-      take: PREVIOUS_MONTH_DEALS_CAP,
-    }),
-  ]);
-  let toDate = 0;
-  let total = 0;
-  for (const d of deals) {
-    const tjs = toTjs(d.commissionAmount, d.currency, money);
-    total += tjs;
-    if (d.closedAt && d.closedAt < cut) toDate += tjs;
-  }
-  return { toDate: roundMoney(toDate), total: roundMoney(total) };
+  const deals = await prisma.deal.findMany({
+    where: { stage: "COMPLETED", closedAt: { gte: prevStart, lt: thisStart } },
+    select: { commissionAmount: true, currency: true, exchangeRate: true, closedAt: true },
+    // Сделок за месяц у агентства десятки; потолок — от аварии, а не рабочий режим.
+    // Порядок по дате закрытия — чтобы при упоре в потолок отрезались поздние сделки
+    // месяца, а сравнение «на ту же точку» оставалось полным.
+    orderBy: [{ closedAt: "asc" }, { id: "asc" }],
+    take: PREVIOUS_MONTH_DEALS_CAP,
+  });
+  const sum = (rows: typeof deals) => sumClosedDealsTjs(rows, (d) => d.commissionAmount).tjs;
+  return { toDate: sum(deals.filter((d) => d.closedAt && d.closedAt < cut)), total: sum(deals) };
 }
 
 export interface WorkloadInsight {

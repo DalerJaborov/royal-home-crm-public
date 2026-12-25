@@ -76,6 +76,7 @@ interface DealOpts {
   realtor?: number | null;
   company?: number | null;
   soldPrice?: number | null;
+  exchangeRate?: number | null;
   showing?: boolean;
 }
 
@@ -125,6 +126,7 @@ async function makeDeal(o: DealOpts) {
       commissionCompanyAmount: o.company === undefined ? (closed ? 1500 : null) : o.company,
       soldPrice: o.soldPrice === undefined ? (closed ? 100000 : null) : o.soldPrice,
       closedAt: closed ? new Date() : null,
+      exchangeRate: closed && currency === "USD" ? (o.exchangeRate === undefined ? 11.15 : o.exchangeRate) : null,
     },
   });
   dealIds.push(deal.id);
@@ -209,6 +211,11 @@ describe("Шабнам: чтение сделок и долей", () => {
     const { deal } = await makeDeal({ agentId: agentA, stage: "COMPLETED", currency: "USD", commission: 2000, realtor: 1500, company: 500, soldPrice: 75000 });
     const card = (await read("get_deal_card").run({ dealId: deal.id }, { actor: await readActor(agentA) })) as Record<string, any>;
     expect(card.money.realtorShare).toBe("1 500 $ × 11,15 = 16 725 с.");
+    // Курс в Настройках сменился: закрытая сделка остаётся по курсу своего закрытия.
+    await setRate(9);
+    const later = (await read("get_deal_card").run({ dealId: deal.id }, { actor: await readActor(agentA) })) as Record<string, any>;
+    await setRate(11.15);
+    expect(later.money.realtorShare).toBe("1 500 $ × 11,15 = 16 725 с.");
     const tg = (await read("get_deal_card").run({ dealId: deal.id, lang: "tg" }, { actor: await readActor(agentA) })) as Record<string, any>;
     expect(tg.display).toContain("16 725 сомонӣ");
     expect(tg.display).toContain("Муомила");

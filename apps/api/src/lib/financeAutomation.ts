@@ -1,3 +1,4 @@
+import { closedDealCentsToTjs } from "@royal-home/shared";
 import { expenseCentsToTjs } from "./money.js";
 import { prisma } from "../db.js";
 import { DEAL_SALARY_AUTO_KEY_PREFIX, dealSalaryAutoKey, isDealSalaryExpense } from "./companyProfit.js";
@@ -150,13 +151,13 @@ export async function upsertSalaryExpenses(forMonth?: string): Promise<number> {
       commissionIntakeAmount: true,
       commissionIntakeAgentId: true,
       currency: true,
+      exchangeRate: true,
     },
   });
   // Раннего выхода при пустом списке НЕТ нарочно (аудит Codex 04.10.2026, №7): после
   // аннулирования последней закрытой сделки месяца список пуст, а строки «причитается»
   // этого месяца надо обнулить — см. цикл по staleRows ниже.
 
-  const money = await loadMoneyContext();
   /** Агент → причитается, В ЦЕЛЫХ СОТЫХ СОМОНИ (доли в валюте сделки приводим
    *  к отчётной). Складывать доли float'ом нельзя: это зарплата живых людей,
    *  и хвост в последних знаках уходил прямо в строку расхода. */
@@ -170,16 +171,24 @@ export async function upsertSalaryExpenses(forMonth?: string): Promise<number> {
    * видела новую сумму за закрытый период.
    */
   const fingerprintOf = new Map<string, string[]>();
-  const addShare = (agentId: string, amount: unknown, currency: string) => {
-    const cents = toCents(amount);
-    byAgent.set(agentId, (byAgent.get(agentId) ?? 0) + centsToTjs(cents, currency, money));
+  /**
+   * КУРС ЗАКРЫТИЯ (25.12.2026, №4). Доля долларовой сделки идёт в строку по курсу, записанному в сделке, и курс
+   * входит в отпечаток: поправили курс — строка пересчиталась. У старых сделок курса нет: в новую строку такая
+   * доля не входит (отчёт называет её отдельно), а уже заведённую строку агента не трогаем вовсе.
+   */
+  const withoutRate = new Set<string>();
+  const addShare = (agentId: string, cents: number, deal: { currency: string; exchangeRate: unknown }) => {
+    const tjs = closedDealCentsToTjs(deal, cents);
+    if (tjs === null && cents > 0) withoutRate.add(agentId);
+    byAgent.set(agentId, (byAgent.get(agentId) ?? 0) + (tjs ?? 0));
+    const rate = deal.currency === "USD" && Number(deal.exchangeRate ?? 0) > 0 ? `@${Number(deal.exchangeRate)}` : "";
     const parts = fingerprintOf.get(agentId) ?? [];
-    parts.push(`${currency}:${fromCents(cents)}`);
+    parts.push(`${deal.currency}:${fromCents(cents)}${rate}`);
     fingerprintOf.set(agentId, parts);
   };
   // Кому сколько по сделке — одно правило с отчётом выплат (lib/dealPayouts.ts).
   for (const d of deals) {
-    for (const share of dealShareEntries(d)) addShare(share.agentId, fromCents(share.cents), share.currency);
+    for (const share of dealShareEntries(d)) addShare(share.agentId, share.cents, d);
   }
 
   let touched = 0;
@@ -191,6 +200,7 @@ export async function upsertSalaryExpenses(forMonth?: string): Promise<number> {
         select: { id: true, deletedAt: true, amount: true, autoFingerprint: true, manualEditedAt: true },
       });
       if (existing?.deletedAt) continue;
+      if (existing && withoutRate.has(agentId)) continue;
       if (amountCents <= 0) {
         // Все доли агента за месяц обнулены (№212: директор аннулировал сделку).
         // Новую строку на ноль не заводим, а уже заведённую автоматикой —

@@ -1,9 +1,10 @@
 import type { AdLeadStats } from "@royal-home/shared";
 import { prisma } from "../../db.js";
 import { dushanbeInputToDate } from "../dushanbeTime.js";
-import { centsToTjs, fromCents, loadMoneyContext, toCents, type MoneyContext } from "../money.js";
-import { COUNTED_SHOWING_WHERE } from "../tasks.js";
+import { fromCents, loadMoneyContext, toCents, type MoneyContext } from "../money.js";
+import { conductedShowingBaseWhere } from "../conductedShowing.js";
 import { allocateCents, type AllocationItem } from "./adAllocation.js";
+import { closedDealCentsToTjs } from "@royal-home/shared";
 
 /**
  * РЕАЛЬНАЯ ЦЕНА КЛИЕНТА ПО ОБЪЯВЛЕНИЮ И ПО ОБЪЕКТУ (03.10.2026, «Реклама, волна 1»).
@@ -289,9 +290,8 @@ export async function loadLeadFacts(
   const clientIds = clients.map((c) => c.id);
   const [showings, deals, conversations, ctx] = await Promise.all([
     prisma.interaction.findMany({
-      // Тот же предикат «показ засчитывается», что и в «Отчётах», воронке и доске
-      // почёта: отменённые показы и клиенты из Корзины в счёт не идут.
-      where: { clientId: { in: clientIds }, type: "SHOWING", ...COUNTED_SHOWING_WHERE },
+      // Дошёл до показа: показ состоялся, а не только назначен (lib/conductedShowing.ts).
+      where: { clientId: { in: clientIds }, ...conductedShowingBaseWhere() },
       select: { clientId: true },
       distinct: ["clientId"],
     }),
@@ -303,6 +303,7 @@ export async function loadLeadFacts(
         commissionAmount: true,
         commissionCompanyAmount: true,
         currency: true,
+        exchangeRate: true,
       },
       take: MAX_ATTRIBUTION_CLIENTS * 2,
     }),
@@ -319,7 +320,7 @@ export async function loadLeadFacts(
   for (const d of deals) {
     // Доля компании (снапшот при закрытии); у старых сделок без снапшота — вся
     // комиссия, ровно как в adSpendReport.ts.
-    const cents = centsToTjs(toCents(d.commissionCompanyAmount ?? d.commissionAmount ?? 0), d.currency, ctx);
+    const cents = closedDealCentsToTjs(d, toCents(d.commissionCompanyAmount ?? d.commissionAmount ?? 0)) ?? 0;
     const prev = dealsBy.get(d.clientId) ?? { count: 0, cents: 0, lines: new Map() };
     prev.count += 1;
     prev.cents += cents;

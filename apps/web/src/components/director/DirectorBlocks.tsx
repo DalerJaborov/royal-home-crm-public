@@ -1,6 +1,6 @@
 import { useState, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { groupSourceRows, pluralizeRu, type DirectorAgentRow, type SourceGroupRow, type DirectorDashboardResponse, type DirectorDrillKey, type DirectorKpi } from "@royal-home/shared";
+import { dealsWithoutRateText, groupSourceRows, pluralizeRu, type DirectorAgentRow, type SourceGroupRow, type DirectorDashboardResponse, type DirectorDrillKey, type DirectorKpi } from "@royal-home/shared";
 import { RhButton, RhGroup, RhRow, RhSection } from "../look/ui";
 import { RoyalIcon } from "../look/RoyalIcon";
 import type { RoyalIconName } from "../look/royalIconData";
@@ -107,6 +107,7 @@ export function KpiBlock({ data, onDrill, canDrill }: { data: DirectorDashboardR
 /** Воронка: горизонтальные полосы, конверсия — от предыдущего шага и от заявок периода. */
 export function FunnelBlock({ data }: { data: DirectorDashboardResponse }) {
   const steps = data.funnel.steps;
+  const withoutRate = dealsWithoutRateText(data.dealsWithoutRate);
   const max = Math.max(1, ...steps.map((s) => s.count));
   return (
     <RhSection title="Воронка" id="dd-funnel">
@@ -126,6 +127,8 @@ export function FunnelBlock({ data }: { data: DirectorDashboardResponse }) {
             ))}
           </ol>
         )}
+        {data.upcomingShowings > 0 && <p className="dd-quiet">Назначено вперёд показов: {nums(data.upcomingShowings)}. В воронке только состоявшиеся.</p>}
+        {data.seesMoney && withoutRate && <p className="dd-quiet">{withoutRate}</p>}
       </div>
     </RhSection>
   );

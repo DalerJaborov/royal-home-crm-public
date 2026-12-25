@@ -108,6 +108,7 @@ export const WORDS = {
     paid: "Выплачено",
     waiting: "Ждёт выплаты",
     noRate: "Курс доллара в Настройках не задан",
+    noClosingRate: "курс доллара при закрытии не записан",
   },
   tg: {
     deal: "Муомила",
@@ -123,6 +124,7 @@ export const WORDS = {
     paid: "Пардохт шуд",
     waiting: "Интизори пардохт",
     noRate: "Қурби доллар дар Танзимот гузошта нашудааст",
+    noClosingRate: "қурби доллар ҳангоми бастан сабт нашудааст",
   },
 } as const;
 
@@ -150,10 +152,10 @@ export function usdToTjs(amount: unknown, rate: number): number {
  * Сумма с валютой и, для долларов, со строкой пересчёта:
  * «1 500 $ × 11,15 = 16 725 с.». Без курса — сумма в долларах и честная пометка.
  */
-export function moneyWithRate(amount: unknown, currency: string, rate: number | null, lang: DealLang = "ru"): string {
+export function moneyWithRate(amount: unknown, currency: string, rate: number | null, lang: DealLang = "ru", closed = false): string {
   if (amount === null || amount === undefined) return "—";
   if (currency !== "USD") return money(amount, currency, lang);
-  if (rate === null) return `${money(amount, "USD", lang)} (${WORDS[lang].noRate})`;
+  if (rate === null) return `${money(amount, "USD", lang)} (${closed ? WORDS[lang].noClosingRate : WORDS[lang].noRate})`;
   return `${money(amount, "USD", lang)} × ${groupNumber(rate, 4)} = ${money(usdToTjs(amount, rate), "TJS", lang)}`;
 }
 

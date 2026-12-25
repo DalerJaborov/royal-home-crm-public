@@ -10,7 +10,6 @@
   "components/ClientPropertyWorkspace.tsx::seller=useProperties",
   "components/ClientsTabs.tsx::{ data: counters }=useCounters",
   "components/DealDocumentsModal.tsx::documents=useDealDocuments",
-  "components/DealDocumentsModal.tsx::payoutStatus=useDealPayoutStatus",
   "components/DuplicatesModal.tsx::{ data: contactLinks }=useContactLinks",
   "components/DuplicatesModal.tsx::{ data: pendingReviews }=useDuplicateReviews",
   "components/EditorDashboard.tsx::head=useEditorQueue",
