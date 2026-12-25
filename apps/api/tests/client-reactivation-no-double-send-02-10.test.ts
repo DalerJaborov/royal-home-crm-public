@@ -32,7 +32,11 @@ const runId = Date.now();
 let clientId: string;
 let agentId: string;
 
+let wasEnabled = false;
 beforeAll(async () => {
+  const settings = await prisma.settings.upsert({ where: { id: "singleton" }, create: { id: "singleton" }, update: {} });
+  wasEnabled = settings.reactivationEnabled;
+  await prisma.settings.update({ where: { id: "singleton" }, data: { reactivationEnabled: true } });
   agentId = (
     await prisma.agent.create({
       data: { fullName: `Агент реактивации ${runId}`, phone: `+992951${String(runId).slice(-6)}`, role: "AGENT", passwordHash: "x" },
@@ -54,6 +58,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  await prisma.settings.update({ where: { id: "singleton" }, data: { reactivationEnabled: wasEnabled } });
   await prisma.interaction.deleteMany({ where: { clientId } });
   await prisma.client.deleteMany({ where: { id: clientId } });
   await prisma.agent.deleteMany({ where: { id: agentId } });

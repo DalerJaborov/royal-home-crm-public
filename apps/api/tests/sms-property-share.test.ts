@@ -12,6 +12,7 @@ import request from "supertest";
 const sent: { phone: string; text: string; clientId?: string | null; propertyId?: string | null }[] = [];
 let providerFails = false;
 let providerDryRun = false;
+let receiptFailed = false;
 
 vi.mock("../src/lib/sms/index.js", async (importOriginal) => {
   const orig = await importOriginal<typeof import("../src/lib/sms/index.js")>();
@@ -25,7 +26,8 @@ vi.mock("../src/lib/sms/index.js", async (importOriginal) => {
       const row = await prisma.smsMessage.create({
         data: { phone: orig.toSmsPhone(p.phone)!, purpose: p.purpose, text: p.text, status: providerDryRun ? "DRY_RUN" : "SENT", clientId: p.clientId ?? null, propertyId: p.propertyId ?? null, agentId: p.agentId ?? null },
       });
-      return { ok: true, id: row.id, parts: 2 };
+      if (receiptFailed) await prisma.smsMessage.update({ where: { id: row.id }, data: { status: "RESERVED" } });
+      return { ok: true, id: row.id, parts: 2, dryRun: providerDryRun, accepted: !providerDryRun, journalError: receiptFailed };
     },
   };
 });
@@ -105,6 +107,7 @@ beforeAll(async () => {
 beforeEach(() => {
   sent.length = 0;
   providerFails = false;
+  receiptFailed = false;
   providerDryRun = false;
 });
 
@@ -171,6 +174,17 @@ describe("POST /properties/:id/sms-share", () => {
     providerDryRun = false;
     expect((await share(agentToken, p.id, [c.id])).body.sent).toBe(1);
     expect(await prisma.propertyExposure.findFirst({ where: { propertyId: p.id, clientId: c.id } })).toMatchObject({ channel: "SMS", recipientId: c.id, kind: "LINK" });
+  });
+
+  it("шлюз принял СМС без квитанции — это не тестовый режим", async () => {
+    const p = await makeProperty();
+    const c = await makeClient(`+99277480${tail.slice(-4)}`, agentId);
+    receiptFailed = true;
+    const res = await share(agentToken, p.id, [c.id]);
+    expect(res.body.sent).toBe(1);
+    expect(res.body.items[0]).toMatchObject({ status: "sent", reason: expect.stringContaining("Не повторяйте") });
+    expect((await share(agentToken, p.id, [c.id])).body.sent).toBe(0);
+    expect(sent).toHaveLength(1);
   });
 
   it("ошибка вторичного журнала не превращает уже принятую шлюзом СМС в повторную отправку", async () => {

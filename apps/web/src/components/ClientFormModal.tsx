@@ -31,7 +31,7 @@ import { useAuthStore } from "../store/auth";
 import { ClientIntentConfirmation } from "./ClientIntentConfirmation";
 import { useDraftBeforeUpdate } from "../hooks/useDraftBeforeUpdate";
 import { consumeDraftBeforeUpdate } from "../lib/draftBeforeUpdate";
-import { clientDraftKind, isClientDraftUnchanged, type ClientFormDraft } from "../lib/clientFormDraft";
+import { clientFormPatch, clientDraftKind, isClientDraftUnchanged, type ClientFormDraft } from "../lib/clientFormDraft";
 import { toast } from "../store/toast";
 import type { Client } from "../types";
 
@@ -267,7 +267,7 @@ export function ClientFormModal({
   const [existingClient, setExistingClient] = useState<{ id: string; shortId: number; fullName: string } | null>(null);
   const [warning, setWarning] = useState<string | null>(null);
   const [confirmClose, setConfirmClose] = useState(false);
-  const [initialForm] = useState(() => {
+  const [initialForm, setInitialForm] = useState(() => {
     const base = toForm(client);
     // Подставляем только в пустое поле новой карточки: у правки номер уже свой,
     // и затирать его тем, что оказалось в наборщике, нельзя.
@@ -310,9 +310,10 @@ export function ClientFormModal({
   const draftKey = isEdit ? `client:${client!.id}` : `client-new:${kind}`;
   useDraftBeforeUpdate<ClientFormDraft<FormState>>(
     draftKey,
-    { version: 1, form, step, newKind },
+    { version: 1, form, step, newKind, base: initialForm },
     (draft) => {
       // A draft saved by the previous build may lack fields added since.
+      if (isEdit && draft.base) setInitialForm({ ...initialForm, ...draft.base });
       setForm({ ...initialForm, ...draft.form });
       setStep(Math.max(0, Math.min(lastStep, draft.step)));
       setNewKind(clientDraftKind(draft, kind));
@@ -420,7 +421,7 @@ export function ClientFormModal({
       // иначе убрать однажды заданный район, бюджет или заметки было бы нельзя.
       // При создании пустое поле по-прежнему просто не отправляем.
       const orNull = <T,>(v: T | undefined) => (isEdit ? (v ?? null) : v);
-      const payload = {
+      const payloadFor = (form: FormState) => ({
         // Имя при правке уходит, только если его поменяли: кому номер скрыт, тот
         // видит имя с «•» или подпись «Покупатель ПК-…», и неизменённое имя
         // переписало бы настоящее (аудит 23.09.2026, №67).
@@ -465,10 +466,10 @@ export function ClientFormModal({
         })),
         requirementsNotes: form.requirementsNotes.trim() || orNull(undefined),
         isPersonalLead: form.isPersonalLead,
-      };
-      // Проверка на дубликат — только при создании; при редактировании нет
-      // смысла предупреждать «уже есть» о самой же этой карточке.
-      const result = isEdit ? await update.mutateAsync(payload) : await create.mutateAsync({ ...payload, force });
+      });
+      const payload = payloadFor(form);
+
+      const result = isEdit ? await update.mutateAsync(clientFormPatch(payloadFor(initialForm), payload)) : await create.mutateAsync({ ...payload, force });
       const isDuplicateWarning = (r: typeof result): r is ClientDuplicateWarning => !!r && "warning" in r;
       if (isDuplicateWarning(result)) {
         setWarning(result.warning);

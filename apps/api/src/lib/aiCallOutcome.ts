@@ -207,11 +207,12 @@ export async function applyAiCallOutcome(input: AiOutcomeCandidate): Promise<boo
     // (второе ревью 17.12, п.4): уже открыта — обновляем её, а этой записи задачу не даём; нет — эта запись её и
     // несёт, с видом. Иначе у агента висели две задачи, и вторую не снимали ни разговор, ни закрытие серии.
     let redialSlotOnRecord = false;
-    if (redialPlanned && nextActionForThisRecord && nextActionDateForThisRecord) {
-      const slot = await claimAutoTaskSlot(client.id, "no_answer_retry", nextActionForThisRecord, nextActionDateForThisRecord, tx);
+    const autoRetry = !!noAnswerStep && !noAnswerStep.escalated && !input.callbackAt && !input.nextAction?.trim();
+    if (autoRetry && nextActionForThisRecord && nextActionDateForThisRecord) {
+      const slot = await claimAutoTaskSlot(client.id, "no_answer_retry", nextActionForThisRecord, nextActionDateForThisRecord, tx, input.agentId);
       redialSlotOnRecord = slot.assignToNewRecord;
     }
-    const taskOnRecord = !redialPlanned || redialSlotOnRecord;
+    const taskOnRecord = !autoRetry || redialSlotOnRecord;
     const res = await tx.interaction.updateMany({
       // updateMany с условием "outcome не занят живым исходом" — тот же приём,
       // что уникальность у CallAnalysis.create: если агент успел записать итог

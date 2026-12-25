@@ -26,7 +26,7 @@ import { customerLinesSince, isEmptyCustomerMessage } from "./customerContentful
 import { HANDOVER_ASSIGN_REASON } from "./leadReason.js";
 import {
   calendarOf, loadMustReachSettings, MUST_REACH_ABSORBED_KINDS, MUST_REACH_TASK_KIND, MUST_REACH_TEXT_PREFIX, mustReachTaskTextFrom,
-  mustReachWindow, reopenProposedMustReach, type Hours, type MustReachSettings,
+  mustReachWindow, taskAssigneeWhere, reopenProposedMustReach, type Hours, type MustReachSettings,
 } from "./mustReachTask.js";
 
 import type { ConversationMessage } from "@royal-home/shared";
@@ -159,7 +159,7 @@ export async function openMustReachDuty(input: { clientId: string; cause: MustRe
       const similar = await tx.interaction.findMany({
         // Только задачи агента карточки: чужие (консультант назвал другого, общая задача руководства) не трогаем (ревью 24.12, п.5).
         where: { clientId: client.id, autoTaskKind: { in: [...MUST_REACH_ABSORBED_KINDS] }, nextAction: { not: null }, completedAt: null, taskCancelledAt: null,
-          subjectAgentId: client.assignedAgentId },
+          ...taskAssigneeWhere(client.assignedAgentId) },
         orderBy: { createdAt: "desc" },
         select: { id: true, autoTaskKind: true, nextAction: true, nextActionDate: true },
       });
@@ -254,14 +254,6 @@ export async function markMustReachClosedByTask(db: Pick<TxClient, "mustReachDut
     data: { status: "closed", closedAt: now, closeReason: "personal_phone", closedById: actorId },
   });
   return done.count > 0;
-}
-
-/** Задачу закрыть не удалось (её уже закрыл или изменил другой запрос) — строка обязанности снова открыта. */
-export async function reopenMustReachDuty(db: Pick<TxClient, "mustReachDuty">, interactionId: string, closedAt: Date): Promise<void> {
-  await db.mustReachDuty.updateMany({
-    where: { interactionId, status: "closed", closeReason: "personal_phone", closedAt },
-    data: { status: "open", closedAt: null, closeReason: null, closedById: null },
-  });
 }
 
 /**
@@ -524,7 +516,7 @@ async function settleLiveDuties(now: Date, batch: number): Promise<number> {
   if (duties.length === 0) return 0;
   await prisma.mustReachDuty.updateMany({ where: { id: { in: duties.map((d) => d.id) } }, data: { lastCheckedAt: now } });
   const ids = [...new Set(duties.map((d) => d.clientId))];
-  const [clients, talked, inbound, anyInbound, showings, chatHeads, deleteRequests] = await Promise.all([
+  const [clients, talked, inbound, anyInbound, showings, botHeads, telegramHeads, directHeads, deleteRequests] = await Promise.all([
     prisma.client.findMany({
       where: { id: { in: ids } },
       select: { id: true, deletedAt: true, assignedAgentId: true, assignmentRefusedAt: true, assignmentRefusedByAgentId: true,
@@ -543,23 +535,31 @@ async function settleLiveDuties(now: Date, batch: number): Promise<number> {
       _max: { createdAt: true },
     }),
     prisma.botConversation.findMany({ where: { clientId: { in: ids } }, select: { id: true, clientId: true, updatedAt: true } }),
+    prisma.telegramConversation.findMany({ where: { clientId: { in: ids } }, select: { id: true, clientId: true, updatedAt: true } }),
+    prisma.telegramDirectConversation.findMany({ where: { clientId: { in: ids } }, select: { id: true, clientId: true, updatedAt: true } }),
     prisma.clientDeleteRequest.groupBy({ by: ["clientId"], where: { clientId: { in: ids }, status: { in: ["PENDING", "APPROVED"] } }, _max: { createdAt: true } }),
   ]);
   // Переписку читаем, только если она менялась после прошлой проверки этой обязанности (минута запаса на часы).
   const checkedAt = new Map(duties.map((d) => [d.clientId, d.lastCheckedAt]));
-  const changedChats = chatHeads.filter((c) => {
-    const last = c.clientId ? checkedAt.get(c.clientId) : null;
-    return !last || c.updatedAt.getTime() >= last.getTime() - 60_000;
-  });
-  const chats = changedChats.length
-    ? await prisma.botConversation.findMany({ where: { id: { in: changedChats.map((c) => c.id) } }, select: { clientId: true, messages: true } })
-    : [];
+  const history = (heads: typeof botHeads) => {
+    const ids = heads.filter(c => {
+      const last = c.clientId ? checkedAt.get(c.clientId) : null;
+      return !last || c.updatedAt.getTime() >= last.getTime() - 60_000;
+    }).map(c => c.id);
+    return { where: { id: { in: ids } }, select: { clientId: true, messages: true } } as const;
+  };
+  // 25.12.2026 — ответ засчитываем только внутри одного диалога.
+  const chats = (await Promise.all([
+    prisma.botConversation.findMany(history(botHeads)),
+    prisma.telegramConversation.findMany(history(telegramHeads)),
+    prisma.telegramDirectConversation.findMany(history(directHeads)),
+  ])).flat();
   const byClient = new Map(clients.map((c) => [c.id, c]));
   const inboundAt = new Map(inbound.map((r) => [r.clientId as string, r._max.startedAt]));
   const lastCallAt = new Map(anyInbound.map((r) => [r.clientId as string, r._max.startedAt]));
   const showingAt = new Map(showings.map((r) => [r.clientId, r._max.createdAt]));
   const deleteAt = new Map(deleteRequests.map((r) => [r.clientId, r._max.createdAt]));
-  const hasBotChat = new Set(chatHeads.map((c) => c.clientId).filter((id): id is string => !!id));
+  const hasBotChat = new Set(botHeads.map((c) => c.clientId).filter((id): id is string => !!id));
   const chatsBy = new Map<string, unknown[]>();
   for (const c of chats) if (c.clientId) chatsBy.set(c.clientId, [...(chatsBy.get(c.clientId) ?? []), c.messages]);
 

@@ -53,7 +53,7 @@ export interface ReactivationTickResult {
 export function reactivationCandidateWhere(cutoff: Date): Prisma.ClientWhereInput {
   return {
     AND: [
-      { deletedAt: null, reactivationOfferedToAgentId: null, status: { notIn: ["DEAL_CLOSED", "ARCHIVED"] }, createdAt: { lt: cutoff } },
+      { deletedAt: null, assignmentCompletedAt: null, reactivationOfferedToAgentId: null, status: { notIn: ["DEAL_CLOSED", "ARCHIVED"] }, createdAt: { lt: cutoff } },
       noContactSinceWhere(cutoff),
     ],
   };
@@ -68,6 +68,13 @@ export function reactivationCutoff(afterDays: number | null | undefined, now: Da
  *  однажды может вписать «2000» вместо «20»): реактивация не имеет права стать
  *  спам-рассылкой по всей базе за один тик. */
 const MAX_BATCH_SIZE = 200;
+
+export async function releaseReactivationAttempt(clientId: string, reservedAt: Date) {
+  await prisma.client.updateMany({
+    where: { id: clientId, reactivationAttemptAt: reservedAt },
+    data: { reactivationAttemptAt: null },
+  });
+}
 
 export async function runReactivationCampaignTick(now: Date = new Date()): Promise<ReactivationTickResult> {
   const settings = await prisma.settings.findUnique({
@@ -128,14 +135,22 @@ export async function runReactivationCampaignTick(now: Date = new Date()): Promi
 
   let enqueued = 0;
   for (const client of eligible) {
+    // 25.12.2026 — задание может стартовать сразу. Снимаем только свою бронь.
+    const claim = await prisma.client.updateMany({
+      where: { id: client.id, AND: [reactivationCandidateWhere(cutoff), notRecentlyOffered] },
+      data: { reactivationAttemptAt: now },
+    });
+    if (!claim.count) continue;
     const result = await enqueueBackgroundJob({
       type: "client-reactivation",
-      payload: { clientId: client.id, weekKey },
+      payload: { clientId: client.id, weekKey, reservedAt: now.toISOString() },
       maxAttempts: 5,
       dedupeKey: `reactivation:${client.id}:${weekKey}`,
     });
-    if (!result.enqueued) continue;
-    await prisma.client.update({ where: { id: client.id }, data: { reactivationAttemptAt: now } });
+    if (!result.enqueued) {
+      await releaseReactivationAttempt(client.id, now);
+      continue;
+    }
     enqueued += 1;
   }
   return { enqueued, skipped: null };
