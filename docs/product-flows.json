@@ -2,7 +2,7 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 835,
-  "forks": 4875,
+  "forks": 4874,
   "mounts": 93,
   "cron": 176,
   "jobs": 40,
@@ -4789,6 +4789,14 @@
           "зовёт closeStreamsForAgent()"
          ],
          "c": []
+        },
+        {
+         "k": "do",
+         "t": "await releaseIncomingExtension(deleted);",
+         "a": [
+          "зовёт releaseIncomingExtension()"
+         ],
+         "c": []
         }
        ]
       },
@@ -4893,7 +4901,7 @@
       },
       {
        "k": "do",
-       "t": "const target = await prisma.agent.findUnique({ where: { id: targetId }, select: { id: true, phone: true, role…",
+       "t": "const target = await prisma.agent.findUnique({ where: { id: targetId }, select: { id: true, fullName: true, s…",
        "a": [
         "читает в базе: agent"
        ],
@@ -5186,6 +5194,14 @@
        "c": []
       },
       {
+       "k": "do",
+       "t": "const released = target.sipExtension && target.sipExtension !== agent.sipExtension ? releaseIncomingExtension…",
+       "a": [
+        "зовёт releaseIncomingExtension()"
+       ],
+       "c": []
+      },
+      {
        "k": "if",
        "t": "typeof rest.sharePostTelegram === \"boolean\"",
        "a": [],
@@ -5255,7 +5271,7 @@
       },
       {
        "k": "if",
-       "t": "rest.sipExtension !== undefined || rest.phone !== undefined",
+       "t": "rest.sipExtension !== undefined || rest.phone !== undefined || rest.takesUnknownCalls !== undefined",
        "a": [],
        "c": [
         {
@@ -5285,7 +5301,7 @@
       },
       {
        "k": "if",
-       "t": "rest.takesUnknownCalls !== undefined",
+       "t": "!released && (rest.takesUnknownCalls !== undefined || (rest.sipExtension !== undefined && !target.sipExtensio…",
        "a": [],
        "c": [
         {
@@ -5293,14 +5309,6 @@
          "t": "void ensureAgentsInIncomingQueue().catch(()",
          "a": [
           "зовёт ensureAgentsInIncomingQueue()"
-         ],
-         "c": []
-        },
-        {
-         "k": "do",
-         "t": "void syncAgentMobileFallback(targetId).catch(()",
-         "a": [
-          "зовёт syncAgentMobileFallback()"
          ],
          "c": []
         }
@@ -10251,15 +10259,15 @@
     },
     {
      "k": "do",
-     "t": "const myExtension = seesEveryone ? null : (await prisma.agent.findUnique({ where: { id: me.id }, select: { si…",
+     "t": "const outWhere: Prisma.InteractionWhereInput = { type: \"CALL\", incomingCalls: { none: {} }, ...visibleInterac…",
      "a": [
-      "читает в базе: agent"
+      "зовёт visibleInteractionWhere()"
      ],
      "c": []
     },
     {
      "k": "do",
-     "t": "const mine = ownIncomingCallsOr(me.id, myExtension);",
+     "t": "const mine = ownIncomingCallsOr(me.id);",
      "a": [
       "зовёт ownIncomingCallsOr()"
      ],
@@ -10271,14 +10279,6 @@
      "a": [
       "читает в базе: interaction",
       "читает в базе: incomingCall"
-     ],
-     "c": []
-    },
-    {
-     "k": "do",
-     "t": "const operators = extensions.length ? await prisma.agent.findMany({ where: { sipExtension: { in: extensions }…",
-     "a": [
-      "читает в базе: agent"
      ],
      "c": []
     },
@@ -10416,14 +10416,6 @@
      "a": [
       "читает в базе: incomingCall",
       "считает в базе: incomingCall"
-     ],
-     "c": []
-    },
-    {
-     "k": "do",
-     "t": "const operators = extensions.length ? await prisma.agent.findMany({ where: { sipExtension: { in: extensions }…",
-     "a": [
-      "читает в базе: agent"
      ],
      "c": []
     },
@@ -10829,6 +10821,21 @@
     },
     {
      "k": "if",
+     "t": "parsedFilters.data.outgoing === \"1\"",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "where.incomingCalls = { none: {} };",
+       "a": [
+        "дословно из кода"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "if",
      "t": "agentId",
      "a": [],
      "c": [
@@ -10901,6 +10908,14 @@
      "t": "const clientLabels = await loadClientDisplayLabels(items.map((i)",
      "a": [
       "зовёт loadClientDisplayLabels()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "const incomingIds = await incomingInteractionIds(items.map(i",
+     "a": [
+      "зовёт incomingInteractionIds()"
      ],
      "c": []
     },
@@ -11762,16 +11777,8 @@
        "c": []
       },
       {
-       "k": "do",
-       "t": "const knownTail = requestedTail === phoneTail(client.phone) || requestedTail === phoneTail(client.whatsappPho…",
-       "a": [
-        "зовёт phoneTail()"
-       ],
-       "c": []
-      },
-      {
        "k": "if",
-       "t": "!knownTail && !matchesExtra",
+       "t": "!cardHasPhone(client, requestedPhone)",
        "a": [],
        "c": [
         {
@@ -23802,7 +23809,7 @@
    "tree": [
     {
      "k": "do",
-     "t": "const agent = await prisma.agent.findUnique({ where: { id: req.agent!.id }, select: { sectionsSeenAt: true, s…",
+     "t": "const agent = await prisma.agent.findUnique({ where: { id: req.agent!.id }, select: { sectionsSeenAt: true },…",
      "a": [
       "читает в базе: agent"
      ],
@@ -94950,7 +94957,7 @@
          "c": [
           {
            "k": "do",
-           "t": "await prisma.backgroundJob .updateMany({ where: { id: { in: postponed.map((j)",
+           "t": "await prisma.backgroundJob .updateMany({ where: { OR: postponed.map(activeLease) }, data: { status: \"PENDING\"…",
            "a": [
             "меняет в базе: backgroundJob"
            ],
@@ -94975,7 +94982,7 @@
              "c": [
               {
                "k": "do",
-               "t": "await prisma.backgroundJob .updateMany({ where: { id: { in: rest.map((j)",
+               "t": "await prisma.backgroundJob .updateMany({ where: { OR: rest.map(activeLease) }, data: { status: \"PENDING\", loc…",
                "a": [
                 "меняет в базе: backgroundJob"
                ],
@@ -95933,6 +95940,21 @@
           },
           {
            "k": "if",
+           "t": "open && (decision.kind === \"recover\" || decision.kind === \"close\")",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "await resolveCriticalAlarmInTransaction(tx, `bot-silence-${open.id}`, now, \"Эпизод закрыт\");",
+             "a": [
+              "зовёт resolveCriticalAlarmInTransaction()"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
            "t": "decision.kind === \"recover\" && open",
            "a": [],
            "c": [
@@ -96221,9 +96243,9 @@
            "c": [
             {
              "k": "do",
-             "t": "return { ok: false, reason: `разговоров пока мало (${analyses.length})` };",
+             "t": "return cronSkipped(\"hours\", \"мало разговоров\", { ok: false, reason: `разговоров пока мало (${analyses.length}…",
              "a": [
-              "дословно из кода"
+              "зовёт cronSkipped()"
              ],
              "c": []
             }
@@ -96236,9 +96258,9 @@
            "c": [
             {
              "k": "do",
-             "t": "return { ok: false, reason: \"модель не ответила\" };",
+             "t": "markCronTickFailed(\"Разбор разговоров\", \"модель не ответила\");",
              "a": [
-              "дословно из кода"
+              "зовёт markCronTickFailed()"
              ],
              "c": []
             }
@@ -96251,9 +96273,9 @@
            "c": [
             {
              "k": "do",
-             "t": "return { ok: false, reason: \"выводов нет\" };",
+             "t": "return cronSkipped(\"hours\", \"выводов нет\", { ok: false, reason: \"выводов нет\" });",
              "a": [
-              "дословно из кода"
+              "зовёт cronSkipped()"
              ],
              "c": []
             }
@@ -96274,6 +96296,14 @@
          "t": "если сорвалось",
          "a": [],
          "c": [
+          {
+           "k": "do",
+           "t": "markCronTickFailed(\"Разбор разговоров\", err);",
+           "a": [
+            "зовёт markCronTickFailed()"
+           ],
+           "c": []
+          },
           {
            "k": "do",
            "t": "void logSystemError(\"ai\", `Ночной разбор разговоров не удался: ${describeError(err)}`);",
@@ -100199,7 +100229,7 @@
          "c": [
           {
            "k": "do",
-           "t": "await prisma.backgroundJob.updateMany({ where: { id: job.id, status: \"RUNNING\" }, data: { status: \"PENDING\", …",
+           "t": "await prisma.backgroundJob.updateMany({ where: activeLease(job), data: { status: \"PENDING\", lockedAt: null, l…",
            "a": [
             "меняет в базе: backgroundJob"
            ],
@@ -100291,7 +100321,7 @@
          "c": [
           {
            "k": "do",
-           "t": "await prisma.backgroundJob.updateMany({ where: { id: job.id, status: \"RUNNING\" }, data: { status: \"PENDING\", …",
+           "t": "await prisma.backgroundJob.updateMany({ where: activeLease(job), data: { status: \"PENDING\", lockedAt: null, l…",
            "a": [
             "меняет в базе: backgroundJob"
            ],
@@ -100538,7 +100568,7 @@
          "c": [
           {
            "k": "do",
-           "t": "await prisma.backgroundJob.updateMany({ where: { id: job.id, status: \"RUNNING\" }, data: { status: \"PENDING\", …",
+           "t": "await prisma.backgroundJob.updateMany({ where: activeLease(job), data: { status: \"PENDING\", lockedAt: null, l…",
            "a": [
             "меняет в базе: backgroundJob"
            ],
@@ -101794,27 +101824,12 @@
            "c": [
             {
              "k": "if",
-             "t": "item.urgent && item.feedAt && Date.now() - startedAt > DELIVERY_BUDGET_MS",
-             "a": [],
-             "c": [
-              {
-               "k": "do",
-               "t": "continue;",
-               "a": [
-                "переходит к следующему"
-               ],
-               "c": []
-              }
-             ]
-            },
-            {
-             "k": "if",
              "t": "item.urgent && (await supersededByNewer(item))",
              "a": [],
              "c": [
               {
                "k": "do",
-               "t": "await prisma.pendingDirectorAlert.update({ where: { id: item.id }, data: { sentAt: now, deliveredVia: \"supers…",
+               "t": "await prisma.pendingDirectorAlert.updateMany({ where: available, data: { sentAt: now, deliveredVia: \"supersed…",
                "a": [
                 "меняет в базе: pendingDirectorAlert"
                ],
@@ -101842,7 +101857,7 @@
                "c": [
                 {
                  "k": "do",
-                 "t": "await prisma.pendingDirectorAlert.update({ where: { id: item.id }, data: { sentAt: now, ...(item.urgent ? { d…",
+                 "t": "await prisma.pendingDirectorAlert.updateMany({ where: available, data: { sentAt: now, ...(item.urgent ? { del…",
                  "a": [
                   "меняет в базе: pendingDirectorAlert"
                  ],
@@ -101872,9 +101887,33 @@
                "c": [
                 {
                  "k": "do",
-                 "t": "await createNotifications(recipients, { kind: item.kind ?? \"oversight\", level: notificationLevelOf(item.kind,…",
+                 "t": "const written = await prisma.$transaction(async (tx)",
                  "a": [
-                  "зовёт createNotifications()"
+                  "всё внутри — одной транзакцией",
+                  "меняет в базе: pendingDirectorAlert"
+                 ],
+                 "c": []
+                },
+                {
+                 "k": "if",
+                 "t": "!written",
+                 "a": [],
+                 "c": [
+                  {
+                   "k": "do",
+                   "t": "continue;",
+                   "a": [
+                    "переходит к следующему"
+                   ],
+                   "c": []
+                  }
+                 ]
+                },
+                {
+                 "k": "do",
+                 "t": "publishNotificationNew(recipients);",
+                 "a": [
+                  "зовёт publishNotificationNew()"
                  ],
                  "c": []
                 }
@@ -101889,7 +101928,7 @@
                  "k": "do",
                  "t": "const push = (to: string[])",
                  "a": [
-                  "push-уведомление"
+                  "зовёт sendDevicePushToAgents()"
                  ],
                  "c": []
                 },
@@ -101908,7 +101947,7 @@
                  "c": [
                   {
                    "k": "do",
-                   "t": "if (await deliverUrgent(item, recipients, (id) => push([id]), now, sendTelegram)) sent++;",
+                   "t": "if (Date.now() - startedAt >= DELIVERY_BUDGET_MS) continue;",
                    "a": [
                     "дословно из кода"
                    ],
@@ -101916,7 +101955,7 @@
                   },
                   {
                    "k": "do",
-                   "t": "continue;",
+                   "t": "if (await deliverUrgent(item, recipients, (id) => push([id]), clock, sendTelegram)) sent++;",
                    "a": [
                     "дословно из кода"
                    ],
@@ -101931,7 +101970,7 @@
                  "c": [
                   {
                    "k": "do",
-                   "t": "await prisma.pendingDirectorAlert.update({ where: { id: item.id }, data: { feedAt: item.feedAt ?? now, sentAt…",
+                   "t": "await prisma.pendingDirectorAlert.updateMany({ where: available, data: { sentAt: clock(), deliveredVia: \"bell…",
                    "a": [
                     "дословно из кода"
                    ],
@@ -101954,14 +101993,6 @@
                  "c": [
                   {
                    "k": "do",
-                   "t": "pushNow = false;",
-                   "a": [
-                    "дословно из кода"
-                   ],
-                   "c": []
-                  },
-                  {
-                   "k": "do",
                    "t": "holdUntil = quietHoursEndAfter(now);",
                    "a": [
                     "дословно из кода"
@@ -101977,7 +102008,7 @@
                  "c": [
                   {
                    "k": "do",
-                   "t": "const own = await prisma.pendingDirectorAlert.updateMany({ where: { id: item.id, sentAt: null }, data: { feed…",
+                   "t": "const own = await prisma.pendingDirectorAlert.updateMany({ where: { id: item.id, sentAt: null }, data: { sent…",
                    "a": [
                     "дословно из кода"
                    ],
@@ -101998,12 +102029,19 @@
              ]
             },
             {
-             "k": "do",
-             "t": "await prisma.pendingDirectorAlert.update({ where: { id: item.id }, data: pushNow ? { feedAt: item.feedAt ?? n…",
-             "a": [
-              "меняет в базе: pendingDirectorAlert"
-             ],
-             "c": []
+             "k": "if",
+             "t": "holdUntil || !recipients.length",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "await prisma.pendingDirectorAlert.updateMany({ where: available, data: holdUntil ? { nextPushAt: holdUntil } …",
+               "a": [
+                "меняет в базе: pendingDirectorAlert"
+               ],
+               "c": []
+              }
+             ]
             }
            ]
           },
@@ -102027,7 +102065,7 @@
              "c": [
               {
                "k": "do",
-               "t": "await prisma.pendingDirectorAlert.update({ where: { id: item.id }, data: { sentAt: now, ...(item.urgent ? { d…",
+               "t": "await prisma.pendingDirectorAlert.updateMany({ where: available, data: { sentAt: now, ...(item.urgent ? { del…",
                "a": [
                 "меняет в базе: pendingDirectorAlert"
                ],
@@ -114296,6 +114334,21 @@
            ]
           },
           {
+           "k": "if",
+           "t": "client && !cardHasPhone(client, row.phone)",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "await closeRow(row.id, \"skipped\", \"phone_changed\");",
+             "a": [
+              "зовёт closeRow()"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
            "k": "do",
            "t": "const dialed = await dialOperatorThenClient({ operator, phone: row.phone, client, topic: \"пропущенный звонок,…",
            "a": [
@@ -116406,7 +116459,7 @@
          "c": [
           {
            "k": "do",
-           "t": "await prisma.backgroundJob.updateMany({ where: { id: job.id, status: \"RUNNING\" }, data: { status: \"PENDING\", …",
+           "t": "await prisma.backgroundJob.updateMany({ where: activeLease(job), data: { status: \"PENDING\", lockedAt: null, l…",
            "a": [
             "меняет в базе: backgroundJob"
            ],
@@ -116498,7 +116551,7 @@
          "c": [
           {
            "k": "do",
-           "t": "await prisma.backgroundJob.updateMany({ where: { id: job.id, status: \"RUNNING\" }, data: { status: \"PENDING\", …",
+           "t": "await prisma.backgroundJob.updateMany({ where: activeLease(job), data: { status: \"PENDING\", lockedAt: null, l…",
            "a": [
             "меняет в базе: backgroundJob"
            ],
@@ -125944,7 +125997,7 @@
          "c": [
           {
            "k": "do",
-           "t": "return { ok: false, error: \"Связь с сайтом не настроена. Обратитесь к администратору.\", notConfigured: true };",
+           "t": "return cronSkipped<SiteStatsResult>(\"off\", \"сайт не настроен\", { ok: false, error: \"Связь с сайтом не настрое…",
            "a": [
             "дословно из кода"
            ],
@@ -125987,13 +126040,21 @@
            "c": [
             {
              "k": "do",
-             "t": "return { ok: false, error: err.message, siteNotDeployed: true };",
+             "t": "return cronSkipped<SiteStatsResult>(\"off\", \"ожидание выката сайта\", { ok: false, error: err.message, siteNotD…",
              "a": [
               "дословно из кода"
              ],
              "c": []
             }
            ]
+          },
+          {
+           "k": "do",
+           "t": "markCronTickFailed(\"Статистика сайта\", err);",
+           "a": [
+            "зовёт markCronTickFailed()"
+           ],
+           "c": []
           }
          ]
         }
@@ -138488,7 +138549,7 @@
          "k": "do",
          "t": "return withInvestigationPrivacy(privateJob, async ()",
          "a": [
-          "создаёт в базе: backgroundJob",
+          "пробрасывает ошибку дальше",
           "меняет в базе: backgroundJob",
           "запись в журнал ошибок"
          ],
@@ -138522,12 +138583,34 @@
            "a": [],
            "c": [
             {
-             "k": "do",
-             "t": "await prisma.backgroundJob.create({ data });",
-             "a": [
-              "создаёт в базе: backgroundJob"
-             ],
-             "c": []
+             "k": "if",
+             "t": "input.coalesceLatest && input.dedupeKey",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "await enqueueLatest(db, { type: input.type, dedupeKey: input.dedupeKey, maxAttempts: input.maxAttempts, paylo…",
+               "a": [
+                "зовёт enqueueLatest()"
+               ],
+               "c": []
+              }
+             ]
+            },
+            {
+             "k": "else",
+             "t": "иначе",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "await db.backgroundJob.create({ data });",
+               "a": [
+                "дословно из кода"
+               ],
+               "c": []
+              }
+             ]
             }
            ]
           },
@@ -138536,6 +138619,21 @@
            "t": "если сорвалось",
            "a": [],
            "c": [
+            {
+             "k": "if",
+             "t": "tx",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "throw err;",
+               "a": [
+                "пробрасывает ошибку дальше"
+               ],
+               "c": []
+              }
+             ]
+            },
             {
              "k": "if",
              "t": "(err as { code?: string }).code !== \"P2002\" || !input.dedupeKey",
@@ -141053,7 +141151,7 @@
      "c": [
       {
        "k": "do",
-       "t": "await fs.rm(path.join(uploadsDir, \"video\", path.basename(property.clipVideoUrl)), { force: true });",
+       "t": "await fs.rm(path.join(uploadsDir, \"video\", path.basename(property.clipVideoUrl)), { force: true }).catch(repo…",
        "a": [
         "дословно из кода"
        ],
@@ -141068,113 +141166,98 @@
      "c": [
       {
        "k": "do",
-       "t": "await logSystemError( \"storage\", `Сжатие видео объекта ${payload.propertyId} не удалось после всех попыток — …",
+       "t": "const failed = await prisma.property .updateMany({ where: { id: payload.propertyId, clipVideoStatus: \"PROCESS…",
        "a": [
-        "запись в журнал ошибок"
+        "меняет в базе: property"
        ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "failed.count",
+       "a": [],
        "c": [
         {
          "k": "do",
-         "t": "message = maskPhoneNumbersInText(String(message));",
+         "t": "await logSystemError(\"storage\", `Сжатие видео объекта ${payload.propertyId} не удалось после всех попыток`);",
          "a": [
-          "зовёт maskPhoneNumbersInText()"
+          "запись в журнал ошибок"
          ],
-         "c": []
-        },
-        {
-         "k": "do",
-         "t": "message = redactSecretsInText(message);",
-         "a": [
-          "зовёт redactSecretsInText()"
-         ],
-         "c": []
-        },
-        {
-         "k": "if",
-         "t": "context && (context.url || context.stack)",
-         "a": [],
          "c": [
           {
            "k": "do",
-           "t": "context = { ...context, url: redactSecretsInText(context.url), stack: redactSecretsInText(context.stack) };",
+           "t": "message = maskPhoneNumbersInText(String(message));",
            "a": [
-            "зовёт redactSecretsInText()"
-           ],
-           "c": []
-          }
-         ]
-        },
-        {
-         "k": "if",
-         "t": "isPrivateOperation()",
-         "a": [],
-         "c": [
-          {
-           "k": "do",
-           "t": "source = \"investigation\";",
-           "a": [
-            "дословно из кода"
-           ],
-           "c": []
-          }
-         ]
-        },
-        {
-         "k": "if",
-         "t": "source === \"investigation\"",
-         "a": [],
-         "c": [
-          {
-           "k": "do",
-           "t": "context = { ...context, silent: true };",
-           "a": [
-            "дословно из кода"
-           ],
-           "c": []
-          }
-         ]
-        },
-        {
-         "k": "if",
-         "t": "isShuttingDown()",
-         "a": [],
-         "c": [
-          {
-           "k": "do",
-           "t": "console.log(`[shutdown] запись в журнал ошибок пропущена при остановке (${source}): ${String(message).slice(0…",
-           "a": [
-            "пишет строку в журнал сервера"
+            "зовёт maskPhoneNumbersInText()"
            ],
            "c": []
           },
           {
            "k": "do",
-           "t": "return;",
+           "t": "message = redactSecretsInText(message);",
            "a": [
-            "дальше не идёт, ничего не меняя"
-           ],
-           "c": []
-          }
-         ]
-        },
-        {
-         "k": "try",
-         "t": "пробует",
-         "a": [],
-         "c": [
-          {
-           "k": "do",
-           "t": "const recent = await prisma.errorLog.findFirst({ where: { source, ...sameKind, ...(scope ? { message: { conta…",
-           "a": [
-            "читает в базе: errorLog"
+            "зовёт redactSecretsInText()"
            ],
            "c": []
           },
           {
            "k": "if",
-           "t": "recent",
+           "t": "context && (context.url || context.stack)",
            "a": [],
            "c": [
+            {
+             "k": "do",
+             "t": "context = { ...context, url: redactSecretsInText(context.url), stack: redactSecretsInText(context.stack) };",
+             "a": [
+              "зовёт redactSecretsInText()"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "isPrivateOperation()",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "source = \"investigation\";",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "source === \"investigation\"",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "context = { ...context, silent: true };",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "isShuttingDown()",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "console.log(`[shutdown] запись в журнал ошибок пропущена при остановке (${source}): ${String(message).slice(0…",
+             "a": [
+              "пишет строку в журнал сервера"
+             ],
+             "c": []
+            },
             {
              "k": "do",
              "t": "return;",
@@ -141186,82 +141269,104 @@
            ]
           },
           {
-           "k": "do",
-           "t": "const everSeen = await prisma.errorLog.findFirst({ where: { source, ...sameKind }, select: { id: true }, });",
-           "a": [
-            "читает в базе: errorLog"
-           ],
-           "c": []
-          },
-          {
-           "k": "do",
-           "t": "await prisma.errorLog.create({ data: { source, message: text, dedupKey: explicitKey, url: context?.url?.slice…",
-           "a": [
-            "создаёт в базе: errorLog"
-           ],
-           "c": []
-          },
-          {
-           "k": "if",
-           "t": "!context?.quietPult",
+           "k": "try",
+           "t": "пробует",
            "a": [],
            "c": [
             {
              "k": "do",
-             "t": "requestPultSnapshot();",
+             "t": "const recent = await prisma.errorLog.findFirst({ where: { source, ...sameKind, ...(scope ? { message: { conta…",
              "a": [
-              "зовёт requestPultSnapshot()"
+              "читает в базе: errorLog"
              ],
              "c": []
+            },
+            {
+             "k": "if",
+             "t": "recent",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "return;",
+               "a": [
+                "дальше не идёт, ничего не меняя"
+               ],
+               "c": []
+              }
+             ]
+            },
+            {
+             "k": "do",
+             "t": "const everSeen = await prisma.errorLog.findFirst({ where: { source, ...sameKind }, select: { id: true }, });",
+             "a": [
+              "читает в базе: errorLog"
+             ],
+             "c": []
+            },
+            {
+             "k": "do",
+             "t": "await prisma.errorLog.create({ data: { source, message: text, dedupKey: explicitKey, url: context?.url?.slice…",
+             "a": [
+              "создаёт в базе: errorLog"
+             ],
+             "c": []
+            },
+            {
+             "k": "if",
+             "t": "!context?.quietPult",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "requestPultSnapshot();",
+               "a": [
+                "зовёт requestPultSnapshot()"
+               ],
+               "c": []
+              }
+             ]
+            },
+            {
+             "k": "if",
+             "t": "!everSeen && !context?.silent",
+             "a": [],
+             "c": [
+              {
+               "k": "try",
+               "t": "пробует",
+               "a": [],
+               "c": []
+              },
+              {
+               "k": "catch",
+               "t": "если сорвалось",
+               "a": [],
+               "c": []
+              }
+             ]
             }
            ]
           },
           {
-           "k": "if",
-           "t": "!everSeen && !context?.silent",
+           "k": "catch",
+           "t": "если сорвалось",
            "a": [],
            "c": [
             {
-             "k": "try",
-             "t": "пробует",
-             "a": [],
-             "c": []
-            },
-            {
-             "k": "catch",
-             "t": "если сорвалось",
-             "a": [],
+             "k": "do",
+             "t": "console.error(`[systemError] ${source}: ${String(message).slice(0, 1000)} (запись в журнал не удалась: ${err …",
+             "a": [
+              "пишет строку в журнал сервера"
+             ],
              "c": []
             }
            ]
           }
-         ]
-        },
-        {
-         "k": "catch",
-         "t": "если сорвалось",
-         "a": [],
-         "c": [
-          {
-           "k": "do",
-           "t": "console.error(`[systemError] ${source}: ${String(message).slice(0, 1000)} (запись в журнал не удалась: ${err …",
-           "a": [
-            "пишет строку в журнал сервера"
-           ],
-           "c": []
-          }
-         ]
+         ],
+         "from": "logSystemError() — apps/api/src/lib/systemError.ts"
         }
-       ],
-       "from": "logSystemError() — apps/api/src/lib/systemError.ts"
-      },
-      {
-       "k": "do",
-       "t": "await prisma.property .updateMany({ where: { id: payload.propertyId, clipVideoStatus: \"PROCESSING\", OR: [{ cl…",
-       "a": [
-        "меняет в базе: property"
-       ],
-       "c": []
+       ]
       }
      ]
     }
@@ -148795,7 +148900,7 @@
    "tree": [
     {
      "k": "do",
-     "t": "await deliverPushToAgents(payload.agentIds, payload.payload as Parameters<typeof deliverPushToAgents>[1]);",
+     "t": "await deliverPushToAgents(payload.agentIds, payload.payload as Parameters<typeof deliverPushToAgents>[1], { r…",
      "a": [
       "зовёт deliverPushToAgents()"
      ],
@@ -149813,302 +149918,15 @@
      "from": "geocodeAddress() — apps/api/src/lib/geocode.ts"
     },
     {
-     "k": "if",
-     "t": "!result",
-     "a": [],
-     "c": [
-      {
-       "k": "do",
-       "t": "const active = candidates.length ? new Set((await prisma.agent.findMany({ where: { id: { in: candidates }, is…",
-       "a": [
-        "читает в базе: agent"
-       ],
-       "c": []
-      },
-      {
-       "k": "do",
-       "t": "const told = owner ? await sendPushToAgents([owner], { kind: \"task\", title: `Объект №${property.shortId}: пос…",
-       "a": [
-        "push-уведомление"
-       ],
-       "c": [
-        {
-         "k": "do",
-         "t": "return sendPushToAgentsMasked(agentIds, payload, true);",
-         "a": [
-          "push-уведомление"
-         ],
-         "c": []
-        }
-       ],
-       "from": "sendPushToAgents() — apps/api/src/push.ts"
-      },
-      {
-       "k": "if",
-       "t": "!told",
-       "a": [],
-       "c": [
-        {
-         "k": "do",
-         "t": "await logSystemError( \"geocode\", `Адрес объекта №${property.shortId} не найден ни в справочнике домов, ни в N…",
-         "a": [
-          "запись в журнал ошибок"
-         ],
-         "c": [
-          {
-           "k": "do",
-           "t": "message = maskPhoneNumbersInText(String(message));",
-           "a": [
-            "зовёт maskPhoneNumbersInText()"
-           ],
-           "c": []
-          },
-          {
-           "k": "do",
-           "t": "message = redactSecretsInText(message);",
-           "a": [
-            "зовёт redactSecretsInText()"
-           ],
-           "c": []
-          },
-          {
-           "k": "if",
-           "t": "context && (context.url || context.stack)",
-           "a": [],
-           "c": [
-            {
-             "k": "do",
-             "t": "context = { ...context, url: redactSecretsInText(context.url), stack: redactSecretsInText(context.stack) };",
-             "a": [
-              "зовёт redactSecretsInText()"
-             ],
-             "c": []
-            }
-           ]
-          },
-          {
-           "k": "if",
-           "t": "isPrivateOperation()",
-           "a": [],
-           "c": [
-            {
-             "k": "do",
-             "t": "source = \"investigation\";",
-             "a": [
-              "дословно из кода"
-             ],
-             "c": []
-            }
-           ]
-          },
-          {
-           "k": "if",
-           "t": "source === \"investigation\"",
-           "a": [],
-           "c": [
-            {
-             "k": "do",
-             "t": "context = { ...context, silent: true };",
-             "a": [
-              "дословно из кода"
-             ],
-             "c": []
-            }
-           ]
-          },
-          {
-           "k": "if",
-           "t": "isShuttingDown()",
-           "a": [],
-           "c": [
-            {
-             "k": "do",
-             "t": "console.log(`[shutdown] запись в журнал ошибок пропущена при остановке (${source}): ${String(message).slice(0…",
-             "a": [
-              "пишет строку в журнал сервера"
-             ],
-             "c": []
-            },
-            {
-             "k": "do",
-             "t": "return;",
-             "a": [
-              "дальше не идёт, ничего не меняя"
-             ],
-             "c": []
-            }
-           ]
-          },
-          {
-           "k": "try",
-           "t": "пробует",
-           "a": [],
-           "c": [
-            {
-             "k": "do",
-             "t": "const recent = await prisma.errorLog.findFirst({ where: { source, ...sameKind, ...(scope ? { message: { conta…",
-             "a": [
-              "читает в базе: errorLog"
-             ],
-             "c": []
-            },
-            {
-             "k": "if",
-             "t": "recent",
-             "a": [],
-             "c": [
-              {
-               "k": "do",
-               "t": "return;",
-               "a": [
-                "дальше не идёт, ничего не меняя"
-               ],
-               "c": []
-              }
-             ]
-            },
-            {
-             "k": "do",
-             "t": "const everSeen = await prisma.errorLog.findFirst({ where: { source, ...sameKind }, select: { id: true }, });",
-             "a": [
-              "читает в базе: errorLog"
-             ],
-             "c": []
-            },
-            {
-             "k": "do",
-             "t": "await prisma.errorLog.create({ data: { source, message: text, dedupKey: explicitKey, url: context?.url?.slice…",
-             "a": [
-              "создаёт в базе: errorLog"
-             ],
-             "c": []
-            },
-            {
-             "k": "if",
-             "t": "!context?.quietPult",
-             "a": [],
-             "c": [
-              {
-               "k": "do",
-               "t": "requestPultSnapshot();",
-               "a": [
-                "зовёт requestPultSnapshot()"
-               ],
-               "c": []
-              }
-             ]
-            },
-            {
-             "k": "if",
-             "t": "!everSeen && !context?.silent",
-             "a": [],
-             "c": [
-              {
-               "k": "try",
-               "t": "пробует",
-               "a": [],
-               "c": []
-              },
-              {
-               "k": "catch",
-               "t": "если сорвалось",
-               "a": [],
-               "c": []
-              }
-             ]
-            }
-           ]
-          },
-          {
-           "k": "catch",
-           "t": "если сорвалось",
-           "a": [],
-           "c": [
-            {
-             "k": "do",
-             "t": "console.error(`[systemError] ${source}: ${String(message).slice(0, 1000)} (запись в журнал не удалась: ${err …",
-             "a": [
-              "пишет строку в журнал сервера"
-             ],
-             "c": []
-            }
-           ]
-          }
-         ],
-         "from": "logSystemError() — apps/api/src/lib/systemError.ts"
-        }
-       ]
-      },
-      {
-       "k": "do",
-       "t": "await autoLinkPropertyById(payload.propertyId);",
-       "a": [
-        "зовёт autoLinkPropertyById()"
-       ],
-       "c": [
-        {
-         "k": "try",
-         "t": "пробует",
-         "a": [],
-         "c": [
-          {
-           "k": "if",
-           "t": "!(await loadRegistrySettings()).enabled",
-           "a": [],
-           "c": [
-            {
-             "k": "do",
-             "t": "return null;",
-             "a": [
-              "дословно из кода"
-             ],
-             "c": []
-            }
-           ]
-          },
-          {
-           "k": "do",
-           "t": "return await autoLinkProperty(propertyId, { actorId, notify: true });",
-           "a": [
-            "зовёт autoLinkProperty()"
-           ],
-           "c": []
-          }
-         ]
-        },
-        {
-         "k": "catch",
-         "t": "если сорвалось",
-         "a": [],
-         "c": [
-          {
-           "k": "do",
-           "t": "void logSystemError(\"api\", `Реестр строек: автосвязь объекта ${propertyId} не удалась: ${err instanceof Error…",
-           "a": [
-            "запись в журнал ошибок"
-           ],
-           "c": []
-          }
-         ]
-        }
-       ],
-       "from": "autoLinkPropertyById() — apps/api/src/lib/constructionRegistry/autoLinkOnSave.ts"
-      },
-      {
-       "k": "do",
-       "t": "return;",
-       "a": [
-        "дальше не идёт, ничего не меняя"
-       ],
-       "c": []
-      }
-     ]
-    },
-    {
      "k": "do",
-     "t": "const written = await prisma.property.updateMany({ where: { id: payload.propertyId, deletedAt: null, address:…",
+     "t": "async function stillCurrent() { const now = await prisma.property.findUnique({ where: { id: payload.propertyI…",
      "a": [
-      "меняет в базе: property"
+      "ошибка Error — «Адрес объекта ${payload.propertyId} сменился во время геокодирования —»",
+      "читает в базе: property",
+      "читает в базе: agent",
+      "меняет в базе: property",
+      "push-уведомление",
+      "запись в журнал ошибок"
      ],
      "c": []
     },
@@ -150117,29 +149935,6 @@
      "t": "written.count === 0",
      "a": [],
      "c": [
-      {
-       "k": "do",
-       "t": "const now = await prisma.property.findUnique({ where: { id: payload.propertyId }, select: { address: true, de…",
-       "a": [
-        "читает в базе: property"
-       ],
-       "c": []
-      },
-      {
-       "k": "if",
-       "t": "now && !now.deletedAt && now.address !== property.address",
-       "a": [],
-       "c": [
-        {
-         "k": "do",
-         "t": "throw new Error(`Адрес объекта ${payload.propertyId} сменился во время геокодирования — повтор по новому`);",
-         "a": [
-          "ошибка Error — «Адрес объекта ${payload.propertyId} сменился во время геокодирования —»"
-         ],
-         "c": []
-        }
-       ]
-      },
       {
        "k": "do",
        "t": "return;",
@@ -150156,7 +149951,54 @@
      "a": [
       "зовёт autoLinkPropertyById()"
      ],
-     "c": []
+     "c": [
+      {
+       "k": "try",
+       "t": "пробует",
+       "a": [],
+       "c": [
+        {
+         "k": "if",
+         "t": "!(await loadRegistrySettings()).enabled",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return null;",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "return await autoLinkProperty(propertyId, { actorId, notify: true });",
+         "a": [
+          "зовёт autoLinkProperty()"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "catch",
+       "t": "если сорвалось",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "void logSystemError(\"api\", `Реестр строек: автосвязь объекта ${propertyId} не удалась: ${err instanceof Error…",
+         "a": [
+          "запись в журнал ошибок"
+         ],
+         "c": []
+        }
+       ]
+      }
+     ],
+     "from": "autoLinkPropertyById() — apps/api/src/lib/constructionRegistry/autoLinkOnSave.ts"
     },
     {
      "k": "if",
@@ -150169,7 +150011,46 @@
        "a": [
         "зовёт districtByPoint()"
        ],
-       "c": []
+       "c": [
+        {
+         "k": "loop",
+         "t": "для каждого: const d of districts",
+         "a": [],
+         "c": [
+          {
+           "k": "if",
+           "t": "!d.boundary",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "continue;",
+             "a": [
+              "переходит к следующему"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "ring && isPointInPolygon(lng, lat, ring)",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return { id: d.id, name: d.name, source: \"point\" };",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ]
+        }
+       ],
+       "from": "districtByPoint() — apps/api/src/lib/propertyDistrict.ts"
       },
       {
        "k": "if",
@@ -151188,7 +151069,7 @@
         },
         {
          "k": "if",
-         "t": "row?.status === \"SENDING\"",
+         "t": "started",
          "a": [],
          "c": [
           {

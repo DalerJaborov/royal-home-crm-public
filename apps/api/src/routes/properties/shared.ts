@@ -125,12 +125,12 @@ export function propertyAddressKeys(address: string): string[] {
   return [...new Set([normalizePropertyAddress(address), legacyPropertyAddressKey(address)])].filter(Boolean);
 }
 
-/** Только id: адрес и район задание читает из базы в момент исполнения —
- *  см. шапку jobs/geocode.ts, почему адрес в payload устаревал. */
+// 25.12.2026. Ревизия будит занятое задание, адрес читается из карточки.
 export function geocodeInBackground(propertyId: string) {
   void enqueueBackgroundJob({
     type: "geocode",
     payload: { propertyId },
+    coalesceLatest: true,
     dedupeKey: `geocode:${propertyId}`,
     maxAttempts: GEOCODE_MAX_ATTEMPTS,
   });

@@ -226,7 +226,7 @@ describe("что уходит в модель и что ложится в баз
     expect(callAiText.mock.calls[0][0].user.split("\n").filter((l: string) => l.includes("Массовый разбор"))).toHaveLength(200);
   });
 
-  it("модель не ответила — ночная задача молчит и ничего не пишет", async () => {
+  it("модель не ответила — выводы не сохраняются", async () => {
     for (let i = 0; i < 8; i++) await makeAnalysis(i + 1);
     callAiText.mockResolvedValue(null);
 
@@ -249,4 +249,38 @@ describe("что уходит в модель и что ложится в баз
     expect(await buildCallInsights()).toEqual({ ok: false, reason: "ошибка разбора" });
     expect(await insightsFromCall()).toEqual([]);
   });
+});
+
+it.each(["site-stats", "call-insights"])("%s сохраняет прошлый успех при техническом отказе", async (kind) => {
+  const { scheduleTracked } = await import("../src/lib/cronHeartbeat.js");
+  const { collectSiteStats } = await import("../src/lib/siteStats.js");
+  const name = `test-${kind}-failed-${runId}`;
+  const expr = "7 * * * *";
+  const lastOkAt = new Date(NOW - DAY_MS);
+  if (kind === "call-insights") {
+    for (let i = 0; i < 8; i++) await makeAnalysis(i + 1);
+    callAiText.mockResolvedValueOnce(null);
+  }
+  await prisma.cronHeartbeat.create({ data: { name, expr, lastOkAt } });
+  const task = scheduleTracked(name, expr, async () => {
+    if (kind === "site-stats") await collectSiteStats();
+    else await buildCallInsights();
+  });
+  try {
+    vi.stubEnv("SITE_SYNC_URL", "https://site.test");
+    vi.stubEnv("SITE_SYNC_API_KEY", "test-key");
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 500 })));
+    await task.execute();
+    await vi.waitFor(async () => {
+      const pulse = await prisma.cronHeartbeat.findUniqueOrThrow({ where: { name } });
+      expect(pulse.lastFailedAt).not.toBeNull();
+      expect(pulse.lastOkAt).toEqual(lastOkAt);
+      expect(pulse.lastError).toContain(kind === "site-stats" ? "500" : "модель не ответила");
+    }, { timeout: 5000 });
+  } finally {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    await task.destroy();
+    await prisma.cronHeartbeat.deleteMany({ where: { name } });
+  }
 });

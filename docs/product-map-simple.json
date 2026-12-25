@@ -16,10 +16,10 @@
   "paths": 835,
   "cron": 176,
   "jobs": 40,
-  "conditions": 4836,
+  "conditions": 4835,
   "untranslatedUnique": 600,
   "untranslatedTotal": 749,
-  "partialUnique": 1288,
+  "partialUnique": 1289,
   "translatedShare": 85
  },
  "untranslated": [
@@ -166,6 +166,7 @@
   "!propertyVideoFileExists(property.videoHandoffFinalPath)",
   "!publicPath.startsWith(\"/uploads/handoff/\")",
   "!publishedSourceCutoff(candidate, now)",
+  "!released && (rest.takesUnknownCalls !== undefined || (rest.sipExtension !== undefined && !target.sipExtensio…",
   "!result || typeof result.firstShot !== \"string\"",
   "!row || latest?.id !== row.id || !narrationFactsCurrent(row, p)",
   "!row || row.propertyId !== p.id || !(row.status === \"UNKNOWN\" || row.status === \"SENDING\" && row.claimStarted…",
@@ -467,7 +468,6 @@
   "next.address && next.address !== base.address",
   "nextCurrency && nextCurrency !== property.currency",
   "nightStart !== undefined && nightStart === nightEnd",
-  "now && !now.deletedAt && now.address !== property.address",
   "now - (lastClickByAgent.get(agentId) ?? 0) < MIN_GAP_MS",
   "now - (row.startedAt ?? row.updatedAt).getTime() > STUCK_ALERT_MS",
   "now - lastProgressWrite < 2_000",
@@ -13037,7 +13037,7 @@
        "c": []
       },
       {
-       "t": "если sip extension задан или телефон задан",
+       "t": "если sip extension задан или телефон задан или takes unknown звонки задан",
        "k": "if",
        "a": [],
        "c": []
@@ -13050,10 +13050,11 @@
        "raw": "typeof rest.sipExtension === \"string\""
       },
       {
-       "t": "если takes unknown звонки задан",
+       "t": "если !released && (rest.takesUnknownCalls !== undefined || (rest.sipExtension !== undefined && !target.sipExtensio…",
        "k": "if",
        "a": [],
-       "c": []
+       "c": [],
+       "raw": "!released && (rest.takesUnknownCalls !== undefined || (rest.sipExtension !== undefined && !target.sipExtensio…"
       },
       {
        "t": "если rest.role !== undefined && rest.role !== target.role",
@@ -16294,6 +16295,12 @@
      ]
     },
     {
+     "t": "если outgoing — «1»",
+     "k": "if",
+     "a": [],
+     "c": []
+    },
+    {
      "t": "если есть сотрудник",
      "k": "if",
      "a": [],
@@ -16897,7 +16904,7 @@
      "a": [],
      "c": [
       {
-       "t": "если нет: known tail и нет: matches extra",
+       "t": "если нет: карточка есть телефон",
        "k": "if",
        "a": [],
        "c": [
@@ -70623,6 +70630,13 @@
            "more": true
           },
           {
+           "t": "если есть open и (вид — «recover» или вид — «close»)",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
            "t": "если вид — «recover» и есть open",
            "k": "if",
            "a": [],
@@ -78044,6 +78058,13 @@
          "c": [
           {
            "t": "если есть карточка и нет: клиент",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "если есть клиент и нет: карточка есть телефон",
            "k": "if",
            "a": [],
            "c": [],
@@ -88000,10 +88021,9 @@
          "raw": "privateJob && input.payload && typeof input.payload === \"object\" && !Array.isArray(input.payload)"
         },
         {
-         "t": "заводит: background задание",
+         "t": "меняет: background задание",
          "k": "do",
          "a": [
-          "меняет: background задание",
           "запись в журнал ошибок"
          ],
          "c": [
@@ -89000,81 +89020,66 @@
      "a": [],
      "c": [
       {
-       "t": "запись в журнал ошибок",
+       "t": "меняет: объект",
        "k": "do",
+       "a": [],
+       "c": []
+      },
+      {
+       "t": "если есть количество",
+       "k": "if",
        "a": [],
        "c": [
         {
-         "t": "если есть context и (есть ссылка или есть stack)",
-         "k": "if",
-         "a": [],
-         "c": []
-        },
-        {
-         "t": "если это private operation",
-         "k": "if",
-         "a": [],
-         "c": []
-        },
-        {
-         "t": "если source — «investigation»",
-         "k": "if",
-         "a": [],
-         "c": []
-        },
-        {
-         "t": "если сервер сейчас выключается",
-         "k": "if",
-         "a": [],
-         "c": []
-        },
-        {
-         "t": "пробует сделать",
-         "k": "try",
+         "t": "запись в журнал ошибок",
+         "k": "do",
          "a": [],
          "c": [
           {
-           "t": "если есть недавняя запись",
+           "t": "если есть context и (есть ссылка или есть stack)",
            "k": "if",
            "a": [],
            "c": [],
            "more": true
           },
           {
-           "t": "заводит: запись в журнале ошибок",
-           "k": "do",
-           "a": [],
-           "c": []
-          },
-          {
-           "t": "если нет: quiet пульт",
+           "t": "если это private operation",
            "k": "if",
            "a": [],
            "c": [],
            "more": true
           },
           {
-           "t": "если нет: ever просмотрено и нет: молчащие",
+           "t": "если source — «investigation»",
            "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "если сервер сейчас выключается",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "пробует сделать",
+           "k": "try",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "если не получилось",
+           "k": "catch",
            "a": [],
            "c": [],
            "more": true
           }
          ]
-        },
-        {
-         "t": "если не получилось",
-         "k": "catch",
-         "a": [],
-         "c": []
         }
        ]
-      },
-      {
-       "t": "меняет: объект",
-       "k": "do",
-       "a": [],
-       "c": []
       }
      ]
     }
@@ -92531,140 +92536,52 @@
      ]
     },
     {
-     "t": "если нет: ответ",
-     "k": "if",
-     "a": [],
-     "c": [
-      {
-       "t": "push-уведомление",
-       "k": "do",
-       "a": [],
-       "c": [
-        {
-         "t": "push-уведомление",
-         "k": "do",
-         "a": [],
-         "c": []
-        }
-       ]
-      },
-      {
-       "t": "если нет: told",
-       "k": "if",
-       "a": [],
-       "c": [
-        {
-         "t": "запись в журнал ошибок",
-         "k": "do",
-         "a": [],
-         "c": [
-          {
-           "t": "если есть context и (есть ссылка или есть stack)",
-           "k": "if",
-           "a": [],
-           "c": [],
-           "more": true
-          },
-          {
-           "t": "если это private operation",
-           "k": "if",
-           "a": [],
-           "c": [],
-           "more": true
-          },
-          {
-           "t": "если source — «investigation»",
-           "k": "if",
-           "a": [],
-           "c": [],
-           "more": true
-          },
-          {
-           "t": "если сервер сейчас выключается",
-           "k": "if",
-           "a": [],
-           "c": [],
-           "more": true
-          },
-          {
-           "t": "пробует сделать",
-           "k": "try",
-           "a": [],
-           "c": [],
-           "more": true
-          },
-          {
-           "t": "если не получилось",
-           "k": "catch",
-           "a": [],
-           "c": [],
-           "more": true
-          }
-         ]
-        }
-       ]
-      },
-      {
-       "t": "внутри этого шага",
-       "k": "do",
-       "a": [],
-       "c": [
-        {
-         "t": "пробует сделать",
-         "k": "try",
-         "a": [],
-         "c": [
-          {
-           "t": "если !(await loadRegistrySettings()).enabled",
-           "k": "if",
-           "a": [],
-           "c": [],
-           "raw": "!(await loadRegistrySettings()).enabled",
-           "more": true
-          }
-         ]
-        },
-        {
-         "t": "если не получилось",
-         "k": "catch",
-         "a": [],
-         "c": [
-          {
-           "t": "запись в журнал ошибок",
-           "k": "do",
-           "a": [],
-           "c": []
-          }
-         ]
-        }
-       ]
-      }
-     ]
-    },
-    {
-     "t": "меняет: объект",
+     "t": "поломка: «Адрес объекта … сменился во время геокодирования —»",
      "k": "do",
-     "a": [],
+     "a": [
+      "меняет: объект",
+      "push-уведомление",
+      "запись в журнал ошибок"
+     ],
      "c": []
     },
     {
      "t": "если количество — «0»",
      "k": "if",
      "a": [],
+     "c": []
+    },
+    {
+     "t": "внутри этого шага",
+     "k": "do",
+     "a": [],
      "c": [
       {
-       "t": "если now && !now.deletedAt && now.address !== property.address",
-       "k": "if",
+       "t": "пробует сделать",
+       "k": "try",
        "a": [],
        "c": [
         {
-         "t": "поломка: «Адрес объекта … сменился во время геокодирования —»",
+         "t": "если !(await loadRegistrySettings()).enabled",
+         "k": "if",
+         "a": [],
+         "c": [],
+         "raw": "!(await loadRegistrySettings()).enabled"
+        }
+       ]
+      },
+      {
+       "t": "если не получилось",
+       "k": "catch",
+       "a": [],
+       "c": [
+        {
+         "t": "запись в журнал ошибок",
          "k": "do",
          "a": [],
          "c": []
         }
-       ],
-       "raw": "now && !now.deletedAt && now.address !== property.address"
+       ]
       }
      ]
     },
@@ -92673,6 +92590,34 @@
      "k": "if",
      "a": [],
      "c": [
+      {
+       "t": "внутри этого шага",
+       "k": "do",
+       "a": [],
+       "c": [
+        {
+         "t": "и так по каждому",
+         "k": "loop",
+         "a": [],
+         "c": [
+          {
+           "t": "если нет: boundary",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "если есть ring и это point in polygon",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          }
+         ]
+        }
+       ]
+      },
       {
        "t": "если есть район",
        "k": "if",
@@ -93156,7 +93101,7 @@
          "c": []
         },
         {
-         "t": "если статус — «SENDING»",
+         "t": "если есть started",
          "k": "if",
          "a": [],
          "c": [

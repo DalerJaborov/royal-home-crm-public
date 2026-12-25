@@ -115,7 +115,7 @@ dashboardRouter.get("/counters", requireAuth, async (req, res) => {
     // нужен внутренний номер, чтобы узнать входящие, на которые сотрудник ответил
     // сам (станция пишет в звонок номер, а не сотрудника). Отдельным findUnique это
     // был бы второй поход в ту же строку той же таблицы.
-    select: { sectionsSeenAt: true, sipExtension: true },
+    select: { sectionsSeenAt: true },
   });
   const seen = (agent?.sectionsSeenAt as Record<string, unknown> | null) ?? null;
 
@@ -270,7 +270,7 @@ dashboardRouter.get("/counters", requireAuth, async (req, res) => {
              */
             ...(can(req, "calls.transcripts")
               ? {}
-              : { AND: [{ OR: ownIncomingCallsOr(req.agent!.id, agent?.sipExtension) }] }),
+              : { AND: [{ OR: ownIncomingCallsOr(req.agent!.id) }] }),
           },
         }),
     // Вакансии: анкеты, собранные ботом и ещё не разобранные, с последнего визита.

@@ -57,7 +57,16 @@ async function cleanupInput(payload: Payload): Promise<void> {
 }
 
 async function cleanupOutput(payload: Payload): Promise<void> {
-  await fs.rm(path.join(clipVideoDir, payload.outputFilename), { force: true });
+  // 25.12.2026. Другой запуск мог уже записать этот же результат.
+  const linked = await prisma.property.findFirst({
+    where: { id: payload.propertyId, clipVideoUrl: `/uploads/video/${payload.outputFilename}` },
+    select: { id: true },
+  });
+  if (!linked) await fs.rm(path.join(clipVideoDir, payload.outputFilename), { force: true });
+}
+
+function reportCleanupError(err: unknown) {
+  console.error("[clip-compress] Не удалось убрать файл:", err);
 }
 
 export const clipCompressJob: JobHandler<Payload> = {
@@ -123,16 +132,12 @@ export const clipCompressJob: JobHandler<Payload> = {
     // это снимок ДО сжатия, а не payload.previousUrl (тот больше не обещание
     // «этот файл сейчас в карточке», см. докстринг схемы выше).
     if (property.clipVideoUrl && property.clipVideoUrl !== targetUrl) {
-      await fs.rm(path.join(uploadsDir, "video", path.basename(property.clipVideoUrl)), { force: true });
+      await fs.rm(path.join(uploadsDir, "video", path.basename(property.clipVideoUrl)), { force: true }).catch(reportCleanupError);
     }
-    await cleanupInput(payload);
+    await cleanupInput(payload).catch(reportCleanupError);
   },
   async onGiveUp(payload) {
-    await logSystemError(
-      "storage",
-      `Сжатие видео объекта ${payload.propertyId} не удалось после всех попыток — карточка осталась со старым роликом`
-    );
-    await prisma.property
+    const failed = await prisma.property
       .updateMany({
         // Только если это задание всё ещё «последнее» (или легаси, никогда не
         // переписанное свежей загрузкой) — устаревший give-up статус не трогает,
@@ -143,9 +148,9 @@ export const clipCompressJob: JobHandler<Payload> = {
           OR: [{ clipVideoPendingInput: payload.inputFilename }, { clipVideoPendingInput: null }],
         },
         data: { clipVideoStatus: "FAILED", clipVideoPendingInput: null },
-      })
-      .catch(() => {});
-    await cleanupOutput(payload).catch(() => {});
+      });
+    if (failed.count) await logSystemError("storage", `Сжатие видео объекта ${payload.propertyId} не удалось после всех попыток`);
+    await cleanupOutput(payload).catch(reportCleanupError);
     await cleanupInput(payload);
   },
 };

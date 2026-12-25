@@ -1190,6 +1190,7 @@ model CallbackRequest {
   /// Когда трубку дежурного по этой просьбе набирали в последний раз и сколько раз (25.12.2026): повтор набора
   /// не чаще паузы, просьба закрывается итогом разговора, а не фактом набора (telephony/callbackConnect.ts).
   lastDialAt     DateTime?
+  lastInteractionId String?
   dialAttempts   Int       @default(0)
   /// Станция по этой просьбе больше не звонит (наборы исчерпаны или итог не виден), задача «свяжитесь сами» оставлена.
   /// Просьба ещё открыта и видна людям, но автоперезвон пропущенным её занятой не считает.
@@ -5553,8 +5554,7 @@ model Interaction {
   /// потом записал итог разговора, и отметку сняли). Не null — не разговор: ни контакт, ни KPI, ни закрытие
   /// задачи «Дозвониться».
   answeredByRobot        String?
-  /// Куда станция звонила агенту при наборе «сначала агент»: "mobile" | "extension"; null — не знаем (входящие,
-  /// звонки до 24.12.2026, «сначала клиент»). Факт станции, по нему решается, чей робот ответил.
+  /// 25.12.2026. Плечо агента при наборе и переводе от робота. До итога отличает команду АТС от ручной записи.
   agentLeg               String?
   /// ЧЕМ КОНЧИЛСЯ ДОЗВОН — по данным станции, а не по тексту заметки (27.08.2026).
   /// "TALKED" — клиент взял трубку (любой длительности), "NO_ANSWER" — телефон
@@ -5649,6 +5649,7 @@ model Interaction {
   matchNotifiedPriceTjs  Decimal?
   /// Робозвонок «как прошёл показ» по этой записи — только у показов (см. PostShowingCall).
   postShowingCall        PostShowingCall?
+  incomingCalls          IncomingCall[]
   /// Машинный тег автозадачи (21.09.2026, дедуп/автозакрытие автозадач,
   /// docs/TASKS.md «Автозадачи не видят состоявшегося контакта»). Заполняется
   /// ТОЛЬКО когда nextAction завела автоматика через lib/autoTasks.ts
@@ -10075,6 +10076,7 @@ model IncomingCall {
   talkSeconds       Int?
   /// Внутренний номер оператора, снявшего трубку, — если станция его сообщила.
   answeredBy        String?
+  answeredAgentId   String?
   /// Ответил консультант на телефоне (ИИ), а человек так и не снял трубку
   /// (24.09.2026, робозвонок, правка 5). answered при этом true: звонок не пропущен.
   answeredByConsultant Boolean  @default(false)
@@ -10083,6 +10085,7 @@ model IncomingCall {
   client            Client?   @relation(fields: [clientId], references: [id], onDelete: SetNull)
   /// Запись в хронологии клиента, если она заводилась.
   interactionId     String?
+  interaction       Interaction? @relation(fields: [interactionId], references: [id], onDelete: SetNull)
   /// Кому поставлена задача перезвонить. null — задачи нет (дозвонился либо
   /// звонившего некому вести).
   callbackAgentId   String?
@@ -10149,6 +10152,7 @@ model IncomingCall {
   /// Подбор кроном: «отвеченные звонки, до которых автоматика ещё не дошла».
   @@index([autoLeadAt, answered, startedAt])
 
+  @@index([interactionId])
   @@index([contactProfileId])
 }
 
@@ -10789,6 +10793,8 @@ model BackgroundJob {
   lockedAt    DateTime?
   /// hostname контейнера — для отладки «кто взял и умер».
   lockedBy    String?
+  /// 25.12.2026. null у старых захватов, false у ещё не начатых.
+  attemptStarted Boolean?
   createdAt   DateTime            @default(now())
   updatedAt   DateTime            @updatedAt
 

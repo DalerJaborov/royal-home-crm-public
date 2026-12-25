@@ -9,6 +9,7 @@ import { prisma } from "../src/db.js";
 vi.mock("../src/push.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/push.js")>()),
   sendPushToAgents: vi.fn(async () => undefined),
+  sendDevicePushToAgents: vi.fn(async () => 0),
 }));
 
 const { recruitmentContactAgentIds } = await import("../src/lib/recruitmentAlertRecipients.js");

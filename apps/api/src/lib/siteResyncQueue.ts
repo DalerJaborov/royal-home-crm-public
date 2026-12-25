@@ -1,6 +1,5 @@
-import { randomUUID } from "node:crypto";
 import type { TxClient } from "../db.js";
-import { isPrivateOperation } from "./investigationOperations.js";
+import { enqueueLatest } from "../jobs/enqueueLatest.js";
 
 const SITE_RESYNC_MAX_ATTEMPTS = 5;
 
@@ -20,28 +19,10 @@ export async function enqueueSiteResyncInTransaction(
   context: string,
   remove?: { shortId: number; siteListingId: number | null },
 ): Promise<void> {
-  const revision = randomUUID();
-  const payload = JSON.stringify({
-    propertyId,
-    context,
-    revision,
-    remove,
-    ...(isPrivateOperation() ? { investigationOnly: true } : {}),
+  await enqueueLatest(tx, {
+    type: "site-resync",
+    payload: { propertyId, context, ...(remove ? { remove } : {}) },
+    dedupeKey: `${remove ? "site-remove" : "site-resync"}:${propertyId}`,
+    maxAttempts: SITE_RESYNC_MAX_ATTEMPTS,
   });
-  await tx.$executeRaw`
-    INSERT INTO "BackgroundJob" (id, type, payload, "dedupeKey", "maxAttempts", "updatedAt")
-    VALUES (${revision}, 'site-resync', ${payload}::jsonb, ${`${remove ? "site-remove" : "site-resync"}:${propertyId}`}, ${SITE_RESYNC_MAX_ATTEMPTS}, now())
-    ON CONFLICT ("dedupeKey") DO UPDATE
-    SET payload = CASE WHEN "BackgroundJob".payload->>'investigationOnly' = 'true'
-                       THEN EXCLUDED.payload || '{"investigationOnly":true}'::jsonb
-                       ELSE EXCLUDED.payload END,
-        status = CASE WHEN "BackgroundJob".status = 'RUNNING' THEN 'RUNNING' ELSE 'PENDING' END::"BackgroundJobStatus",
-        "runAt" = CASE WHEN "BackgroundJob".status = 'RUNNING' THEN "BackgroundJob"."runAt" ELSE now() END,
-        "lockedAt" = CASE WHEN "BackgroundJob".status = 'RUNNING' THEN "BackgroundJob"."lockedAt" ELSE NULL END,
-        "lockedBy" = CASE WHEN "BackgroundJob".status = 'RUNNING' THEN "BackgroundJob"."lockedBy" ELSE NULL END,
-        attempts = 0,
-        "lastError" = NULL,
-        "maxAttempts" = EXCLUDED."maxAttempts",
-        "updatedAt" = now()
-  `;
 }

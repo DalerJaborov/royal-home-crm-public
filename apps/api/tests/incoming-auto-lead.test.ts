@@ -488,7 +488,7 @@ describe("Автоматическая карточка по входящему 
     const phone = `+99268${tail}`;
     const clientId = await seedStubClient(phone);
     const callId = await seedAnsweredCall({ phone, clientId, transcript: TRANSCRIPT });
-    await prisma.incomingCall.update({ where: { id: callId }, data: { answeredBy: ext } });
+    await prisma.incomingCall.update({ where: { id: callId }, data: { answeredBy: ext, answeredAgentId: operator.id } });
 
     try {
       const result = await autoLeadFromIncomingCall(callId);
@@ -855,7 +855,7 @@ describe("Автоматическая карточка по входящему 
     const clientId = await seedStubClient(phone);
     const callId = await seedAnsweredCall({ phone, clientId, transcript: TRANSCRIPT });
     // Станция сообщила внутренний номер ответившего — это и есть наш агент.
-    await prisma.incomingCall.update({ where: { id: callId }, data: { answeredBy: ext } });
+    await prisma.incomingCall.update({ where: { id: callId }, data: { answeredBy: ext, answeredAgentId: agentId } });
 
     try {
       const result = await autoLeadFromIncomingCall(callId);

@@ -104,6 +104,19 @@ describe("догон пропущенных суточных тиков посл
     expect(callsB).toHaveLength(0);
   });
 
+  it("вчерашний отказ Paydo не мешает догнать оборванный запуск", async () => {
+    const name = `test-catchup-paydo-${runId}`;
+    const start = new Date(Date.now() - 10 * MINUTE);
+    const expr = slotExpr(start);
+    const run = vi.fn(async () => {});
+    tasks.push(scheduleTracked(name, expr, run, undefined, undefined, { rerunIfInterrupted: true, timeoutMs: 210 * MINUTE }));
+    await prisma.cronHeartbeat.create({ data: {
+      name, expr, lastRunAt: start, lastError: "вчерашний отказ", lastFailedAt: new Date(start.getTime() - 86_400_000),
+    } });
+    expect(await catchUpMissedTicks(new Date())).toContain(name);
+    await vi.waitFor(() => expect(run).toHaveBeenCalledOnce());
+  });
+
   it("повтор не бесконечен: плановый срок давно позади (повторы сдвигали lastRunAt) или есть ошибка — не запускается", async () => {
     const withError = `test-catchup-resume-err-${runId}`;
     const stale = `test-catchup-resume-old-${runId}`;

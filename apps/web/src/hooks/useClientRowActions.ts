@@ -17,7 +17,10 @@ export function useClientRowActions(client: Client) {
   const isTrashed = !!client.deletedAt;
   const isOther = client.kind === "OTHER";
   const pending = !!client.pendingAcceptance && !isOther;
-  const canAcceptRow = pending && !client.escalatedAt && me?.role === "AGENT" && client.assignedAgentId === me.id;
+  // Просроченная заявка (escalatedAt) кнопку НЕ теряет (25.12.2026, жалоба агента «почему нельзя
+  // принять?»): пока карточка числится за агентом, сервер приём разрешает (lib/leadAccept.ts), и в
+  // самой карточке и на «Сегодня» кнопка есть. Список обязан отвечать так же.
+  const canAcceptRow = pending && me?.role === "AGENT" && client.assignedAgentId === me.id;
   const canCall = !isTrashed && !pending && !canAcceptRow && !!client.phone;
 
   function acceptClient() {

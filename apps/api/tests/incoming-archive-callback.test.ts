@@ -150,6 +150,28 @@ describe("перезвон клиента из Корзины: кому и чт�
     expect(routeCalls[0]!.clientId).toBeUndefined();
   });
 
+  it("архивный пропущенный не попадает в общую очередь", async () => {
+    const queue = await import("../src/lib/telephony/missedCallRedial.js");
+    const schedule = vi.spyOn(queue, "scheduleMissedCallRedial");
+    const before = await prisma.settings.findUniqueOrThrow({ where: { id: "singleton" } });
+    try {
+      await prisma.settings.update({ where: { id: "singleton" }, data: { missedCallRedialEnabled: true } });
+      await prisma.agent.update({ where: { id: reviewerId }, data: { permissions: ARCHIVE_GRANTS } });
+      await reviewCall(reviewerId);
+      const id = `cb-no-duty-${runId}`;
+      await ring(id);
+      await hangup(id);
+      await vi.waitFor(() => expect(pushTargets()).toContain(reviewerId));
+      expect(schedule).not.toHaveBeenCalled();
+      expect(await prisma.missedCallRedial.count({ where: { phone } })).toBe(0);
+    } finally {
+      await Promise.allSettled(schedule.mock.results.map(result => result.value));
+      schedule.mockRestore();
+      await prisma.missedCallRedial.deleteMany({ where: { phone } });
+      await prisma.settings.update({ where: { id: "singleton" }, data: { missedCallRedialEnabled: before.missedCallRedialEnabled } });
+    }
+  });
+
   it("пропущенный: пуш только звонившему в Архив, без номера; руководителям ничего", async () => {
     await prisma.agent.update({ where: { id: reviewerId }, data: { permissions: ARCHIVE_GRANTS } });
     await reviewCall(reviewerId);

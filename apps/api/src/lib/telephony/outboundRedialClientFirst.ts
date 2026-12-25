@@ -156,7 +156,7 @@ export async function startClientFirstCall(input: {
             installed: async () => (await stationRedialConnectStatus()) === "present",
           },
           // Канал ушёл к агенту: дальше звонок ведёт общий учёт звонков (callTracker), итог серии — от него.
-          onMoved: () => trackRobotConnect(ctx.channelId),
+          onMoved: viaMobile => trackRobotConnect(ctx.channelId, viaMobile),
         })
       : ({ ok: false, reason: "prompts_missing" } as const);
     if (!outcome.ok) {
@@ -167,7 +167,7 @@ export async function startClientFirstCall(input: {
   };
 
   /** Звонок робот → агент в общем учёте: занятость агента, CALL в карточке, запись, итог серии (robotConnect). */
-  const trackRobotConnect = (channelId: string): void => {
+  const trackRobotConnect = (channelId: string, viaMobile: boolean): void => {
     const entry = trackCall({
       channelId,
       agentId: agent.id,
@@ -185,6 +185,7 @@ export async function startClientFirstCall(input: {
       clientId: client.id,
       actor: { kind: "agent", agentId: agent.id },
       type: "CALL",
+      agentLeg: viaMobile ? "mobile" : "extension",
       notes: `${ROBOT_CONNECT_NOTE_PREFIX}: звоним ${agent.fullName.split(/\s+/)[0]}`,
     })
       .then((row) => {

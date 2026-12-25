@@ -63,8 +63,13 @@ const toDirector = () => telegram.mock.calls.filter(([chat]) => chat === `9${RUN
 beforeAll(async () => {
   directorId = (await prisma.agent.create({ data: { fullName: `Директор доставки ${RUN}`, phone: `+992947${String(RUN).slice(-6)}`, role: "DIRECTOR", passwordHash: "x", telegramChatId: `9${RUN}` } })).id;
 });
-beforeEach(() => { devices = [1]; own.clear(); telegramOk = true; telegramSilent = false; push.mockClear(); telegram.mockClear(); });
-afterEach(async () => { process.env.PUSH_QUIET_HOURS = "off"; await prisma.pendingDirectorAlert.deleteMany({ where: { tag: { startsWith: TAG } } }); });
+let elapsed = 0;
+beforeEach(() => {
+  elapsed = 0;
+  const base = Date.now();
+  vi.spyOn(Date, "now").mockImplementation(() => base + elapsed);
+  devices = [1]; own.clear(); telegramOk = true; telegramSilent = false; push.mockClear(); telegram.mockClear(); });
+afterEach(async () => { vi.restoreAllMocks(); process.env.PUSH_QUIET_HOURS = "off"; await prisma.pendingDirectorAlert.deleteMany({ where: { tag: { startsWith: TAG } } }); });
 afterAll(async () => {
   await prisma.staffNotice.deleteMany({ where: { agentId: directorId } });
   await prisma.notification.deleteMany({ where: { agentId: directorId } });
@@ -146,6 +151,81 @@ describe("Строку срочной тревоги закрывает толь
     await flushDirectorAlertQueue(at(25 * 60));
     expect(await row(b.id)).toMatchObject({ deliveredVia: "none", sentAt: at(25 * 60) });
     expect(await countUndeliveredAlerts(at(26 * 60))).toBe(before + 1); // и после закрытия неделю видна на экране
+  });
+
+  it("25 новых тревог с медленным пушем соблюдают бюджет и аренду", async () => {
+    const batch: Awaited<ReturnType<typeof alarm>>[] = [];
+    for (let i = 0; i < 25; i++) batch.push(await alarm());
+    const normal = push.getMockImplementation()!;
+    const leases: number[] = [];
+    push.mockImplementation(async (ids, payload) => {
+      const current = batch.find((a) => a.tag === payload.tag);
+      if (!current) return normal(ids, payload);
+      const lease = (await row(current.id)).nextPushAt!;
+      leases.push(lease.getTime() - DAY_NOW.getTime() - elapsed);
+      elapsed += 9_000;
+      return 1;
+    });
+    try {
+      await flushDirectorAlertQueue(DAY_NOW);
+      expect(leases).toHaveLength(5);
+      elapsed = 120_000;
+      await Promise.all([flushDirectorAlertQueue(at(2)), flushDirectorAlertQueue(at(2))]);
+      for (let i = 0; i < 5; i++) await flushDirectorAlertQueue(new Date(DAY_NOW.getTime() + elapsed));
+      for (const a of batch) expect(calls(a.tag)).toBe(1);
+      expect(Math.min(...leases)).toBeGreaterThan(90_000);
+    } finally {
+      push.mockImplementation(normal);
+    }
+  }, 60_000);
+
+  it("повтор отмеряется от конца медленной отправки", async () => {
+    const a = await alarm();
+    const normal = push.getMockImplementation()!;
+    push.mockImplementation(async (ids, p) => {
+      if (p.tag !== a.tag) return normal(ids, p);
+      elapsed += 9_000;
+      return 0;
+    });
+    try {
+      await flushDirectorAlertQueue(at(0));
+      expect((await row(a.id)).nextPushAt).toEqual(new Date(at(1).getTime() + 9_000));
+    } finally {
+      push.mockImplementation(normal);
+    }
+  });
+
+  it("поздний ответ пуша не перезаписывает закрытую тревогу", async () => {
+    const a = await alarm();
+    const normal = push.getMockImplementation()!;
+    push.mockImplementation(async (ids, p) => {
+      if (p.tag !== a.tag) return normal(ids, p);
+      await prisma.pendingDirectorAlert.update({ where: { id: a.id }, data: { sentAt: at(1), deliveredVia: "resolved" } });
+      return 1;
+    });
+    try {
+      await flushDirectorAlertQueue(at(0));
+      expect(await row(a.id)).toMatchObject({ deliveredVia: "resolved", sentAt: at(1) });
+    } finally {
+      push.mockImplementation(normal);
+    }
+  });
+
+  it("подтверждение Telegram переживает отказ записи квитанции", async () => {
+    devices = [0];
+    const a = await alarm();
+    for (const m of [0, 1]) await flushDirectorAlertQueue(at(m));
+    const save = vi.spyOn(prisma.staffNotice, "updateMany").mockRejectedValueOnce(new Error("receipt failed"));
+    try {
+      for (const m of [3, 7]) await flushDirectorAlertQueue(at(m));
+      expect(save).toHaveBeenCalledTimes(2);
+      expect(toDirector()).toBe(1);
+      const dedupKey = `director-alert:${a.id}:${directorId}`;
+      expect(await prisma.staffNotice.findFirst({ where: { dedupKey } })).toMatchObject({ messageId: 7 });
+      expect((await row(a.id)).deliveredVia).toBe("telegram");
+    } finally {
+      save.mockRestore();
+    }
   });
 
   it("два прохода разом не шлют одну тревогу дважды", async () => {

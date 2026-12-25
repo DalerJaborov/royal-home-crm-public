@@ -314,6 +314,7 @@ interface LiveIncoming {
   /** Момент окончания. Заполнен — звонок уже разобран, но ещё показывается оператору. */
   endedAt?: Date;
   answeredBy?: string;
+  answeredAgentId?: string;
   /** id записи журнала — она заводится сразу, чтобы живой звонок был виден. */
   recordId?: string;
   clientId?: string;
@@ -874,7 +875,7 @@ async function routeIncoming(entry: LiveIncoming): Promise<void> {
  */
 async function createCardForUnknownCaller(entry: LiveIncoming): Promise<void> {
   // Перезвон из Корзины: номер принадлежит удалённой карточке, живой дубль «Входящий …» заводить нельзя (ревью 17.11).
-  if (entry.archiveReviewerId) return;
+  if (entry.archiveReviewerId || entry.clientId) return;
   // Строки журнала нет — начало звонка не записалось (см. setupIncomingCall). Без
   // неё карточку не к чему привязать, а update по несуществующему channelId упадёт.
   if (!entry.recordId) return;
@@ -966,11 +967,21 @@ async function createCardForUnknownCaller(entry: LiveIncoming): Promise<void> {
     entry.clientName = client.fullName;
     entry.autoCreatedClient = true;
   } catch (err) {
-    // Уникальный телефон: карточка с этим номером всё-таки есть — например, лежала
-    // в Корзине (findClientByPhoneDigits её намеренно не считает). Разбираться с
-    // удалённой карточкой посреди разговора не будем: звонок и так записан.
     if (!isUniqueViolation(err)) {
-      void logSystemError("telephony", `Карточка по входящему звонку не заведена: ${err instanceof Error ? err.message : err}`);
+      void logSystemError("telephony", `Карточка по входящему звонку не заведена: ${describeError(err)}`);
+      return;
+    }
+    try {
+      const owners = await findPhoneOwners([entry.phone], { limit: 2 });
+      if (owners.length !== 1) return;
+      const [owner] = owners;
+      await prisma.incomingCall.update({ where: { channelId: entry.channelId }, data: { clientId: owner.id } });
+      entry.clientId = owner.id;
+      entry.clientShortId = owner.shortId;
+      entry.clientName = owner.fullName;
+      entry.assignedAgentId = owner.assignedAgentId ?? undefined;
+    } catch (retryError) {
+      void logSystemError("telephony", `Не удалось привязать входящий к новой карточке: ${describeError(retryError)}`);
     }
   }
 }
@@ -997,7 +1008,7 @@ function isConsultantChannelName(name: string | undefined): boolean {
 async function persistAnswerMark(entry: LiveIncoming): Promise<void> {
   const data = entry.bridgedAt
     ? entry.answeredBy
-      ? { answeredBy: entry.answeredBy }
+      ? { answeredBy: entry.answeredBy, answeredAgentId: entry.answeredAgentId }
       : null
     : entry.consultantAt
       ? { answeredByConsultant: true }
@@ -1069,7 +1080,17 @@ export function markIncomingBridged(channelId: string, operatorChannelName?: str
   }
   entry.bridgedAt = new Date();
   entry.answeredBy = extensionFromChannelName(operatorChannelName);
-  entry.ready = entry.ready.then(() => persistAnswerMark(entry));
+  // 25.12.2026. Снимаем владельца при ответе, пока добавочный не передали.
+  const answerer = entry.answeredBy
+    ? prisma.agent.findUnique({ where: { sipExtension: entry.answeredBy }, select: { id: true } }).catch((err) => {
+        void logSystemError("telephony", `Не определён ответивший сотрудник: ${describeError(err)}`);
+        return null;
+      })
+    : null;
+  entry.ready = entry.ready.then(async () => {
+    entry.answeredAgentId = (await answerer)?.id;
+    await persistAnswerMark(entry);
+  });
 
   // Разговор начался — с этой секунды у незнакомого номера появляется карточка.
   // Продолжаем ЦЕПОЧКУ ready, а не заводим вторую промису: строка журнала пишется
@@ -1360,11 +1381,7 @@ export async function finishIncomingCall(channelId: string): Promise<FinishedInc
       })
     : null;
 
-  // Кто снял трубку по внутреннему номеру от станции (подробно — «АВТОР ЗАПИСИ» ниже).
-  // Нужен до решения «отвечен ли звонок»: ответивший по добавочному — живой человек.
-  const operator = entry.answeredBy
-    ? await prisma.agent.findFirst({ where: { sipExtension: entry.answeredBy }, select: { id: true } })
-    : null;
+  const operator = entry.answeredAgentId ? { id: entry.answeredAgentId } : null;
 
   /**
    * ПЕРЕВОД АГЕНТУ, КОТОРЫЙ НИКТО НЕ СЛУШАЛ (третий аудит робота 02.10.2026, п.1). Мост с
@@ -1736,6 +1753,7 @@ export async function finishIncomingCall(channelId: string): Promise<FinishedInc
           ? { qualifiedAt: endedAt, autoLeadAt: endedAt, autoLeadStatus: "known_client" }
           : {}),
         answeredBy: entry.answeredBy ?? transferCredit?.extension ?? null,
+        answeredAgentId: answered ? agentAuthorId : null,
         answeredByConsultant: robotAnswered,
         interactionId,
         callbackAgentId,
@@ -1845,7 +1863,7 @@ export async function finishIncomingCall(channelId: string): Promise<FinishedInc
     void scheduleMissedCallSms({ phone: entry.phone, clientId: client?.id ?? null, callSource: incomingCallSourceFromChannel(entry.channelName), incomingCallId: entry.recordId ?? null });
     // Автоперезвон (рубильник Settings.missedCallRedialEnabled, ВЫКЛ): ставит номер в очередь, звонит тик
     // раз в минуту. Один номер = одна очередь; защиты и повторы внутри (missedCallRedial.ts). Не ждём и не падаем.
-    void scheduleMissedCallRedial({
+    if (!entry.archiveReviewerId) void scheduleMissedCallRedial({
       phone: entry.phone,
       incomingCallId: entry.recordId ?? null,
       clientId: client?.id ?? null,
@@ -2044,6 +2062,7 @@ function sweepStale(): void {
               ? Math.round((now - (entry.bridgedAt ?? entry.consultantAt)!.getTime()) / 1000)
               : null,
           answeredBy: entry.answeredBy ?? null,
+          answeredAgentId: entry.answeredAgentId,
         },
       })
       .catch((err) =>

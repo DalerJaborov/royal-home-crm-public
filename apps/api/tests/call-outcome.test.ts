@@ -5,7 +5,7 @@ import request from "supertest";
 const sendPushToAgent = vi.fn(async () => 1);
 vi.mock("../src/push.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/push.js")>()),
-  sendPushToAgent, sendPushToAgents: sendPushToAgent }));
+  sendPushToAgent, sendPushToAgents: sendPushToAgent, sendDevicePushToAgents: sendPushToAgent }));
 // Эскалация «не отвечает» (lib/noAnswerStreak.ts) теперь ставит пуш руководству
 // в общую очередь алармов (07.09.2026, часы алармов) — тест не должен плавать
 // в зависимости от того, в какой час реально запущен прогон.

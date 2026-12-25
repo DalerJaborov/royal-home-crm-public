@@ -19,7 +19,8 @@ const adminPhone = `+992936${String(runId).slice(-7)}`;
 const staffPhone = `+992937${String(runId).slice(-6)}`;
 const districtName = `Район импорта правил ${runId}`;
 const header = "Название;Тип;Комнаты;Площадь;Этаж;Этажей всего;Окна;Цена;Район;Адрес;Контакт владельца\n";
-const ownerPhone = `+99293${String(runId).slice(-7)}`;
+// Свой префикс: с «+99293» и семью цифрами номер совпадал с номером сотрудника, когда время начиналось на 7.
+const ownerPhone = `+992935${String(runId).slice(-6)}`;
 let adminId: string;
 let staffId: string;
 let token: string;

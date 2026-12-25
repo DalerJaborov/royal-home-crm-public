@@ -162,10 +162,14 @@ export async function createNotifications(
 }
 
 /** То же, что createNotifications, но сбой записи БРОСАЕТ: вызывающий снимает свою метку и пишет журнал (ревью #333). */
-export async function createNotificationsStrict(agentIds: string[], payload: Parameters<typeof createNotifications>[1]): Promise<void> {
+export async function createNotificationsStrict(
+  agentIds: string[],
+  payload: Parameters<typeof createNotifications>[1],
+  db: Pick<typeof prisma, "notification"> = prisma
+): Promise<void> {
   agentIds = await filterInvestigationRecipients(agentIds, payload);
   if (agentIds.length === 0) throw new Error("нет получателей уведомления");
-  for (const group of await splitByPhoneRight(agentIds, payload)) await writeNotifications(group.agentIds, group.payload);
+  for (const group of await splitByPhoneRight(agentIds, payload)) await writeNotifications(group.agentIds, group.payload, db);
 }
 
 /** Запись как есть, без разбора прав, — то, чем createNotifications была до
@@ -179,7 +183,8 @@ async function writeNotifications(
     url?: string | null;
     tag?: string | null;
     level?: NotificationLevel;
-  }
+  },
+  db: Pick<typeof prisma, "notification"> = prisma
 ): Promise<void> {
   {
     if (payload.tag) {
@@ -189,12 +194,12 @@ async function writeNotifications(
       // здесь единицы (руководство, дежурные) — не тот N+1, от которого
       // предостерегает CLAUDE.md для списков клиентов/объектов.
       for (const agentId of agentIds) {
-        await upsertByTag({ agentId, ...payload });
+        await upsertByTag({ agentId, ...payload }, db);
       }
       return;
     }
     const level = notificationLevelOf(payload.kind, payload.level);
-    await prisma.notification.createMany({
+    await db.notification.createMany({
       data: agentIds.map((agentId) => ({
         agentId,
         kind: payload.kind,
@@ -340,17 +345,17 @@ async function upsertByTag(input: {
   url?: string | null;
   tag?: string | null;
   level?: NotificationLevel;
-}): Promise<void> {
+}, db: Pick<typeof prisma, "notification"> = prisma): Promise<void> {
   const level = notificationLevelOf(input.kind, input.level);
   if (input.tag) {
-    const existing = await prisma.notification.findFirst({
+    const existing = await db.notification.findFirst({
       where: { agentId: input.agentId, tag: input.tag },
       orderBy: { createdAt: "desc" },
       select: { id: true },
     });
     if (existing) {
       try {
-        await prisma.notification.update({
+        await db.notification.update({
           where: { id: existing.id },
           data: {
             title: input.title,
@@ -383,7 +388,7 @@ async function upsertByTag(input: {
       }
     }
   }
-  await prisma.notification.create({
+  await db.notification.create({
     data: {
       agentId: input.agentId,
       kind: input.kind,

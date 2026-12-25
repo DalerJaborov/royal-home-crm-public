@@ -80,6 +80,7 @@ const { META_OUTGOING_MEDIA_LIMITS, formatChannelLimit } = await import("@royal-
 const { isDefiniteSendRejection } = await import("../src/lib/conversationDelivery.js");
 const { MetaGraphCallError } = await import("../src/lib/metaSendBlock.js");
 const { TelegramApiError } = await import("../src/telegram/api.js");
+const queue = await import("../src/jobs/enqueue.js");
 const jobs = await import("../src/lib/outgoingMediaJobs.js");
 const { probeMedia } = await import("../src/lib/outgoingMediaPrepare.js");
 const { runCustomerJobsTick } = await import("../src/jobs/runner.js");
@@ -381,6 +382,26 @@ describe("исход неизвестен — повтор не предлага
     expect(sendVideo).toHaveBeenCalledTimes(1);
     const row = await prisma.outgoingMediaJob.findUniqueOrThrow({ where: { id: jobId } });
     expect(row).toMatchObject({ status: "FAILED", retryable: false });
+  }, 60_000);
+
+  it("сбой истории и чтения статуса запрещает повтор", async () => {
+    const conv = await waConversation();
+    const accepted = await jobs.enqueueOutgoingMedia({ agentId, conversationId: conv, file: upload("long.mp4") });
+    const id = accepted.body.jobId as string;
+    const read = vi.spyOn(prisma.outgoingMediaJob, "findUnique");
+    const append = await import("../src/messengers/appendMessages.js");
+    vi.mocked(append.appendConversationMessages).mockImplementationOnce(async () => {
+      read.mockRejectedValueOnce(new Error("read failed"));
+      throw new Error("history failed");
+    });
+    try {
+      await jobs.runOutgoingMediaJob(id);
+    } finally {
+      read.mockRestore();
+    }
+    expect(sendVideo).toHaveBeenCalledOnce();
+    expect(await prisma.outgoingMediaJob.findUniqueOrThrow({ where: { id } })).toMatchObject({ status: "FAILED", retryable: false });
+    expect((await jobs.retryOutgoingMediaJob(id, agentId)).status).toBe(409);
   }, 60_000);
 
   it("очередь сдалась на задании в SENDING — тоже «проверьте переписку»", async () => {
@@ -723,10 +744,10 @@ describe("правки ревью 26.11: пауза, дубль исполнит
     expect(isDefiniteSendRejection("boom")).toBe(false);
   });
 
-  it("не создалась строка задания после паузы приёма — пауза снята, файл убран из спула, ответ 503", async () => {
+  it("сбой постановки откатывает приём файла и паузу", async () => {
     const conv = await waConversation();
     const before = readdirSync(jobs.outgoingMediaSpoolDir()).length;
-    const spy = vi.spyOn(prisma.outgoingMediaJob, "create").mockRejectedValueOnce(new Error("db down"));
+    const spy = vi.spyOn(queue, "enqueueBackgroundJob").mockRejectedValueOnce(new Error("db down"));
     try {
       const res = await jobs.enqueueOutgoingMedia({ agentId, conversationId: conv, file: upload("long.mp4") });
       expect(res.status).toBe(503);
@@ -736,6 +757,32 @@ describe("правки ревью 26.11: пауза, дубль исполнит
     expect((await pauseRow(conv)).pausedUntil).toBeNull();
     expect(readdirSync(jobs.outgoingMediaSpoolDir()).length).toBe(before);
     expect(await prisma.outgoingMediaJob.count({ where: { conversationId: conv } })).toBe(0);
+  });
+
+  it("сбой постановки повтора оставляет FAILED", async () => {
+    const conv = await waConversation();
+    const accepted = await jobs.enqueueOutgoingMedia({ agentId, conversationId: conv, file: upload("long.mp4") });
+    const id = accepted.body.jobId as string;
+    await jobs.giveUpOutgoingMediaJob(id);
+    const spy = vi.spyOn(queue, "enqueueBackgroundJob").mockRejectedValueOnce(new Error("db down"));
+    try {
+      expect((await jobs.retryOutgoingMediaJob(id, agentId)).status).toBe(503);
+      expect(await prisma.outgoingMediaJob.findUniqueOrThrow({ where: { id } })).toMatchObject({ status: "FAILED", retryable: true });
+    } finally {
+      spy.mockRestore();
+      await jobs.cancelOutgoingMediaJob(id, agentId);
+    }
+  });
+
+  it("две уборки восстанавливают одно задание без дубля", async () => {
+    const conv = await waConversation();
+    const accepted = await jobs.enqueueOutgoingMedia({ agentId, conversationId: conv, file: upload("long.mp4") });
+    const id = accepted.body.jobId as string;
+    const payload = { path: ["mediaJobId"], equals: id };
+    await prisma.backgroundJob.deleteMany({ where: { payload } });
+    await Promise.all([jobs.sweepOutgoingMediaSpool(), jobs.sweepOutgoingMediaSpool()]);
+    expect(await prisma.backgroundJob.count({ where: { payload, status: "PENDING" } })).toBe(1);
+    await jobs.cancelOutgoingMediaJob(id, agentId);
   });
 
   it("повтор через 23 часа после создания не считается «ждёт дольше часа»; настоящее долгое ожидание — считается", async () => {

@@ -7,7 +7,7 @@ vi.mock("../src/push.js", async (importOriginal) => ({
   // фабрика без importOriginal убирает остальные экспорты у всего
   // процесса, и СОСЕДНИЙ тест падает на «No "…" export is defined».
   ...(await importOriginal<typeof import("../src/push.js")>()),
-  sendPushToAgents,
+  sendPushToAgents, sendDevicePushToAgents: sendPushToAgents,
 }));
 
 const { prisma } = await import("../src/db.js");

@@ -172,7 +172,7 @@ function businessMove(u: Understanding): boolean {
   if (u.deniesRequest) return false;
   return !!(u.phone || u.role || u.hasDetails || u.outsidePlace || u.bargain || u.showing || u.callback.when || u.callback.textOnly ||
     u.callback.noCall || u.attachments.media || u.attachments.ownPost || u.attachments.voice !== "none" || u.aboutThisProperty ||
-    u.placeQuestion || u.propertyFacts || u.priceAsked || u.stockQuestion || u.installmentQuestion || u.nextStepQuestion ||
+    u.placeQuestion || u.catalogQuestion || u.propertyFacts || u.priceAsked || u.stockQuestion || u.installmentQuestion || u.nextStepQuestion ||
     u.photoRequest || u.agentTopic || u.rude || u.complaint || BUSINESS_QUESTIONS.has(u.question) ||
     (u.question === "other" && u.hasText && /[?؟]/u.test(u.quote)));
 }
@@ -523,6 +523,7 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
     if (found?.status === "match" || found?.status === "nearest") {
       return draft(found.status === "match" ? "catalog_match" : "catalog_nearest", { id: found.id, what: found.what[language], price: found.price[language] });
     }
+    if (found?.status === "districts") return draft("catalog_districts", { districts: found.districts[language] });
     if (found?.status === "any") return draft("stock_yes");
     if (found?.status === "none") return draft("catalog_none");
     if (found?.status === "none_budget") return draft("catalog_none_budget");
@@ -1022,6 +1023,18 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
     const firstWord = s.asked.role === 0 && Object.values(s.spoken).every(count => !count);
     flow.push(firstWord && ctx.ownBrand ? draft("ask_role_brand", { brand: ctx.brandName }) : draft("ask_role")); s.asked.role += 1; s.step = "role";
     return finish();
+  }
+
+  // Районы наличия названы (25.12.2026): следом ОДИН вопрос по делу — сумма, а названа — комнаты, без просьбы номера в том же
+  // ходе. Второй раз не спрашиваем; номер, показ, время звонка в тех же словах — обычный путь контакта.
+  if (ctx.catalog?.status === "districts" && u.catalogQuestion && !u.phone && !u.phoneProblem && !holdContact && !u.showing && !u.callback.when &&
+    u.question !== "staff" && !said("catalog_districts")) {
+    const need = (["budget", "rooms"] as const).find(field => !s.details[field]);
+    if (need) {
+      flow.push(draft("role_details_missing", { missing: [need] })); s.asked.details = Math.max(s.asked.details, 1);
+      greetBack();
+      return finish();
+    }
   }
 
   if (s.role === "buyer_property") {

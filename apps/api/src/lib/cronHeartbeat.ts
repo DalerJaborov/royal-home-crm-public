@@ -537,6 +537,14 @@ function lastScheduledSlot(meta: TickMeta, now: Date): Date {
   return slot;
 }
 
+function hasUnfinishedRun(row: HeartbeatRow | undefined): boolean {
+  // 25.12.2026. У старых ошибок без даты неизвестно, к какому запуску они относятся.
+  if (!row?.lastRunAt || (row.lastError && !row.lastFailedAt)) return false;
+  return row.lastRunAt.getTime() > Math.max(
+    row.lastOkAt?.getTime() ?? 0, row.lastSkippedAt?.getTime() ?? 0, row.lastFailedAt?.getTime() ?? 0
+  );
+}
+
 export async function catchUpMissedTicks(now: Date = new Date()): Promise<string[]> {
   const daily = [...registry].filter(([name, meta]) => meta.intervalMs >= DAY && runners.has(name));
   if (daily.length === 0) return [];
@@ -555,8 +563,7 @@ export async function catchUpMissedTicks(now: Date = new Date()): Promise<string
       meta.rerunIfInterrupted === true &&
       startedAt > 0 &&
       startedAt < processStartedAt.getTime() &&
-      startedAt > Math.max(row?.lastOkAt?.getTime() ?? 0, row?.lastSkippedAt?.getTime() ?? 0) &&
-      !row?.lastError &&
+      hasUnfinishedRun(row) &&
       // Предел повтора считается от ПЛАНОВОГО срока, а не от lastRunAt (его обновляет каждый повтор): иначе при выкатах
       // каждые 1–2 ч обход длиной 3 ч начинался бы заново весь день (ревью 28.11.2026).
       now.getTime() - lastScheduledSlot(meta, now).getTime() <= Math.max(CATCH_UP_WINDOW_MS, tickTimeoutMs(meta));
@@ -720,7 +727,7 @@ export async function checkCronHeartbeats(): Promise<number> {
     const off = cronSkipKind(row?.lastSkipReason) === "off" && skippedAt >= Math.max(okAt, failedAt, hungAt);
     // Пропуск — тоже признак жизни тика, а не молчание.
     const lastSeen = Math.max(startedAt, skippedAt) || processStartedAt.getTime();
-    const finishedAt = Math.max(okAt, skippedAt);
+    const running = hasUnfinishedRun(row);
     // Недельные/месячные тики (26.08 → 17.09 баг): «молчит дольше 2×интервала»
     // для них считало интервал неделей ДАЖЕ для месячных — тик, который ждёт
     // 1-го числа, «молчал» 3 недели и будил директора ложной тревогой каждое
@@ -730,7 +737,7 @@ export async function checkCronHeartbeats(): Promise<number> {
     // Проход начался и не закончился: пока он жив, новые запуски ждут его (№11). Молчанием это становится не раньше,
     // чем проход признан зависшим.
     const hungLimit =
-      startedAt > finishedAt
+      running
         ? Math.max(startedAt, meta.progressAt?.() ?? 0) + Math.max(meta.hangAlarmMs ?? HANG_ALARM_MS, tickTimeoutMs(meta)) + SLACK_MS
         : 0;
     const limit = Math.max(
@@ -751,8 +758,7 @@ export async function checkCronHeartbeats(): Promise<number> {
       !off &&
       !hung &&
       !silent &&
-      startedAt > finishedAt &&
-      !row?.lastError &&
+      running &&
       now > Math.max(startedAt, meta.progressAt?.() ?? 0) + tickTimeoutMs(meta) + SLACK_MS;
     let failing = false;
     let rare = false;

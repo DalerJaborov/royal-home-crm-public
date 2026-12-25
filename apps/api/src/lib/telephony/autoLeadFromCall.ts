@@ -229,9 +229,7 @@ async function run(callId: string, knownPropertyId: string | null, ignoreAnswere
       autoLeadStatus: true,
       clientId: true,
       interactionId: true,
-      // Внутренний номер того, кто снял трубку: по нему ниже находится агент,
-      // ответивший сам, — такому лид отдаётся без очереди и сразу принятым.
-      answeredBy: true,
+      answeredAgentId: true,
       // Перевод с офисного телефона агенту объекта (deskTransfer.ts): кому и взял ли.
       routeDecision: true,
       routedToId: true,
@@ -291,8 +289,7 @@ async function decide(call: {
   phone: string;
   clientId: string | null;
   interactionId: string | null;
-  /** Внутренний номер снявшего трубку — по нему ниже ищется ответивший агент. */
-  answeredBy: string | null;
+  answeredAgentId: string | null;
   /** Сообщение автоответчика: без расшифровки такой звонок карточку не заводит. */
   voicemailFile: string | null;
   routeDecision?: string | null;
@@ -437,9 +434,7 @@ async function decide(call: {
    * звонит сразу всем агентам, и ответивший забирает клиента себе — без очереди
    * по KPI и без окна «Принять/Отклонить»: он уже поговорил.
    *
-   * Ищем по внутреннему номеру, который сообщила станция. Не нашли (ответили на
-   * мобильном через переадресацию, номера в канале нет) — не беда: тогда лид
-   * уходит в обычную раздачу, как и раньше.
+   * 25.12.2026. Ответившего сохраняем при соединении. Без него действует обычная раздача.
    *
    * ОПЕРАТОР ПЕРВОЙ ЛИНИИ КЛИЕНТА СЕБЕ НЕ ЗАБИРАЕТ (владелец 23.09.2026).
    * С 20.09 незнакомые номера звонят только оператору (`takesUnknownCalls`,
@@ -468,9 +463,9 @@ async function decide(call: {
     ? { id: call.routedToId! }
     : consultantTransferAgent
       ? consultantTransferAgent
-    : call.answeredBy && call.answeredBy.trim()
+    : call.answeredAgentId
       ? await prisma.agent.findFirst({
-          where: { sipExtension: call.answeredBy, isActive: true, isTrainee: false, takesUnknownCalls: false },
+          where: { id: call.answeredAgentId, isActive: true, isTrainee: false, takesUnknownCalls: false },
           select: { id: true },
         })
       : null;

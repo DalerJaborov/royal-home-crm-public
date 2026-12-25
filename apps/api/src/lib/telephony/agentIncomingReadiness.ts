@@ -3,7 +3,7 @@ import { INCOMING_OPERATOR_WHERE } from "./incomingOperators.js";
 import { logSystemError } from "../systemError.js";
 import { amiQueueAdd, amiQueueRemove, loadAmiCredentials, type AmiCredentials } from "./amiClient.js";
 import { readQueueMembers, type QueueMemberRow } from "./operatorQueue.js";
-import { incomingPrimaryExtension } from "./agentMobileFallback.js";
+import { clearReleasedMobileLeg, incomingPrimaryExtension } from "./agentMobileFallback.js";
 
 /**
  * НОВЫЙ СОТРУДНИК НЕ ПОЛУЧАЕТ ОБЩИЕ ВХОДЯЩИЕ — и об этом никто не узнаёт
@@ -224,6 +224,28 @@ export interface QueueFixResult {
   skipped?: string;
 }
 
+type ReleasedAgent = { sipExtension: string | null; phone: string; fullName: string };
+
+export async function releaseIncomingExtension(agent: ReleasedAgent): Promise<void> {
+  const extension = agent.sipExtension;
+  if (!extension) return;
+  try {
+    const creds = await loadAmiCredentials();
+    if (!creds || await prisma.agent.count({ where: { sipExtension: extension } })) return;
+    const results = await Promise.allSettled([
+      clearReleasedMobileLeg(extension, agent.phone, creds),
+      ensureAgentsInIncomingQueue(creds, { extension, fullName: agent.fullName }).then(result => {
+        const error = result.skipped ?? result.failed.find(f => f.extension === extension)?.error;
+        if (error) throw new Error(error);
+      }),
+    ]);
+    for (const result of results) if (result.status === "rejected") throw result.reason;
+  } catch (err) {
+    void logSystemError("telephony", `Не удалось освободить добавочный ${extension}: ${err instanceof Error ? err.message : err}`);
+  }
+}
+
+
 /**
  * Привести состав очереди входящих к списку операторов: дописать недостающих,
  * убрать своих не-операторов.
@@ -238,7 +260,10 @@ export interface QueueFixResult {
  * паузой (syncAgentQueuePresence): пауза обратима и работает мгновенно, а эта
  * сверка приводит в порядок сам состав.
  */
-export async function ensureAgentsInIncomingQueue(creds?: AmiCredentials | null): Promise<QueueFixResult> {
+export async function ensureAgentsInIncomingQueue(
+  creds?: AmiCredentials | null,
+  released?: { extension: string; fullName: string },
+): Promise<QueueFixResult> {
   const credentials = creds ?? (await loadAmiCredentials());
   if (!credentials) return { added: [], removed: [], failed: [], skipped: "Управление станцией не настроено" };
 
@@ -247,7 +272,12 @@ export async function ensureAgentsInIncomingQueue(creds?: AmiCredentials | null)
   // Признак «операторов не назначено» несём дальше и при полном бездействии:
   // именно этот случай обязан дойти до директора, а не утонуть в «делать нечего».
   const unassigned = report.noOperatorsAssigned ? { noOperatorsAssigned: true as const } : {};
-  if (report.gaps.length === 0 && report.extra.length === 0) {
+  // 25.12.2026. Учитываем только прежнего участника CRM, статические записи АТС оставляем.
+  const former = report.members.filter(m => m.extension === released?.extension &&
+    m.memberName === released?.fullName && m.membership?.toLowerCase() === "dynamic");
+  const extra = report.extra.filter(person => person.extension !== released?.extension);
+  const removals = released && former.length ? [...extra, released] : extra;
+  if (report.gaps.length === 0 && removals.length === 0) {
     return { added: [], removed: [], failed: [], ...unassigned };
   }
 
@@ -258,8 +288,10 @@ export async function ensureAgentsInIncomingQueue(creds?: AmiCredentials | null)
   // Убираем ПЕРВЫМ делом и не спрашивая очередь-цель: где человек числится, оттуда
   // и снимаем. Порядок важен — если добавление упрётся в неопознанную очередь,
   // лишние всё равно уже не получают незнакомые звонки, а это и есть запрет владельца.
-  for (const person of report.extra) {
-    for (const member of report.members.filter((m) => m.extension === person.extension && m.queue)) {
+  for (const person of removals) {
+    const members = person === released ? former : report.members;
+    for (const member of members.filter((m) => m.extension === person.extension && m.queue)) {
+      if (person === released && await prisma.agent.count({ where: { sipExtension: member.extension } })) continue;
       const result = await amiQueueRemove(credentials, member.queue, member.iface);
       if (result.ok) removed.push({ fullName: person.fullName, extension: person.extension, queue: member.queue });
       else failed.push({ fullName: person.fullName, extension: person.extension, error: result.error });
@@ -271,7 +303,8 @@ export async function ensureAgentsInIncomingQueue(creds?: AmiCredentials | null)
   // Очередь опознаём по ВСЕМ своим сотрудникам, а не по операторам: операторов
   // может не быть назначено ни одного, и тогда выводить цель было бы не из кого.
   const known = new Set((await agentsWithExtension()).map((a) => a.sipExtension));
-  const target = pickTargetQueue(report.members, known);
+  const target = pickTargetQueue(report.members, known) ??
+    (released ? pickTargetQueue(former, new Set([released.extension])) : null);
   if (!target) {
     return {
       added,
