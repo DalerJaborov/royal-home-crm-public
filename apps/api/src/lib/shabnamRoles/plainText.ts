@@ -32,6 +32,20 @@ export function plainHumanText(text: string): string {
   return trimmed ? trimmed.charAt(0).toUpperCase() + trimmed.slice(1) : trimmed;
 }
 
+/**
+ * ДЛИННОЕ СООБЩЕНИЕ — БЛОКАМИ (владелец 25.12.2026: «пусть разделяет их красиво, чтобы было понятно»).
+ * Блок: смайлик по смыслу, жирный заголовок, строки по одной мысли. Пустые строки и пустые блоки выпадают.
+ * Заголовок и строки — готовый HTML: чужой текст экранирует вызывающий.
+ */
+export function noticeBlock(icon: string, title: string, lines: ReadonlyArray<string | null | undefined | false>): string {
+  const kept = lines.filter((l): l is string => !!l);
+  return kept.length ? [`${icon} <b>${title}</b>`, ...kept.map((l) => `• ${l}`)].join("\n") : "";
+}
+
+export function noticeBlocks(blocks: ReadonlyArray<string | null | undefined | false>): string {
+  return plainHumanText(blocks.filter((b): b is string => !!b).join("\n\n"));
+}
+
 /** Признаки ИИ, которые сторож ищет в готовом тексте. Пусто — чисто. */
 export function aiSignsIn(text: string): string[] {
   const found: string[] = [];

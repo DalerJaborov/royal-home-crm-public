@@ -259,6 +259,30 @@ export function decorateHtml(html: string): string {
     .replace(/\+992\d{9}(?!\d)/g, "<code>$&</code>")
     .replace(moneyAmountPattern(), "<b>$&</b>");
 }
+/** Заголовок блока: строка целиком из «смайлик + **текст**». Прочее **жирное** внутри строк по-прежнему снимается. */
+const HEADING_LINE = /^((?:\p{Extended_Pictographic}[\uFE0F\u200D]*)*[ \t]*)\*\*([^*\n]{1,80}?)\*\*[ \t]*:?[ \t]*$/gmu;
+const LONG_PARAGRAPH = 320;
+const ABBREVIATION_END = /(?:^|[\s(«.])(?:\p{L}|ул|пр|кв|им|тыс|млн|стр|корп|обл|см|сом|комн|мкр|эт)\.$/iu;
+/**
+ * Страховка к правилу «длинное — блоками» (владелец 25.12.2026): сплошной абзац длиннее 320 знаков делится
+ * пустой строкой по границам предложений. Слова не меняются; «ул. Айни», «г. Душанбе» не рвутся.
+ */
+export function breakLongParagraphs(text: string): string {
+  return text.split("\n").map((line) => {
+    if (line.length <= LONG_PARAGRAPH) return line;
+    const parts: string[] = [];
+    let current = "";
+    for (const { segment } of humanSentences.segment(line)) {
+      if (current && current.length + segment.length > LONG_PARAGRAPH / 2 && !ABBREVIATION_END.test(current.trimEnd())) {
+        parts.push(current.trim());
+        current = "";
+      }
+      current += segment;
+    }
+    if (current.trim()) parts.push(current.trim());
+    return parts.join("\n\n");
+  }).join("\n");
+}
 /**
 * Тот же ответ, но HTML для Telegram: ссылка прячется В ИМЯ (<a href>), а не печатается длинным адресом
 * (владелец, 03.11.2026). Маска телефонов, вырезание **жирного** и порядок «сначала ссылки, потом маска» —
@@ -277,8 +301,16 @@ export function renderAssistantHtml(text: string, opts: {
     links.push({ label, path });
     return `\u0000${links.length - 1}\u0000`;
   });
+  // Заголовок прячем в метку: сумма внутри него иначе получила бы второй <b>.
+  const headings: string[] = [];
+  out = breakLongParagraphs(out).replace(HEADING_LINE, (_m, icon: string, title: string) => {
+    headings.push(`${icon}<b>${escapeHtml(title.trim())}</b>`);
+    return `\u0002${headings.length - 1}\u0002`;
+  });
   out = out.replace(/\*\*(.+?)\*\*/g, "$1");
   out = decorateHtml(escapeHtml(out));
+  // eslint-disable-next-line no-control-regex
+  out = out.replace(/\u0002(\d+)\u0002/g, (_m, i: string) => headings[Number(i)] ?? "");
   // eslint-disable-next-line no-control-regex
   return out.replace(/\u0000(\d+)\u0000/g, (_m, i: string) => {
     const link = links[Number(i)];
@@ -297,7 +329,7 @@ const TEMPERATURE_TAG = /[ \t]*(?:\([ \t]*(?:hot|cold|warm|горячий|хол
 export function sanitizeAssistantReply(text: string, maskContacts: boolean): string {
   // Strip internal placeholders supplied by the model before generating our own.
   // eslint-disable-next-line no-control-regex
-  text = text.replace(/[\u0000\u0001]/g, "");
+  text = text.replace(/[\u0000-\u0002]/g, "");
   text = splitVoiceMarker(text).text;
   // 24.11.2026 (скриншоты владельца): модель переписывала в ответ служебные границы <client_content kind="crm_note">…</client_content>
   // из полей CRM (район, заметки), и сотрудник видел сырые теги в списке объектов. Границы нужны модели, человеку нет.

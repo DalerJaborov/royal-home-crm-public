@@ -11,7 +11,7 @@ import { toOverpricedCandidate, type OverpricedCandidate } from "../market/overp
 import { buildMarketIndex, loadSegmentRows, lookupMarketSegment, type SegmentRow } from "../market/segments.js";
 import { loadMoneyContext } from "../money.js";
 import { CARD_VARIANTS, pickVariant, priceDistributionSvg, renderCard } from "./card.js";
-import { fmtNum, plainHumanText } from "./plainText.js";
+import { fmtNum, noticeBlock, noticeBlocks } from "./plainText.js";
 import { isSubscribed, subscribersOf } from "./subscriptions.js";
 
 /**
@@ -70,14 +70,14 @@ export function priceAlertText(a: PriceAlert): string {
   const code = formatPropertyCode(a.candidate.shortId);
   const dir = a.diffPercent > 0 ? "дороже" : "дешевле";
   const lines = [
-    `<b>${code}</b> «${escapeHtml(a.candidate.title)}» на ${Math.abs(a.diffPercent)}% ${dir} похожих объявлений.`,
-    `У вас ${fmtNum(a.oursPerSqm)} с. за м², типичная цена в сегменте ${escapeHtml(a.segment)}: ${fmtNum(a.medianPerSqm)} (n = ${a.n}).`,
+    `🏠 <b>${code}</b> «${escapeHtml(a.candidate.title)}» на ${Math.abs(a.diffPercent)}% ${dir} похожих объявлений.`,
+    `💰 У вас ${fmtNum(a.oursPerSqm)} с. за м², типичная цена в сегменте ${escapeHtml(a.segment)}: ${fmtNum(a.medianPerSqm)} (n = ${a.n}).`,
     a.diffPercent > 0
-      ? `По рынку квартира стоит около ${fmtNum(a.estimatedTjs)} с. Если показов мало, это хороший повод поговорить с собственником о цене.`
-      : `По рынку она стоит около ${fmtNum(a.estimatedTjs)} с. Проверьте, не ошибка ли в цене, и не продешевит ли собственник.`,
+      ? `💡 По рынку квартира стоит около ${fmtNum(a.estimatedTjs)} с. Если показов мало, это хороший повод поговорить с собственником о цене.`
+      : `💡 По рынку она стоит около ${fmtNum(a.estimatedTjs)} с. Проверьте, не ошибка ли в цене, и не продешевит ли собственник.`,
     "Это цены объявлений, не сделок.",
   ];
-  return plainHumanText(lines.join("\n"));
+  return noticeBlocks(lines);
 }
 
 export async function priceCard(a: PriceAlert, now: Date): Promise<Buffer> {
@@ -160,12 +160,12 @@ export async function runPriceWatch(now = new Date()): Promise<{ alerts: number;
     const above = alerts.filter((a) => a.diffPercent > 0).sort((x, y) => y.diffPercent - x.diffPercent);
     const below = alerts.filter((a) => a.diffPercent < 0).sort((x, y) => x.diffPercent - y.diffPercent);
     const line = (a: PriceAlert) => `${formatPropertyCode(a.candidate.shortId)} ${a.diffPercent > 0 ? "+" : ""}${a.diffPercent}% (n = ${a.n})`;
-    const text = plainHumanText([
-      `<b>Цена не по рынку, ${day}</b>`,
-      above.length ? `Дороже рынка на ${PRICE_ALERT_PERCENT}%+: ${above.slice(0, 12).map(line).join(", ")}.` : "",
-      below.length ? `Дешевле рынка: ${below.slice(0, 8).map(line).join(", ")}.` : "",
+    const text = noticeBlocks([
+      `💰 <b>Цена не по рынку, ${day}</b>`,
+      noticeBlock("📈", `Дороже рынка на ${PRICE_ALERT_PERCENT}%+`, above.slice(0, 12).map(line)),
+      noticeBlock("📉", "Дешевле рынка", below.slice(0, 8).map(line)),
       "Агентам объектов я написала сама.",
-    ].filter(Boolean).join("\n"));
+    ]);
     // Повтор сводки — только если список изменился (ревью 28.11.2026): отпечаток списка в ключе повода.
     const listKey = summaryListKey(alerts);
     const leaders = (await subscribersOf("price_watch")).filter((r) => r.role === "DIRECTOR" || r.role === "HEAD_OF_SALES");
