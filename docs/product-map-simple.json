@@ -16,10 +16,10 @@
   "paths": 835,
   "cron": 176,
   "jobs": 40,
-  "conditions": 4810,
+  "conditions": 4815,
   "untranslatedUnique": 600,
-  "untranslatedTotal": 748,
-  "partialUnique": 1276,
+  "untranslatedTotal": 749,
+  "partialUnique": 1279,
   "translatedShare": 84
  },
  "untranslated": [
@@ -26590,6 +26590,28 @@
        ]
       },
       {
+       "t": "если есть is reviving cancelled и нет: is submitting for approval и нет: is completing",
+       "k": "if",
+       "a": [],
+       "c": [
+        {
+         "t": "если property && property.currency !== existing.currency",
+         "k": "if",
+         "a": [],
+         "c": [
+          {
+           "t": "если нет: recalc сделка currency",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          }
+         ],
+         "raw": "property && property.currency !== existing.currency"
+        }
+       ]
+      },
+      {
        "t": "если есть is repricing закрыт и нет: dry запустить",
        "k": "if",
        "a": [],
@@ -26718,6 +26740,12 @@
         },
         {
          "t": "если есть revived reserved объект",
+         "k": "if",
+         "a": [],
+         "c": []
+        },
+        {
+         "t": "если есть currency recalc",
          "k": "if",
          "a": [],
          "c": []

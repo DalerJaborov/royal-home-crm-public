@@ -102,6 +102,48 @@ describe("валюта сделки", () => {
     expect(await audit("DEAL_CURRENCY_CHANGE", deal.id)).toBeTruthy();
   });
 
+  it("сделка ждёт одобрения, доли вписаны руками: пересчёт возвращает её на доработку, доли не становятся долларами", async () => {
+    const shares = { stage: "PENDING_APPROVAL", soldPrice: 100000, commissionAmount: 2000, commissionPercent: 2, commissionRealtorAmount: 1200, commissionCompanyAmount: 800 };
+    const { deal, property } = await makeDeal(shares);
+    await prisma.property.update({ where: { id: property.id }, data: { status: "RESERVED", reservedAt: new Date("2026-01-01T00:00:00Z") } });
+    const asked = await as(director).patch(`/properties/${property.id}`, { currency: "USD" });
+    expect(asked.status).toBe(409);
+    expect(asked.body.code).toBe(DEAL_CURRENCY_CONFIRM_CODE);
+    expect(asked.body.error).toContain("вернётся агенту на доработку");
+    expect(await read(deal.id)).toMatchObject({ stage: "PENDING_APPROVAL", currency: "TJS" });
+    // Вернуть с одобрения может только руководитель: агент обходным путём через объект тоже нет.
+    const byAgent = await as(agent).patch(`/properties/${property.id}`, { currency: "USD", recalcDealCurrency: true });
+    expect([403, 409]).toContain(byAgent.status);
+    expect(await read(deal.id)).toMatchObject({ stage: "PENDING_APPROVAL", currency: "TJS" });
+
+    const two = await Promise.all([1, 2].map(() => as(director).patch(`/properties/${property.id}`, { currency: "USD", recalcDealCurrency: true })));
+    expect(two.every((r) => r.status === 200), JSON.stringify(two.map((r) => r.body.error))).toBe(true);
+    expect(await read(deal.id)).toMatchObject({
+      stage: "CONTRACT_SIGNED", currency: "USD", version: deal.version + 1,
+      soldPrice: null, commissionAmount: null, commissionRealtorAmount: null, commissionCompanyAmount: null,
+    });
+    // Срок брони начат заново: иначе таймер отменил бы сделку в тот же час.
+    expect((await prisma.property.findUniqueOrThrow({ where: { id: property.id } })).reservedAt!.getTime()).toBeGreaterThan(Date.now() - 60_000);
+    expect((await audit("DEAL_CURRENCY_CHANGE", deal.id))!.meta).toMatchObject({ returnedForRevision: true, was: { soldPrice: 100000, commissionRealtorAmount: 1200, commissionCompanyAmount: 800 } });
+  });
+
+  it("отменённая сделка возвращается в работу только в валюте объекта: тот же вопрос, что при смене валюты", async () => {
+    const { deal, property } = await makeDeal({ stage: "CANCELLED", commissionAmount: 2000, commissionPercent: 2 });
+    await prisma.property.update({ where: { id: property.id }, data: { currency: "USD" } });
+    const asked = await as(director).patch(`/deals/${deal.id}`, { stage: "NEGOTIATION" });
+    expect(asked.status, JSON.stringify(asked.body)).toBe(409);
+    expect(asked.body).toMatchObject({ code: DEAL_CURRENCY_CONFIRM_CODE, before: { commissionAmount: 2000, currency: "TJS" }, after: { commissionAmount: 2000, currency: "USD" } });
+    expect(await read(deal.id)).toMatchObject({ stage: "CANCELLED", currency: "TJS" });
+
+    const two = await Promise.all([1, 2].map(() => as(director).patch(`/deals/${deal.id}`, { stage: "NEGOTIATION", recalcDealCurrency: true })));
+    expect(two.filter((r) => r.status === 200).length).toBeGreaterThan(0);
+    expect(await read(deal.id)).toMatchObject({ stage: "NEGOTIATION", currency: "USD", version: deal.version + 1 });
+    expect(await audit("DEAL_CURRENCY_CHANGE", deal.id)).toBeTruthy();
+    // Валюта совпадает: вопроса нет.
+    const same = await makeDeal({ stage: "CANCELLED" });
+    expect((await as(director).patch(`/deals/${same.deal.id}`, { stage: "NEGOTIATION" })).status).toBe(200);
+  });
+
   it("закрытую сделку смена валюты объекта не трогает", async () => {
     const { deal, property } = await closed();
     expect((await as(director).patch(`/properties/${property.id}`, { currency: "USD" })).status).toBe(200);
@@ -204,6 +246,10 @@ describe("выплата агенту", () => {
     const { deal } = await closed({ realtorPayoutAt: new Date() });
     expect((await as(director).get(`/deals/${deal.id}/payout`)).body).toMatchObject({ status: "AMOUNT_UNKNOWN", paid: null, difference: null });
     expect(dealPayoutState(await read(deal.id)).paidCents).toBeNull();
+    // В «сколько должны агентам» она тоже есть, отдельной строкой: иначе про неё никто не вспомнит. В долг не прибавляется.
+    const open = (await agentPayoutsReport({ open: true }, { agentId })).agents[0]?.months[0];
+    expect(open?.differences.map((d) => [d.dealId, d.status])).toEqual([[deal.id, "AMOUNT_UNKNOWN"]]);
+    expect(open).toMatchObject({ due: {}, paidAmountUnknown: { TJS: 100000 }, unpaidDeals: [] });
   });
 
   it("снять отметку может только директор и с причиной; прежняя отметка остаётся в журнале", async () => {
@@ -219,6 +265,23 @@ describe("выплата агенту", () => {
 });
 
 describe("отчёт за закрытый месяц", () => {
+  it("старый снимок (без прибыли) показывает то же, что раньше: октябрь 8 786,32 в снимке, 16 608,32 на экране", async () => {
+    await closed();
+    await prisma.expense.createMany({ data: [8786.32, 7822].map((amount) => ({
+      category: "OFFICE" as const, amount, currency: "TJS" as const, month: new Date(`${M}-01T00:00:00Z`), note: "Аренда", exchangeRate: 1,
+    })) });
+    const people = [{ agentId, fullName: "Агент", leads: 1, showings: 1, deals: 1, commission: 1500 }];
+    const id = (await prisma.monthlyReport.create({ data: { periodStart: new Date("2031-04-30T19:00:00Z"), metrics: {
+      publicInteractionScopeVersion: 1, funnel: [], sources: [], commission: 1500, expenses: 8786.32, dealsCompleted: 1, agents: people, propertiesAdded: 0, propertiesSold: 1, districtDemand: [],
+    } } })).id;
+    reports.push(id);
+    const { metrics } = (await as(director).patch(`/reports/monthly/${id}`, { notes: "сверка" })).body;
+    const finance = await month();
+    expect(metrics).toMatchObject({ commission: 2000, expenses: 16608.32, profit: finance.profit, dealsCompleted: 1, agents: people });
+    expect(finance).toMatchObject({ revenue: 2000, totalExpenses: 16608.32 });
+    expect(metrics.changesAfterClose).toBeUndefined();
+  });
+
   it("снимок не меняется, поправки после закрытия идут списком", async () => {
     await closed();
     const snapshot = {
@@ -250,7 +313,7 @@ describe("удалить клиента навсегда", () => {
   it.each([
     ["аннулированная", { closedAt: inMonth, annulledAt: new Date() }],
     ["с выплатой", { realtorPayoutAt: new Date() }],
-    ["с ценой продажи", { soldPrice: 90000 }],
+    ["с выданной суммой", { realtorPayoutAmount: 500, realtorPayoutCurrency: "TJS" }],
   ])("сделка %s держит карточку в архиве", async (_name, over) => {
     const { client, deal } = await cancelled(over);
     const res = await as(admin).del(`/clients/${client.id}/permanent`);
@@ -267,5 +330,8 @@ describe("удалить клиента навсегда", () => {
     const plain = await cancelled();
     const res = await as(admin).del(`/clients/${plain.client.id}/permanent`);
     expect(res.status, JSON.stringify(res.body)).toBe(204);
+    // Суммы вписали, отправляя на одобрение, а потом отменили: денег никто не получал.
+    const typed = await cancelled({ soldPrice: 90000, commissionRealtorAmount: 1000, commissionCompanyAmount: 1000 });
+    expect((await as(admin).del(`/clients/${typed.client.id}/permanent`)).status).toBe(204);
   });
 });

@@ -16,10 +16,11 @@ import { collectPostShowingCohort } from "./postShowingCohort.js";
  * Месячный отчёт директору и админу (примечание владельца от 30.07: «сделать формулу
  * отчёта, чтобы каждый месяц они мне приходили и я имел возможность добавлять инфу»).
  *
- * Цифры СОХРАНЯЮТСЯ снапшотом 1-го числа ЦЕЛИКОМ: воронка, агенты, источники и деньги одного дня.
- * С 17.11 по 25.12.2026 деньги показывались живыми поверх старых людей и сделок, и отчёт не сходился
- * сам с собой. Теперь снимок не меняется, а всё, что поправили после закрытия, идёт отдельной строкой
- * «Изменилось после закрытия» (withChangesAfterClose ниже): расходы задним числом видны и там.
+ * Цифры СОХРАНЯЮТСЯ снапшотом 1-го числа. Деньги показываются по-разному (presentMonthlyMoney ниже):
+ *  • отчёты с декабря 2026 (в снимке записана прибыль): снимок не меняется, а всё, что поправили после
+ *    закрытия, идёт отдельной строкой «Изменилось после закрытия»;
+ *  • отчёты до декабря 2026 (прибыли в снимке нет): комиссия, расходы и прибыль живые, как в «Финансах».
+ *    Так их видели с 17.11.2026, и цифры прошлых месяцев на экране не должны меняться сами.
  *
  * Заметки владельца живут отдельным полем поверх цифр и правятся когда угодно.
  */
@@ -31,7 +32,8 @@ export interface MonthlyMetrics {
   /** Деньги месяца в сомони. */
   commission: number;
   dealsCompleted: number;
-  /** Прибыль компании на момент закрытия, как в «Финансах». В снимках до 25.12.2026 её нет. */
+  /** Прибыль компании на момент закрытия, как в «Финансах». В снимках до 25.12.2026 её нет: по этому полю
+   *  presentMonthlyMoney отличает новые отчёты от прежних. */
   profit?: number | null;
   /** Сделки в долларах без записанного курса: в суммы не вошли. */
   dealsWithoutRate?: DealsWithoutRate;
@@ -94,8 +96,8 @@ function expenseMonthKey(periodStart: Date): Date {
 /**
  * НЫНЕШНИЕ ЦИФРЫ ЗАКРЫТОГО МЕСЯЦА — той же функцией, что «Финансы» (buildExpenseSummary).
  *
- * Нужны, чтобы сказать, что изменилось после закрытия: расходы, внесённые задним числом (11 строк октября
- * заведены 11.11: в снимке 8 786,32 с., в «Финансах» 16 608,32 с.), аннулированные и исправленные сделки.
+ * Отчётам до декабря 2026 они и есть деньги на экране, новым нужны, чтобы сказать, что изменилось после
+ * закрытия: расходы, внесённые задним числом, аннулированные и исправленные сделки.
  */
 export type LiveMonthlyMoney = MonthlyLiveFacts;
 const VALID_MONTH = /^(19|20|21)\d{2}-(0[1-9]|1[0-2])$/;
@@ -122,15 +124,19 @@ export async function liveMonthlyMoney(month: string): Promise<LiveMonthlyMoney 
   return (await liveMonthlyMoneyMap([month])).get(month) ?? null;
 }
 
-/** Снимок как есть и список поправок после закрытия. Сами числа снимка не меняются никогда. */
-export function withChangesAfterClose(metrics: Record<string, unknown>, live: LiveMonthlyMoney | null): Record<string, unknown> {
+/**
+ * ДЕНЬГИ МЕСЯЧНОГО ОТЧЁТА НА ЭКРАНЕ, одна дверь для списка и одного отчёта.
+ *
+ * Признак правила лежит в самом снимке: `profit` пишется с 25.12.2026, первый такой отчёт за декабрь 2026.
+ * Со снимком без прибыли поступаем как раньше: октябрь 2026 хранит расходы 8 786,32 с. (11 строк внесли 11.11),
+ * а на экране, в «Финансах», в PDF и у помощницы 16 608,32 с. Строки поправок у таких отчётов нет.
+ */
+export function presentMonthlyMoney(metrics: Record<string, unknown>, live: LiveMonthlyMoney | null): Record<string, unknown> {
   if (!live) return metrics;
-  return {
-    ...metrics,
-    profit: typeof metrics.profit === "number" ? metrics.profit : null,
-    changesAfterClose: monthlyChangesAfterClose(metrics, live),
-    dealsWithoutRateNow: live.dealsWithoutRate,
-  };
+  if (typeof metrics.profit !== "number") {
+    return { ...metrics, commission: live.commission, expenses: live.expenses, profit: live.profit, dealsWithoutRateNow: live.dealsWithoutRate };
+  }
+  return { ...metrics, changesAfterClose: monthlyChangesAfterClose(metrics, live), dealsWithoutRateNow: live.dealsWithoutRate };
 }
 
 /** Метка месяца «2026-07» — по настенному календарю Душанбе, а не по periodStart:

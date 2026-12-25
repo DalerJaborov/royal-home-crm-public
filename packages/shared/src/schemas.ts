@@ -1856,6 +1856,8 @@ export const dealUpdateSchema = z.object({
    *  (Пачка 14, 11.09.2026) — только вместе с deals.complete, проверяется в
    *  routes/deals.ts; здесь просто необязательный флаг, пишется в аудит. */
   skipDocuments: z.boolean().optional(),
+  /** «Да, пересчитать»: отменённую сделку возвращают в работу, а объект уже в другой валюте (lib/dealCurrency.ts). */
+  recalcDealCurrency: z.boolean().optional(),
   /**
    * ОПТИМИСТИЧНАЯ БЛОКИРОВКА (13.09.2026, аудит надёжности, находка 2) — тот же
    * приём, что у propertyUpdateSchema.version выше: необязательно, для

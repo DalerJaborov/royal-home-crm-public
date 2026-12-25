@@ -2,7 +2,7 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 835,
-  "forks": 4849,
+  "forks": 4854,
   "mounts": 93,
   "cron": 176,
   "jobs": 40,
@@ -27390,6 +27390,51 @@
       },
       {
        "k": "if",
+       "t": "isRevivingCancelled && !isSubmittingForApproval && !isCompleting",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "const property = await prisma.property.findUnique({ where: { id: existing.propertyId }, select: { currency: t…",
+         "a": [
+          "читает в базе: property"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "property && property.currency !== existing.currency",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "const plan = planDealCurrency(existing, { currency: property.currency, price: property.price, priceChanged: t…",
+           "a": [
+            "зовёт planDealCurrency()"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "!recalcDealCurrency",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return fail(409, { error: `Сделка в ${currencyWord(existing.currency)}, а цена объекта теперь в ${currencyWor…",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "k": "if",
        "t": "isRepricingClosed && !opts.dryRun",
        "a": [],
        "c": [
@@ -27791,6 +27836,29 @@
             },
             {
              "k": "do",
+             "t": "const locked = await tx.property.findUniqueOrThrow({ where: { id: existing.propertyId }, select: { currency: …",
+             "a": [
+              "читает в базе: property"
+             ],
+             "c": []
+            },
+            {
+             "k": "if",
+             "t": "locked.currency !== (currencyRecalc?.after.currency ?? existing.currency)",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "throw new DealConflictError(currencyMismatchText(existing.currency, locked.currency));",
+               "a": [
+                "ошибка DealConflictError — «currencyMismatchText(existing.currency, locked.currency»"
+               ],
+               "c": []
+              }
+             ]
+            },
+            {
+             "k": "do",
              "t": "const liveDeal = await tx.deal.findFirst({ where: { propertyId: existing.propertyId, stage: { notIn: [\"COMPLE…",
              "a": [
               "читает в базе: deal"
@@ -27887,6 +27955,21 @@
            "t": "closeWorkAfterLeavingSale(existing.propertyId, \"reserved\");",
            "a": [
             "зовёт closeWorkAfterLeavingSale()"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "currencyRecalc",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "announceDealCurrencyRecalc(req, currencyRecalc, existing.propertyId, \"Отменённую сделку вернули в работу\");",
+           "a": [
+            "зовёт announceDealCurrencyRecalc()"
            ],
            "c": []
           }
@@ -62383,9 +62466,9 @@
      "c": [
       {
        "k": "do",
-       "t": "logDealCurrencyRecalc(req, dealRecalc, existing.id);",
+       "t": "announceDealCurrencyRecalc(req, dealRecalc, existing.id, \"Исправлена валюта объекта\");",
        "a": [
-        "дословно из кода"
+        "зовёт announceDealCurrencyRecalc()"
        ],
        "c": []
       }

@@ -27,9 +27,11 @@ import { cleanClientDetailScale } from "../components/clean/CleanClientDetailLay
 import { useSyncFiltersToUrl } from "../hooks/useUrlFilters";
 import { MobileDeals } from "../components/mobile/MobileDeals";
 import { useMarkSectionSeen } from "../hooks/useCounters";
-// ConfirmDialog здесь больше не нужен напрямую: подтверждение отмены/одобрения
-// сделки стало общим компонентом DealStageConfirm (его же рисует мобильная доска).
+// Подтверждение отмены и одобрения сделки: общий DealStageConfirm (его же рисует мобильная доска).
+// ConfirmDialog напрямую только для вопроса о пересчёте валюты.
 import { DealStageConfirm } from "../components/DealStageConfirm";
+import { ConfirmDialog } from "../components/ConfirmDialog";
+import { dealCurrencyQuestion } from "../lib/dealCurrencyQuestion";
 import { DealSubmitModal } from "../components/DealSubmitModal";
 import { DealRejectDialog } from "../components/DealRejectDialog";
 import { DealAnnulDialog } from "../components/DealAnnulDialog";
@@ -126,6 +128,8 @@ export function Deals() {
     done.catch(() => {});
     return done;
   };
+  // Отменённую сделку возвращают в работу, а объект уже в другой валюте: вопрос с суммами вместо плашки отказа.
+  const currencyQuestion = updateDeal.isError ? dealCurrencyQuestion(updateDeal.error) : null;
   // Открытие раздела гасит красный счётчик в сайдбаре (у текущего агента).
   useMarkSectionSeen("deals");
   const [completedOpen, setCompletedOpen] = useState(false);
@@ -299,7 +303,20 @@ export function Deals() {
       {/* Смена этапа откатывалась молча: сервер отвечает 409 («объект уже продан»,
           «завершённую нельзя вернуть») или 403 («закрыть может руководитель»), карточка
           прыгала обратно, и пользователь считал, что кнопка сломана. */}
-      {updateDeal.isError && (
+      {currencyQuestion && (
+        <ConfirmDialog
+          title="Пересчитать сделку?"
+          description={currencyQuestion}
+          confirmLabel="Вернуть и пересчитать"
+          danger={false}
+          onConfirm={() => {
+            const { id, body } = updateDeal.variables!;
+            updateDeal.mutate({ id, body: { ...body, recalcDealCurrency: true } });
+          }}
+          onCancel={() => updateDeal.reset()}
+        />
+      )}
+      {updateDeal.isError && !currencyQuestion && (
         <div className="card tight">
           <div className="quiet crit" role="alert">
             <span className="dot crit" />

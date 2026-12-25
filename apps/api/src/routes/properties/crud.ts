@@ -42,8 +42,8 @@ import { logSystemError } from "../../lib/systemError.js";
 import { detachPurgedPropertyFromAutoMatch } from "../../lib/autoMatchHistory.js";
 import { logAgentAudit, logAudit } from "../../lib/audit.js";
 import { detachPropertyFromAds } from "../../lib/ads/adAllocation.js";
-import { seesDealMoneyFor } from "../../lib/dealWrites.js";
-import { DEAL_CURRENCY_CONFIRM_CODE, DealCurrencyError, syncOpenDealCurrency, type DealCurrencyRecalc } from "../../lib/dealCurrency.js";
+import { canCompleteDeal, seesDealMoneyFor } from "../../lib/dealWrites.js";
+import { announceDealCurrencyRecalc, DEAL_CURRENCY_CONFIRM_CODE, DealCurrencyError, syncOpenDealCurrency, type DealCurrencyRecalc } from "../../lib/dealCurrency.js";
 import { confirmReelAdsStoppedByHand, countLiveReelAds, REEL_AD_STILL_LIVE, stopReelAdsBeforePurge } from "../../lib/ads/reelsAutoBoostStop.js";
 import { applySellerPhoneFix, planOwnerPhoneChange, type OwnerPhonePlan } from "../../lib/propertyOwnerRelink.js";
 import { removeMessagePhoto } from "../../lib/messagePhoto.js";
@@ -144,10 +144,6 @@ class DuplicatePropertyError extends Error {
  * Property.version в schema.prisma) — PATCH прислал version, но ни одна строка
  * с ним больше не совпала: кто-то уже записал поверх того, что читала эта форма.
  */
-function logDealCurrencyRecalc(req: Request, recalc: DealCurrencyRecalc, propertyId: string) {
-  logAudit(req, "DEAL_CURRENCY_CHANGE", "Deal", recalc.dealId, { propertyId, reason: "Исправлена валюта объекта", before: recalc.before, after: recalc.after });
-}
-
 class PropertyConflictError extends Error {
   constructor() {
     super("Объект изменён другим пользователем, обновите страницу");
@@ -1414,7 +1410,10 @@ crudRouter.patch("/:id", requireAuth, async (req, res) => {
         return { updated: after, priceBefore: before, priceDelivery: null };
       }
       // Живая сделка помнит прежнюю валюту: без явной отметки вся правка откатывается (lib/dealCurrency.ts).
-      dealRecalc = await syncOpenDealCurrency(tx, { propertyId: before.id, before, after, confirmed: recalcDealCurrency === true });
+      dealRecalc = await syncOpenDealCurrency(tx, {
+        propertyId: before.id, before, after, confirmed: recalcDealCurrency === true,
+        actorId: req.agent!.id, canReturnForRevision: canCompleteDeal(req),
+      });
 
       await tx.priceChange.create({
         data: {
@@ -1450,7 +1449,7 @@ crudRouter.patch("/:id", requireAuth, async (req, res) => {
     }
     throw err;
   }
-  if (dealRecalc) logDealCurrencyRecalc(req, dealRecalc, existing.id);
+  if (dealRecalc) announceDealCurrencyRecalc(req, dealRecalc, existing.id, "Исправлена валюта объекта");
 
   // СЕМАНТИЧЕСКИЙ ВЕКТОР — пересчитываем фоново, только если поменялось что-то,
   // от чего зависит его текст (см. EMBEDDING_RELEVANT_FIELDS, тот же приём, что и

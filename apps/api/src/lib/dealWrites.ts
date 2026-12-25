@@ -15,7 +15,7 @@ import {
 } from "@royal-home/shared";
 import { prisma } from "../db.js";
 import { fromCents, splitCents, sumCents, toCents, usdRateForWrite } from "./money.js";
-import { currencyWord } from "./dealCurrency.js";
+import { announceDealCurrencyRecalc, currencyWord, DEAL_CURRENCY_CONFIRM_CODE, planDealCurrency, type DealCurrencyRecalc } from "./dealCurrency.js";
 import { can, canBindClient, foreignDealWriteDenied, scopeDealsToOwnAgent } from "../auth/middleware.js";
 import { sendPushToAgent, sendPushToAgents } from "../push.js";
 import { logAudit } from "./audit.js";
@@ -490,7 +490,7 @@ export async function updateDealFor(
   // незнакомом поле — поймано на deal-documents-payout, 11.09.2026). version —
   // тоже не то, что нужно передавать как есть (см. clientVersion ниже, аудит
   // надёжности 13.09.2026, находка 2: пишем через increment, а не присланным числом).
-  const { rejectReason, skipDocuments, version: clientVersion, ...dealFields } = data;
+  const { rejectReason, skipDocuments, recalcDealCurrency, version: clientVersion, ...dealFields } = data;
   if (existing.stage === "COMPLETED" && data.stage && data.stage !== "COMPLETED") {
     return fail(409, { error: "Завершённую сделку нельзя вернуть на предыдущий этап" });
   }
@@ -840,6 +840,26 @@ export async function updateDealFor(
     if (isCompleting && existing.currency === "USD") {
       closingRate = await usdRateForWrite();
       if (closingRate === null) return fail(409, { error: NO_USD_RATE_FOR_DEAL_TEXT, code: "NO_USD_RATE" });
+    }
+  }
+
+  // Отменённая сделка помнит валюту дня отмены, а объект за это время могли исправить: возвращаем её в работу
+  // только в валюте объекта, с тем же вопросом, что при смене валюты объекта (lib/dealCurrency.ts).
+  let currencyRecalc: DealCurrencyRecalc | null = null;
+  let currencyData: ReturnType<typeof planDealCurrency>["data"] | null = null;
+  if (isRevivingCancelled && !isSubmittingForApproval && !isCompleting) {
+    const property = await prisma.property.findUnique({ where: { id: existing.propertyId }, select: { currency: true, price: true } });
+    if (property && property.currency !== existing.currency) {
+      const plan = planDealCurrency(existing, { currency: property.currency, price: property.price, priceChanged: true });
+      if (!recalcDealCurrency) {
+        return fail(409, {
+          error: `Сделка в ${currencyWord(existing.currency)}, а цена объекта теперь в ${currencyWord(property.currency)}. Подтвердите, что и сделка должна быть в ${currencyWord(property.currency)}.${plan.warning}`,
+          code: DEAL_CURRENCY_CONFIRM_CODE,
+          ...(seesDealMoneyFor(req, existing) ? { before: plan.recalc.before, after: plan.recalc.after } : {}),
+        });
+      }
+      currencyRecalc = plan.recalc;
+      currencyData = plan.data;
     }
   }
 
@@ -1197,6 +1217,11 @@ export async function updateDealFor(
           throw new DealConflictError("По объекту уже идёт сделка — объект зарезервирован");
         }
         revivedReservedProperty = true;
+        // Строка объекта уже под замком: валюту могли сменить после вопроса.
+        const locked = await tx.property.findUniqueOrThrow({ where: { id: existing.propertyId }, select: { currency: true } });
+        if (locked.currency !== (currencyRecalc?.after.currency ?? existing.currency)) {
+          throw new DealConflictError(currencyMismatchText(existing.currency, locked.currency));
+        }
         const liveDeal = await tx.deal.findFirst({
           where: { propertyId: existing.propertyId, stage: { notIn: ["COMPLETED", "CANCELLED"] } },
           select: { id: true },
@@ -1231,6 +1256,7 @@ export async function updateDealFor(
         data: {
           ...dealFields,
           ...split,
+          ...(currencyData ?? {}),
           // ОТКЛОНЕНИЕ (PENDING_APPROVAL → CONTRACT_SIGNED, докстринг isRejecting
           // выше): четыре суммы закрытия обнуляются — повторная отправка тех же
           // цифр без исправления больше не проходит молча (hasFullClosingData
@@ -1286,6 +1312,7 @@ export async function updateDealFor(
       return deal;
     });
     if (revivedReservedProperty) closeWorkAfterLeavingSale(existing.propertyId, "reserved");
+    if (currencyRecalc) announceDealCurrencyRecalc(req, currencyRecalc, existing.propertyId, "Отменённую сделку вернули в работу");
 
     // Продавец объекта — отдельная карточка (Property.sellerClientId, без прямой
     // связи с Deal). До 05.09.2026 у него не было НИКАКОГО реального закрытия:

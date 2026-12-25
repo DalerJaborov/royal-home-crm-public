@@ -4,6 +4,7 @@ import { escapeHtml } from "../../telegram/assistantReply.js";
 import { sendStaffNotice } from "../../telegram/staffNotice.js";
 import { automationSwitchOn } from "../automationSwitches.js";
 import { currentBuyerMatchingCriteria } from "../clientPropertyMatching.js";
+import { conductedShowingWhere } from "../conductedShowing.js";
 import { dushanbeTimeString } from "../dushanbeTime.js";
 import { buyerWantsFromCriteria, describeBuyerCriteria } from "../market/buyerMatch.js";
 import { findOverpricedPropertiesCached } from "../market/overpriced.js";
@@ -40,8 +41,8 @@ export async function runShowingBriefs(now = new Date()): Promise<number> {
       prisma.client.findUnique({ where: { id: s.clientId }, include: { desiredPlaces: true } }),
       s.propertyId ? prisma.property.findUnique({ where: { id: s.propertyId }, select: { shortId: true, title: true } }) : null,
       prisma.interaction.findMany({
-        where: { clientId: s.clientId, type: "SHOWING", completedAt: { not: null }, id: { not: s.id } },
-        select: { property: { select: { shortId: true } } }, orderBy: { completedAt: "desc" }, take: 6,
+        where: { ...conductedShowingWhere(s.clientId, now), id: { not: s.id } },
+        select: { property: { select: { shortId: true } } }, orderBy: { nextActionDate: { sort: "desc", nulls: "last" } }, take: 6,
       }),
       prisma.callAnalysis.findMany({ where: { interaction: { clientId: s.clientId } }, select: { objections: true }, orderBy: { createdAt: "desc" }, take: 5 }),
       prisma.postShowingCall.findMany({ where: { clientId: s.clientId, talkedAt: { not: null } }, select: { redFlags: true, quote: true }, orderBy: { talkedAt: "desc" }, take: 3 }),

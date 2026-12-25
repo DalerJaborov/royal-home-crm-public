@@ -10,7 +10,7 @@ import { logSystemError } from "../systemError.js";
 import { pickVariant, renderCard } from "./card.js";
 import { fmtNum, plainHumanText } from "./plainText.js";
 import { subscribersOf } from "./subscriptions.js";
-import { heldShowingsWhere } from "../conductedShowing.js";
+import { heldShowingsWhere, upcomingShowingsWhere } from "../conductedShowing.js";
 
 /**
  * ИТОГ ДНЯ ОТ ШАБНАМ В 22:00 ПО ДУШАНБЕ (28.11.2026, бриф A2 п.3). Директору, РОП и всем, кто подписался словами
@@ -52,7 +52,7 @@ export async function collectDailyRecap(now = new Date()): Promise<DailyRecapNum
   const [newClients, showingsDone, showingsTomorrow, deals, calls, analyses, staleProperties, ads] = await Promise.all([
     prisma.client.count({ where: { createdAt: { gte: start, lte: end }, deletedAt: null } }),
     prisma.interaction.count({ where: heldShowingsWhere({ gte: start, lte: end }, now) }),
-    prisma.interaction.count({ where: { type: "SHOWING", completedAt: null, nextActionDate: { gte: tomorrow.start, lte: tomorrow.end } } }),
+    prisma.interaction.count({ where: { AND: [upcomingShowingsWhere(now), { nextActionDate: { gte: tomorrow.start, lte: tomorrow.end } }] } }),
     prisma.deal.findMany({
       where: { stage: "COMPLETED", closedAt: { gte: start, lte: end } },
       select: { property: { select: { shortId: true } }, agent: { select: { fullName: true } } },
@@ -65,7 +65,7 @@ export async function collectDailyRecap(now = new Date()): Promise<DailyRecapNum
       take: 2000,
     }),
     prisma.property.count({
-      where: { status: "AVAILABLE", deletedAt: null, createdAt: { lt: staleSince }, interactions: { none: { type: "SHOWING", createdAt: { gte: staleSince } } } },
+      where: { status: "AVAILABLE", deletedAt: null, createdAt: { lt: staleSince }, interactions: { none: heldShowingsWhere({ gte: staleSince }, now) } },
     }),
     buildAdSpendReport({ from: start, to: end }).catch(() => null),
   ]);

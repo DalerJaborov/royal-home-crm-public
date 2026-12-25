@@ -33,6 +33,7 @@ import {
   type AssistantActionOutcome,
 } from "../lib/assistantActions.js";
 import { agentSpeechLimiter } from "../lib/agentSpeechLimiter.js";
+import { heldShowingsWhere } from "../lib/conductedShowing.js";
 
 import { maskPropertyTextForViewer } from "../lib/ownerContact.js";
 import { withoutTasklessAutoMatch } from "../lib/autoMatchHistory.js";
@@ -967,12 +968,12 @@ async function computeStalePropertyInsights(ownAgentId: string | undefined, canV
       createdAt: { lte: cutoff },
       ...(ownAgentId ? { intakeAgentId: ownAgentId } : {}),
     },
-    include: { district: true, interactions: { where: { type: "SHOWING" }, orderBy: { createdAt: "desc" }, take: 1 } },
+    include: { district: true, interactions: { where: heldShowingsWhere({ gte: cutoff }), select: { id: true }, take: 1 } },
     orderBy: { createdAt: "asc" },
     take: 300,
   });
 
-  const stale = candidates.filter((p) => p.interactions.length === 0 || p.interactions[0].createdAt <= cutoff);
+  const stale = candidates.filter((p) => p.interactions.length === 0);
 
   const districtPrices = new Map<string, number[]>();
   const allAvailable = await prisma.property.findMany({

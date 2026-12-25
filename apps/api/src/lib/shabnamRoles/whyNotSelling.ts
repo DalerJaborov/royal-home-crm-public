@@ -1,6 +1,7 @@
 import { formatPropertyCode } from "@royal-home/shared";
 import { prisma } from "../../db.js";
 import { sendPhotoBuffer } from "../../telegram/api.js";
+import { conductedShowingBaseWhere } from "../conductedShowing.js";
 import { dushanbeDateString } from "../dushanbeTime.js";
 import { toOverpricedCandidate } from "../market/overpriced.js";
 import { loadSegmentRows } from "../market/segments.js";
@@ -49,7 +50,7 @@ export async function collectWhyNotSelling(propertyId: string, now = new Date())
   const since30 = new Date(now.getTime() - 30 * 86_400_000);
   const [site, showings, post, money] = await Promise.all([
     prisma.sitePropertyDay.aggregate({ where: { propertyId: p.id, day: { gte: since30 } }, _sum: { views: true, phoneClicks: true, whatsappClicks: true, telegramClicks: true } }),
-    prisma.interaction.count({ where: { propertyId: p.id, type: "SHOWING", completedAt: { not: null } } }),
+    prisma.interaction.count({ where: { propertyId: p.id, ...conductedShowingBaseWhere(now) } }),
     prisma.postShowingCall.findMany({ where: { propertyId: p.id, talkedAt: { not: null } }, select: { redFlags: true }, take: 20 }),
     loadMoneyContext(),
   ]);

@@ -115,9 +115,10 @@ describe("PATCH /reports/monthly/:id", () => {
       .set("Authorization", `Bearer ${seeingToken}`)
       .send({ notes: "заметка с деньгами" });
     expect(res.status).toBe(200);
-    // Снимок 1-го числа не меняется (25.12.2026), нынешняя сумма «Финансов» — в changesAfterClose.
-    expect(res.body.metrics.commission).toBe(123456);
-    expect(res.body.metrics.changesAfterClose.find((c: { key: string }) => c.key === "commission").was).toBe(123456);
+    // В старом снимке прибыли нет: комиссия живая, как в «Финансах» (lib/monthlyReport.ts, presentMonthlyMoney).
+    expect(typeof res.body.metrics.commission).toBe("number");
+    expect(typeof res.body.metrics.profit).toBe("number");
+    expect(res.body.metrics.changesAfterClose).toBeUndefined();
   });
 });
 

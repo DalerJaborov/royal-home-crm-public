@@ -20,9 +20,9 @@ interface MonthlyMetrics {
   commission: number | null;
   dealsCompleted: number;
   expenses: number | null;
-  /** null: при закрытии прибыль не записывали (снимки до 25.12.2026). */
+  /** У отчётов до декабря 2026 живая, как в «Финансах»; у новых записана при закрытии. */
   profit?: number | null;
-  /** Числа отчёта не меняются после закрытия месяца; поправки сервер отдаёт этим списком. */
+  /** С декабря 2026 числа отчёта после закрытия не меняются, поправки сервер отдаёт этим списком. У прежних его нет. */
   changesAfterClose?: MonthlyChange[] | null;
   /** Доллары без курса закрытия: в комиссию не вошли. */
   dealsWithoutRateNow?: DealsWithoutRate | null;

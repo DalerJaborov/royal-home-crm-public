@@ -115,7 +115,7 @@ export interface AgentPayouts {
 export type PayoutScope =
   /** Сделки, закрытые в месяце («кому сколько за октябрь»). */
   | { month: string }
-  /** Всё, что ещё не выплачено, за все месяцы («сколько должны агентам»). */
+  /** Всё, что ещё не выплачено или не сошлось, за все месяцы («сколько должны агентам»). */
   | { open: true };
 
 const MAX_DEALS = 2000;
@@ -153,6 +153,8 @@ export async function agentPayoutsReport(scope: PayoutScope, opts: { agentId?: s
           ...(opts.agentId ? { agentId: opts.agentId } : {}),
           OR: [
             { stage: "COMPLETED" as const, realtorPayoutAt: null, commissionRealtorAmount: { gt: 0 } },
+            // Отметка старая, сумма или валюта не записаны: сравнение колонок ниже с пустым ничего не находит (NULL).
+            { stage: "COMPLETED" as const, realtorPayoutAt: { not: null }, OR: [{ realtorPayoutAmount: null }, { realtorPayoutCurrency: null }] },
             // Выдали не столько, сколько доля сейчас: сравнение колонок в самой базе, без выборки всех выплат.
             { stage: "COMPLETED" as const, realtorPayoutAt: { not: null }, NOT: { realtorPayoutAmount: { equals: prisma.deal.fields.commissionRealtorAmount } } },
             { stage: "COMPLETED" as const, realtorPayoutAt: { not: null }, NOT: { realtorPayoutCurrency: { equals: prisma.deal.fields.currency } } },

@@ -7,6 +7,11 @@ import { app } from "../src/app.js";
 import { signAccessToken } from "../src/auth/jwt.js";
 import { prisma } from "../src/db.js";
 import { heldShowingsWhere, upcomingShowingsWhere } from "../src/lib/conductedShowing.js";
+import { loadClientCardActivity } from "../src/lib/clientCardActivity.js";
+import { loadPulse30Days } from "../src/lib/missionControlGaps.js";
+import { loadPropertyVoice } from "../src/lib/propertyVoice/loadPropertyVoice.js";
+import { collectDailyRecap } from "../src/lib/shabnamRoles/dailyRecap.js";
+import { collectWhyNotSelling } from "../src/lib/shabnamRoles/whyNotSelling.js";
 
 /**
  * ПОКАЗ СЧИТАЕТСЯ В СВОЙ ДЕНЬ И ТОЛЬКО ЕСЛИ СОСТОЯЛСЯ (25.12.2026, lib/conductedShowing.ts).
@@ -62,6 +67,53 @@ describe("состоявшиеся показы по дню показа", () =>
   });
 });
 
+describe("пульс, итог дня, голос объекта, карточка: тот же состоявшийся показ", () => {
+  const today = new Date();
+  const ago = (days: number) => new Date(today.getTime() - days * 86_400_000);
+  let propertyId = "", districtId = "";
+  const mine: string[] = [];
+  const onProperty = async (data: Record<string, unknown>) => { mine.push((await show({ propertyId, ...data })).id); };
+
+  beforeAll(async () => {
+    districtId = (await prisma.district.create({ data: { name: `Район показов ${stamp}` } })).id;
+    propertyId = (await prisma.property.create({ data: {
+      title: `Объект показов ${stamp}`, type: "APARTMENT", areaSqm: 50, price: 100000, currency: "TJS", districtId, address: "Проверочная, 2", condition: "GOOD",
+      status: "AVAILABLE", createdAt: ago(400), assignedAgentId: agentId, createdById: agentId, intakeAgentId: agentId,
+    } })).id;
+  });
+  afterAll(async () => {
+    await prisma.interaction.deleteMany({ where: { id: { in: mine } } });
+    await prisma.property.deleteMany({ where: { id: propertyId } });
+    await prisma.district.deleteMany({ where: { id: districtId } });
+  });
+
+  it("пульс 30 дней ставит показ в его день, а назначенные и отменённые не считает", async () => {
+    const pulse = await loadPulse30Days(now, "DIRECTOR");
+    expect(pulse.days.filter((d) => d.showings > 0)).toEqual([
+      { date: "2031-05-20", leads: 0, showings: 1 },
+      { date: "2031-06-05", leads: 0, showings: 1 },
+    ]);
+  });
+
+  it("назначенный вперёд показ не считается прошедшим; записанный давно, но состоявшийся сегодня считается", async () => {
+    const facts = async () => {
+      const voice = (await loadPropertyVoice(propertyId, { now: today, windowDays: 30 } as never))!;
+      return {
+        stale: (await collectDailyRecap(today)).staleProperties,
+        voice: voice.questions.showings.conducted,
+        why: (await collectWhyNotSelling(propertyId, today))!.facts.showings,
+        card: (await loadClientCardActivity(clientId, "DIRECTOR")).propertyActivitySummary.showingCount,
+      };
+    };
+    const empty = await facts();
+    await onProperty({ createdAt: ago(1), nextAction: "Показ", nextActionDate: ago(-3) });
+    await onProperty({ createdAt: ago(1), nextActionDate: ago(2), completedAt: ago(1), declinedAt: ago(1) });
+    expect(await facts()).toEqual(empty);
+    await onProperty({ createdAt: ago(90), nextAction: "Показ", nextActionDate: ago(0.01) });
+    expect(await facts()).toEqual({ stale: empty.stale - 1, voice: empty.voice + 1, why: empty.why + 1, card: empty.card + 1 });
+  });
+});
+
 describe("сторож: отчёты не считают показы по дню записи", () => {
   const src = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "src");
   /** Здесь COUNTED_SHOWING_WHERE уместен, и почему. Новый файл добавлять сюда только с причиной. */
@@ -87,5 +139,47 @@ describe("сторож: отчёты не считают показы по дн�
     };
     walk(src);
     expect(found.filter((f) => !(f in ALLOWED)), "показы за период считает heldShowingsWhere").toEqual([]);
+  });
+
+  /** Обход двери: сырой SQL по показам или условие «день записи» и «отмечен выполненным» рядом с типом SHOWING. */
+  const BYPASS = [
+    /\btype"?\s*=\s*'SHOWING'/,
+    /type:\s*"SHOWING"(?:\s+as const)?,[^{}]*(?:createdAt:\s*\{\s*(?:gte|lte?|gt)|completedAt:\s*\{\s*(?:not|gte|lte?|gt))/,
+    /(?:createdAt:\s*\{\s*(?:gte|lte?|gt)|completedAt:\s*\{\s*(?:not|gte|lte?|gt))[^{}]*\}[^{}]*type:\s*"SHOWING"/,
+  ];
+  /** Здесь ищут одну конкретную запись или назначенную встречу, а не считают состоявшиеся. Новый файл только с причиной. */
+  const BYPASS_ALLOWED: Record<string, string> = {
+    "lib/conductedShowing.ts": "само определение",
+    "jobs/customerShowingNotify.ts": "запись по номеру действия",
+    "lib/buyerCandidateControl.ts": "нашлась ли запись по обещанию клиента",
+    "lib/buyerShowingCandidates.ts": "нашлась ли запись по обещанию клиента",
+    "lib/showingQuestions.ts": "записал ли человек показ после вопроса",
+    "lib/postShowingCall.ts": "очередь звонков после показа, время показа считает сама",
+    "lib/weeklyOperationalPreview.ts": "любой след по объекту, назначенный показ тоже след",
+    "lib/propertyVoice/loadPropertyVoice.ts": "общее число с назначенными и отменёнными; состоявшиеся через дверь",
+  };
+  it("сторож видит и сырой SQL, и условие Prisma", () => {
+    for (const bad of [
+      `WHERE "type" = 'SHOWING' AND "createdAt" >= x`,
+      `WHERE i.type='SHOWING' AND i."createdAt" >= x`,
+      `count({ where: { type: "SHOWING", createdAt: { gte: from } } })`,
+      `count({ where: { propertyId, type: "SHOWING", completedAt: { not: null } } })`,
+      `count({ where: { createdAt: { gte: from }, type: "SHOWING" } })`,
+    ]) expect(BYPASS.some((r) => r.test(bad)), bad).toBe(true);
+    expect(BYPASS.some((r) => r.test(`{ type: "SHOWING", completedAt: null, nextActionDate: { gte: now } }`))).toBe(false);
+  });
+  it("показ не считают мимо lib/conductedShowing.ts", () => {
+    const found: string[] = [];
+    const walk = (dir: string) => {
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, e.name);
+        if (e.isDirectory()) { if (e.name !== "generated") walk(full); continue; }
+        if (!e.name.endsWith(".ts")) continue;
+        const text = fs.readFileSync(full, "utf8");
+        if (BYPASS.some((r) => r.test(text))) found.push(path.relative(src, full).replace(/\\/g, "/"));
+      }
+    };
+    walk(src);
+    expect(found.filter((f) => !(f in BYPASS_ALLOWED)), "состоявшийся показ: heldShowingsWhere или conductedShowingBaseWhere").toEqual([]);
   });
 });

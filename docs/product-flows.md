@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **835**. Развилок в самих путях: **2677**; вместе с задачами по расписанию и фоновыми заданиями — **4849**. Модулей: **93**.
+Путей: **835**. Развилок в самих путях: **2682**; вместе с задачами по расписанию и фоновыми заданиями — **4854**. Модулей: **93**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -6207,6 +6207,15 @@
       - если closingRate === null
         - return fail(409, { error: NO_USD_RATE_FOR_DEAL_TEXT, code: "NO_USD_RATE" });
           · дословно из кода
+  - если isRevivingCancelled && !isSubmittingForApproval && !isCompleting
+    - const property = await prisma.property.findUnique({ where: { id: existing.propertyId }, select: { currency: t…
+      · читает в базе: property
+    - если property && property.currency !== existing.currency
+      - const plan = planDealCurrency(existing, { currency: property.currency, price: property.price, priceChanged: t…
+        · зовёт planDealCurrency()
+      - если !recalcDealCurrency
+        - return fail(409, { error: `Сделка в ${currencyWord(existing.currency)}, а цена объекта теперь в ${currencyWor…
+          · дословно из кода
   - если isRepricingClosed && !opts.dryRun
     - logAudit(req, "DEAL_REPRICE_CLOSED", "Deal", existing.id, { wasAmount: existing.commissionAmount ? Number(exi…
       · зовёт logAudit()
@@ -6296,6 +6305,11 @@
         - если reservedAgain.count !== 1
           - throw new DealConflictError("По объекту уже идёт сделка — объект зарезервирован");
             · ошибка DealConflictError — «По объекту уже идёт сделка — объект зарезервирован»
+        - const locked = await tx.property.findUniqueOrThrow({ where: { id: existing.propertyId }, select: { currency: …
+          · читает в базе: property
+        - если locked.currency !== (currencyRecalc?.after.currency ?? existing.currency)
+          - throw new DealConflictError(currencyMismatchText(existing.currency, locked.currency));
+            · ошибка DealConflictError — «currencyMismatchText(existing.currency, locked.currency»
         - const liveDeal = await tx.deal.findFirst({ where: { propertyId: existing.propertyId, stage: { notIn: ["COMPLE…
           · читает в базе: deal
         - если liveDeal
@@ -6317,6 +6331,9 @@
     - если revivedReservedProperty
       - closeWorkAfterLeavingSale(existing.propertyId, "reserved");
         · зовёт closeWorkAfterLeavingSale()
+    - если currencyRecalc
+      - announceDealCurrencyRecalc(req, currencyRecalc, existing.propertyId, "Отменённую сделку вернули в работу");
+        · зовёт announceDealCurrencyRecalc()
     - если sellerClientIdToRecompute
       - const sellerBefore = await prisma.client.findUnique({ where: { id: sellerClientIdToRecompute }, select: { sta…
         · читает в базе: client
@@ -13972,8 +13989,8 @@
   - throw err;
     · пробрасывает ошибку дальше
 - если dealRecalc
-  - logDealCurrencyRecalc(req, dealRecalc, existing.id);
-    · дословно из кода
+  - announceDealCurrencyRecalc(req, dealRecalc, existing.id, "Исправлена валюта объекта");
+    · зовёт announceDealCurrencyRecalc()
 - если ownerPhonePlan.kind === "relink"
   - logAudit(req, "PROPERTY_SELLER_RELINKED", "Property", existing.id, { was: existing.sellerClientId, becomes: o…
     · зовёт logAudit()

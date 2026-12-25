@@ -72,10 +72,10 @@ describe("одна сумма расходов месяца", () => {
     // Тот же ответ, что список отчётов (presentMonthlyReport), — по номеру: в списке только 12 свежих.
     const res = await request(app).patch(`/api/v1/reports/monthly/${reportId}`).set("Authorization", `Bearer ${token}`).send({ notes: "сверка" });
     expect(res.status).toBe(200);
-    // С 25.12.2026 снимок закрытого месяца не меняется, а нынешняя сумма идёт строкой «изменилось после закрытия».
-    const report = res.body as { metrics: { expenses: number; changesAfterClose: { key: string; was: number; now: number }[] } };
-    expect(report.metrics.expenses).toBe(8786.32);
-    expect(report.metrics.changesAfterClose.find((c) => c.key === "expenses")).toMatchObject({ was: 8786.32, now: expected });
+    // Снимок собран до 25.12.2026 (прибыли в нём нет): на экране живая сумма, как в «Финансах», без строки поправок.
+    const report = res.body as { metrics: { expenses: number; changesAfterClose?: unknown } };
+    expect(report.metrics.expenses).toBe(expected);
+    expect(report.metrics.changesAfterClose).toBeUndefined();
   });
 
   it("часть месяца не берёт месячные автостроки целиком; весь месяц — берёт", async () => {

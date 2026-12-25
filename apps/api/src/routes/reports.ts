@@ -19,7 +19,7 @@ import {
 import { prisma } from "../db.js";
 import { can, requireAuth, requirePermission } from "../auth/middleware.js";
 import { dushanbeEndOfDay, dushanbeDayRange } from "../lib/dushanbeTime.js";
-import { generateMonthlyReport, liveMonthlyMoney, liveMonthlyMoneyMap, monthKeyLabel, withChangesAfterClose, type LiveMonthlyMoney } from "../lib/monthlyReport.js";
+import { generateMonthlyReport, liveMonthlyMoney, liveMonthlyMoneyMap, monthKeyLabel, presentMonthlyMoney, type LiveMonthlyMoney } from "../lib/monthlyReport.js";
 import { collectPostShowingCohort } from "../lib/postShowingCohort.js";
 import { projectMonthlyPublicInteractions } from "../lib/monthlyPublicProjection.js";
 import { generateProblemReport } from "../lib/problemReport.js";
@@ -318,8 +318,8 @@ reportsRouter.get("/marketing-insights", async (req, res) => {
 /**
  * Месячные отчёты руководству (примечание владельца от 30.07).
  *
- * Цифры — снапшот на момент составления целиком, вместе с деньгами; что поправили после
- * закрытия, приходит отдельным списком changesAfterClose (lib/monthlyReport.ts, 25.12.2026).
+ * Цифры — снапшот на момент составления; что поправили после закрытия, приходит отдельным списком
+ * changesAfterClose. У отчётов до декабря 2026 деньги живые, как в «Финансах» (lib/monthlyReport.ts).
  * Заметки владелец правит когда угодно.
  * Отдельное право не заводим: отчёты и так под reports.view, а видеть месячный
  * итог должны те же люди, что и остальную аналитику.
@@ -395,10 +395,10 @@ async function presentMonthlyReport<T extends { metrics: unknown; periodStart: D
     }
   }
   if (!can(req, "finance.view")) return { ...report, metrics: withoutMoney(metrics) };
-  // Снимок не меняем; рядом список того, что поправили после закрытия месяца.
+  // Новый снимок с поправками рядом либо живые деньги у отчётов до декабря 2026.
   if (metrics && typeof metrics === "object" && !Array.isArray(metrics)) {
     const month = monthKeyLabel(report.periodStart);
-    metrics = withChangesAfterClose(metrics as Record<string, unknown>, liveMap ? liveMap.get(month) ?? null : await liveMonthlyMoney(month));
+    metrics = presentMonthlyMoney(metrics as Record<string, unknown>, liveMap ? liveMap.get(month) ?? null : await liveMonthlyMoney(month));
   }
   return { ...report, metrics };
 }
