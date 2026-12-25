@@ -224,6 +224,8 @@ const HONEST_KEYS: readonly PhraseKey[] = ["honest_by_specialist", "details_by_a
 const CONFUSED = /^(?:[?？\s]+|(?:я\s+|ман\s+|ма\s+)?(?:не\s*понял[аи]?|не\s*понимаю|непонятно|нафа[ҳх]мидам|намефа[ҳх]мам)[\s.!?]*)$/iu;
 function clientConfusedBeforeLead(decision: OperatorDecision, u: Understanding): boolean {
   const { state } = decision;
+  // Переписку ведёт сотрудник, грубость или жалоба: говорит человек, бот не встревает.
+  if (decision.actions.some(action => action.type === "call_staff" && ["staff_thread", "rude", "complaint", "closed_followup"].includes(action.reason))) return false;
   return !decision.steps.length && !state.leadAccepted && !state.closed && state.role !== "job" && state.role !== "rent" &&
     HONEST_KEYS.every(key => !state.spoken[key]) && CONFUSED.test(u.quote.trim());
 }
