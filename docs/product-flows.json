@@ -2,7 +2,7 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 835,
-  "forks": 4874,
+  "forks": 4881,
   "mounts": 93,
   "cron": 176,
   "jobs": 40,
@@ -10168,6 +10168,14 @@
     },
     {
      "k": "do",
+     "t": "const include = { client: { select: { ...taskClientAccessSelect(ownAgentId), id: true, shortId: true, fullNam…",
+     "a": [
+      "зовёт taskClientAccessSelect()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
      "t": "const [inRange, overdue] = await Promise.all([ prisma.interaction.findMany({ where: { ...baseWhere, ...visibl…",
      "a": [
       "читает в базе: interaction"
@@ -10191,9 +10199,9 @@
      "c": [
       {
        "k": "do",
-       "t": "const masked = withMaskedClient(task, canSeeFull);",
+       "t": "const masked = presentTask(task, ownAgentId, canSeeFull);",
        "a": [
-        "зовёт withMaskedClient()"
+        "зовёт presentTask()"
        ],
        "c": []
       },
@@ -13143,45 +13151,7 @@
     },
     {
      "k": "if",
-     "t": "redialApplied",
-     "a": [],
-     "c": [
-      {
-       "k": "do",
-       "t": "const slot = await claimAutoTaskSlot(client.id, \"no_answer_retry\", noAnswerStep!.nextAction!, noAnswerStep!.n…",
-       "a": [
-        "зовёт claimAutoTaskSlot()"
-       ],
-       "c": []
-      },
-      {
-       "k": "if",
-       "t": "slot.assignToNewRecord",
-       "a": [],
-       "c": [
-        {
-         "k": "do",
-         "t": "data.nextAction = noAnswerStep!.nextAction!;",
-         "a": [
-          "дословно из кода"
-         ],
-         "c": []
-        },
-        {
-         "k": "do",
-         "t": "data.nextActionDate = noAnswerStep!.nextActionDate!;",
-         "a": [
-          "дословно из кода"
-         ],
-         "c": []
-        }
-       ]
-      }
-     ]
-    },
-    {
-     "k": "elseif",
-     "t": "noAnswerStep && !noAnswerStep.escalated && !data.nextActionDate",
+     "t": "agentOwnTerm && noAnswerStep && !noAnswerStep.escalated && !data.nextActionDate",
      "a": [],
      "c": [
       {
@@ -13244,6 +13214,44 @@
            "t": "throw new ShowingPropertyNotFoundError();",
            "a": [
             "ошибка ShowingPropertyNotFoundError"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "!agentOwnTerm && noAnswerStep && !noAnswerStep.escalated",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "const slot = await claimAutoTaskSlot(client.id, \"no_answer_retry\", noAnswerStep.nextAction!, noAnswerStep.nex…",
+         "a": [
+          "зовёт claimAutoTaskSlot()"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "slot.assignToNewRecord",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "data.nextAction = noAnswerStep.nextAction!;",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "data.nextActionDate = noAnswerStep.nextActionDate!;",
+           "a": [
+            "дословно из кода"
            ],
            "c": []
           }
@@ -18058,6 +18066,21 @@
     },
     {
      "k": "if",
+     "t": "existing.deletedAt",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(409).json(conflict);",
+       "a": [
+        "ответ 409"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "if",
      "t": "ownAgentId && existing.assignedAgentId !== ownAgentId",
      "a": [],
      "c": [
@@ -18278,12 +18301,62 @@
      "k": "do",
      "t": "const updated = await prisma.$transaction(async (tx)",
      "a": [
+      "пробрасывает ошибку дальше",
       "всё внутри — одной транзакцией",
+      "меняет в базе: client",
       "удаляет в базе: clientDesiredPlace",
       "создаёт в базе: clientDesiredPlace",
-      "меняет в базе: client"
+      "читает в базе: client"
      ],
      "c": [
+      {
+       "k": "do",
+       "t": "const claimed = await tx.client.update({ where: { id: existing.id, deletedAt: null }, data: { ...data, update…",
+       "a": [
+        "пробрасывает ошибку дальше",
+        "меняет в базе: client"
+       ],
+       "c": [
+        {
+         "k": "if",
+         "t": "err && typeof err === \"object\" && \"code\" in err && err.code === \"P2025\"",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return null;",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "throw err;",
+         "a": [
+          "пробрасывает ошибку дальше"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "!claimed",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return null;",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
       {
        "k": "if",
        "t": "desiredPlaces !== undefined",
@@ -18376,9 +18449,24 @@
       },
       {
        "k": "do",
-       "t": "return tx.client.update({ where: { id: req.params.id }, data: { ...data, ...(data.status && data.status !== e…",
+       "t": "return tx.client.findUniqueOrThrow({ where: { id: existing.id }, include: { desiredPlaces: { orderBy: { creat…",
        "a": [
-        "меняет в базе: client"
+        "читает в базе: client"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "if",
+     "t": "!updated",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(409).json(conflict);",
+       "a": [
+        "ответ 409"
        ],
        "c": []
       }
@@ -36649,6 +36737,51 @@
      "c": []
     },
     {
+     "k": "if",
+     "t": "row.type === \"SHOWING\" && (row.declinedAt || row.taskCancelledAt)",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(409).json({ error: \"Показ отменён. Обновите календарь.\" });",
+       "a": [
+        "ответ 409 — «Показ отменён. Обновите календарь.»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "if",
+     "t": "ownAgentId && row.clientId",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "const client = await prisma.client.findUnique({ where: { id: row.clientId }, select: { id: true, acceptedAt: …",
+       "a": [
+        "читает в базе: client"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "!client || await resolveClientCardAccess(req, client) !== \"full\"",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return res.json({ id: row.id, completedAt: row.completedAt });",
+         "a": [
+          "ответ 200"
+         ],
+         "c": []
+        }
+       ]
+      }
+     ]
+    },
+    {
      "k": "do",
      "t": "res.json(presentInteractions([row], transcriptAccess(req.agent))[0]);",
      "a": [
@@ -37837,7 +37970,15 @@
     },
     {
      "k": "do",
-     "t": "const where = { ...activityWhere({ ownAgentId: scopeToOwnAgent(req), agentId, from, to, type }), ...visibleIn…",
+     "t": "const ownAgentId = scopeToOwnAgent(req);",
+     "a": [
+      "зовёт scopeToOwnAgent()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "const where = { ...activityWhere({ ownAgentId, agentId, from, to, type }), ...visibleInteractionWhere(investi…",
      "a": [
       "зовёт activityWhere()"
      ],
@@ -57398,7 +57539,7 @@
     },
     {
      "k": "do",
-     "t": "const usedToday = await prisma.smsMessage.count({ where: { agentId: req.agent!.id, status: { in: [\"SENT\", \"DR…",
+     "t": "const usedToday = await prisma.smsMessage.count({ where: dailySmsWhere(req.agent!.id), });",
      "a": [
       "считает в базе: smsMessage"
      ],
@@ -57437,7 +57578,7 @@
     },
     {
      "k": "do",
-     "t": "const recent = await prisma.smsMessage.findMany({ where: { propertyId: property.id, clientId: { in: ids }, pu…",
+     "t": "const recent = await prisma.smsMessage.findMany({ where: recentPropertySmsWhere(property.id, ids), select: { …",
      "a": [
       "читает в базе: smsMessage"
      ],
@@ -57557,6 +57698,21 @@
       },
       {
        "k": "if",
+       "t": "!sent.ok && sent.skipped",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "continue;",
+         "a": [
+          "переходит к следующему"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
        "t": "!sent.ok",
        "a": [],
        "c": [
@@ -57586,16 +57742,8 @@
        ]
       },
       {
-       "k": "do",
-       "t": "const receipt = await prisma.smsMessage.findUnique({ where: { id: sent.id }, select: { status: true, createdA…",
-       "a": [
-        "читает в базе: smsMessage"
-       ],
-       "c": []
-      },
-      {
        "k": "if",
-       "t": "receipt?.status !== \"SENT\"",
+       "t": "sent.dryRun",
        "a": [],
        "c": [
         {
@@ -57603,6 +57751,21 @@
          "t": "continue;",
          "a": [
           "переходит к следующему"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "!sent.accepted",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "break;",
+         "a": [
+          "прекращает перебор"
          ],
          "c": []
         }
@@ -135033,15 +135196,15 @@
          "c": [
           {
            "k": "do",
-           "t": "const result = await enqueueBackgroundJob({ type: \"client-reactivation\", payload: { clientId: client.id, week…",
+           "t": "const claim = await prisma.client.updateMany({ where: { id: client.id, AND: [reactivationCandidateWhere(cutof…",
            "a": [
-            "зовёт enqueueBackgroundJob()"
+            "меняет в базе: client"
            ],
            "c": []
           },
           {
            "k": "if",
-           "t": "!result.enqueued",
+           "t": "!claim.count",
            "a": [],
            "c": [
             {
@@ -135056,11 +135219,34 @@
           },
           {
            "k": "do",
-           "t": "await prisma.client.update({ where: { id: client.id }, data: { reactivationAttemptAt: now } });",
+           "t": "const result = await enqueueBackgroundJob({ type: \"client-reactivation\", payload: { clientId: client.id, week…",
            "a": [
-            "меняет в базе: client"
+            "зовёт enqueueBackgroundJob()"
            ],
            "c": []
+          },
+          {
+           "k": "if",
+           "t": "!result.enqueued",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "await releaseReactivationAttempt(client.id, now);",
+             "a": [
+              "зовёт releaseReactivationAttempt()"
+             ],
+             "c": []
+            },
+            {
+             "k": "do",
+             "t": "continue;",
+             "a": [
+              "переходит к следующему"
+             ],
+             "c": []
+            }
+           ]
           }
          ]
         }
@@ -140289,24 +140475,8 @@
      ]
     },
     {
-     "k": "do",
-     "t": "const eligibilitySettings = await prisma.settings.findUnique({ where: { id: \"singleton\" }, select: { reactiva…",
-     "a": [
-      "читает в базе: settings"
-     ],
-     "c": []
-    },
-    {
-     "k": "do",
-     "t": "const stillEligible = (await prisma.client.count({ where: { AND: [{ id: client.id }, reactivationCandidateWhe…",
-     "a": [
-      "считает в базе: client"
-     ],
-     "c": []
-    },
-    {
      "k": "if",
-     "t": "!stillEligible",
+     "t": "payload.reservedAt && reserved?.getTime() !== client.reactivationAttemptAt?.getTime()",
      "a": [],
      "c": [
       {
@@ -140316,6 +140486,38 @@
         "дальше не идёт, ничего не меняя"
        ],
        "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "const release = async ()",
+     "a": [],
+     "c": [
+      {
+       "k": "if",
+       "t": "reserved && reactivationWeekKey(reserved) === payload.weekKey",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "await releaseReactivationAttempt(client.id, reserved);",
+         "a": [
+          "зовёт releaseReactivationAttempt()"
+         ],
+         "c": [
+          {
+           "k": "do",
+           "t": "await prisma.client.updateMany({ where: { id: clientId, reactivationAttemptAt: reservedAt }, data: { reactiva…",
+           "a": [
+            "меняет в базе: client"
+           ],
+           "c": []
+          }
+         ],
+         "from": "releaseReactivationAttempt() — apps/api/src/lib/reactivationCampaign.ts"
+        }
+       ]
       }
      ]
     },
@@ -140371,6 +140573,29 @@
          "c": []
         }
        ]
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "const eligibilitySettings = await prisma.settings.findUnique({ where: { id: \"singleton\" }, select: { reactiva…",
+     "a": [
+      "читает в базе: settings"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "!eligibilitySettings?.reactivationEnabled",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return;",
+       "a": [
+        "дальше не идёт, ничего не меняя"
+       ],
+       "c": []
       }
      ]
     },
@@ -140470,14 +140695,6 @@
     },
     {
      "k": "do",
-     "t": "const settings = await prisma.settings.findUnique({ where: { id: \"singleton\" }, select: { reactivationMessage…",
-     "a": [
-      "читает в базе: settings"
-     ],
-     "c": []
-    },
-    {
-     "k": "do",
      "t": "const taskAgentId = await resolveReactivationTaskAgentId(client);",
      "a": [
       "зовёт resolveReactivationTaskAgentId()"
@@ -140550,188 +140767,7 @@
        "a": [
         "запись в журнал ошибок"
        ],
-       "c": [
-        {
-         "k": "do",
-         "t": "message = maskPhoneNumbersInText(String(message));",
-         "a": [
-          "зовёт maskPhoneNumbersInText()"
-         ],
-         "c": []
-        },
-        {
-         "k": "do",
-         "t": "message = redactSecretsInText(message);",
-         "a": [
-          "зовёт redactSecretsInText()"
-         ],
-         "c": []
-        },
-        {
-         "k": "if",
-         "t": "context && (context.url || context.stack)",
-         "a": [],
-         "c": [
-          {
-           "k": "do",
-           "t": "context = { ...context, url: redactSecretsInText(context.url), stack: redactSecretsInText(context.stack) };",
-           "a": [
-            "зовёт redactSecretsInText()"
-           ],
-           "c": []
-          }
-         ]
-        },
-        {
-         "k": "if",
-         "t": "isPrivateOperation()",
-         "a": [],
-         "c": [
-          {
-           "k": "do",
-           "t": "source = \"investigation\";",
-           "a": [
-            "дословно из кода"
-           ],
-           "c": []
-          }
-         ]
-        },
-        {
-         "k": "if",
-         "t": "source === \"investigation\"",
-         "a": [],
-         "c": [
-          {
-           "k": "do",
-           "t": "context = { ...context, silent: true };",
-           "a": [
-            "дословно из кода"
-           ],
-           "c": []
-          }
-         ]
-        },
-        {
-         "k": "if",
-         "t": "isShuttingDown()",
-         "a": [],
-         "c": [
-          {
-           "k": "do",
-           "t": "console.log(`[shutdown] запись в журнал ошибок пропущена при остановке (${source}): ${String(message).slice(0…",
-           "a": [
-            "пишет строку в журнал сервера"
-           ],
-           "c": []
-          },
-          {
-           "k": "do",
-           "t": "return;",
-           "a": [
-            "дальше не идёт, ничего не меняя"
-           ],
-           "c": []
-          }
-         ]
-        },
-        {
-         "k": "try",
-         "t": "пробует",
-         "a": [],
-         "c": [
-          {
-           "k": "do",
-           "t": "const recent = await prisma.errorLog.findFirst({ where: { source, ...sameKind, ...(scope ? { message: { conta…",
-           "a": [
-            "читает в базе: errorLog"
-           ],
-           "c": []
-          },
-          {
-           "k": "if",
-           "t": "recent",
-           "a": [],
-           "c": [
-            {
-             "k": "do",
-             "t": "return;",
-             "a": [
-              "дальше не идёт, ничего не меняя"
-             ],
-             "c": []
-            }
-           ]
-          },
-          {
-           "k": "do",
-           "t": "const everSeen = await prisma.errorLog.findFirst({ where: { source, ...sameKind }, select: { id: true }, });",
-           "a": [
-            "читает в базе: errorLog"
-           ],
-           "c": []
-          },
-          {
-           "k": "do",
-           "t": "await prisma.errorLog.create({ data: { source, message: text, dedupKey: explicitKey, url: context?.url?.slice…",
-           "a": [
-            "создаёт в базе: errorLog"
-           ],
-           "c": []
-          },
-          {
-           "k": "if",
-           "t": "!context?.quietPult",
-           "a": [],
-           "c": [
-            {
-             "k": "do",
-             "t": "requestPultSnapshot();",
-             "a": [
-              "зовёт requestPultSnapshot()"
-             ],
-             "c": []
-            }
-           ]
-          },
-          {
-           "k": "if",
-           "t": "!everSeen && !context?.silent",
-           "a": [],
-           "c": [
-            {
-             "k": "try",
-             "t": "пробует",
-             "a": [],
-             "c": []
-            },
-            {
-             "k": "catch",
-             "t": "если сорвалось",
-             "a": [],
-             "c": []
-            }
-           ]
-          }
-         ]
-        },
-        {
-         "k": "catch",
-         "t": "если сорвалось",
-         "a": [],
-         "c": [
-          {
-           "k": "do",
-           "t": "console.error(`[systemError] ${source}: ${String(message).slice(0, 1000)} (запись в журнал не удалась: ${err …",
-           "a": [
-            "пишет строку в журнал сервера"
-           ],
-           "c": []
-          }
-         ]
-        }
-       ],
-       "from": "logSystemError() — apps/api/src/lib/systemError.ts"
+       "c": []
       },
       {
        "k": "do",
@@ -140750,6 +140786,52 @@
       "читает в базе: agent"
      ],
      "c": []
+    },
+    {
+     "k": "do",
+     "t": "const stillEligible = (await prisma.client.count({ where: { AND: [{ id: client.id, reactivationAttemptAt: cli…",
+     "a": [
+      "считает в базе: client"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "!stillEligible",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return;",
+       "a": [
+        "дальше не идёт, ничего не меняя"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "const settings = await prisma.settings.findUnique({ where: { id: \"singleton\" }, select: { reactivationEnabled…",
+     "a": [
+      "читает в базе: settings"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "!settings?.reactivationEnabled",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return;",
+       "a": [
+        "дальше не идёт, ничего не меняя"
+       ],
+       "c": []
+      }
+     ]
     },
     {
      "k": "do",
