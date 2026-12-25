@@ -135,6 +135,22 @@ describe("Автозакрытие старых подсказок клиент�
     expect(older?.completedAt).not.toBeNull();
   });
 
+  // Живой случай 25.12.2026: 18 из 46 показов и встреч за 60 дней закрыты раньше своего времени обычным сообщением или звонком.
+  it.each(["SHOWING", "MEETING"] as const)("%s на завтра и только что начавшийся сообщение клиенту не закрывает, давний закрывает", async (type) => {
+    const appointment = (hours: number) => prisma.interaction.create({
+      data: { clientId, agentId, type, notes: "Назначено", nextAction: "Показ объекта", nextActionDate: new Date(Date.now() + hours * 3600_000) },
+    });
+    const [tomorrow, started, longAgo] = [await appointment(24), await appointment(-1), await appointment(-5)];
+
+    await closeStaleNextActions(clientId, undefined, undefined, { includeRedialPromise: true });
+
+    const completedAt = async (id: string) => (await prisma.interaction.findUnique({ where: { id } }))?.completedAt ?? null;
+    expect(await completedAt(tomorrow.id)).toBeNull();
+    expect(await completedAt(started.id)).toBeNull();
+    expect(await completedAt(longAgo.id)).not.toBeNull();
+    await prisma.interaction.deleteMany({ where: { id: { in: [tomorrow.id, started.id, longAgo.id] } } });
+  });
+
   it("завершение показа через PATCH /interactions/:id/complete закрывает старую подсказку клиента", async () => {
     const staleCall = await prisma.interaction.create({
       data: {
