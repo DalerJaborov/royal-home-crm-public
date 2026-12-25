@@ -21,6 +21,13 @@ import { REDIAL_PROMISE_PREFIX } from "./telephony/outboundRedialPlan.js";
 import { MUST_REACH_TASK_KIND } from "./mustReachTask.js";
 
 /**
+ * Назначенный показ и встреча — не подсказка (25.12.2026). Сообщение с адресом, звонок «выезжаем» или наша же просьба
+ * подтвердить показ закрывали завтрашнюю встречу: она пропадала из календаря, напоминание не приходило (18 из 46 за 60 дней).
+ * До назначенного времени и ещё столько после него их завершает только человек: «Сделано», итог, перенос, отмена.
+ */
+export const APPOINTMENT_GRACE_MS = 3 * 60 * 60_000;
+
+/**
  * Закрыть все открытые (nextAction != null, completedAt == null) подсказки
  * клиента, КРОМЕ той, что могла быть заведена этим же событием.
  *
@@ -57,7 +64,15 @@ export async function closeStaleNextActions(
       ...(opts.includeRedialPromise ? {} : { NOT: { nextAction: { startsWith: REDIAL_PROMISE_PREFIX } } }),
       // Задачу «Дозвониться» чужое событие не гасит (недозвон её переносит): закрывает только lib/mustReach.ts
       // с причиной. Тот же запрет держит триггер базы must_reach_task_guard; здесь — чтобы счёт был честным.
-      OR: [{ autoTaskKind: null }, { autoTaskKind: { not: MUST_REACH_TASK_KIND } }],
+      AND: [
+        { OR: [{ autoTaskKind: null }, { autoTaskKind: { not: MUST_REACH_TASK_KIND } }] },
+        // Явный OR, а не NOT: показ без даты (NULL) отрицание выбросило бы из выборки.
+        { OR: [
+          { type: { notIn: ["SHOWING", "MEETING"] } },
+          { nextActionDate: null },
+          { nextActionDate: { lt: new Date(now.getTime() - APPOINTMENT_GRACE_MS) } },
+        ] },
+      ],
     },
     data: { completedAt: now },
   });
