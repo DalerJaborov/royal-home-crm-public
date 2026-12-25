@@ -73,6 +73,10 @@ export const OPERATOR_PHRASE_KEYS = [
   // «Можно записаться на приём?» (аудит недели 06.12.2026, К3: на него приходила строка объекта с ценой): записаться можно,
   // время встречи агент согласует по телефону.
   "appointment_by_phone",
+  // «Есть что-нибудь за 400 000?» (живые случаи 24.12.2026): честный ответ из живого каталога (lib/operatorCatalogAnswer.ts) —
+  // есть (номер и два факта), точно такого нет и ближайший, нет совсем, каталог недоступен; «вы строите дома?» — кто мы;
+  // «дам номер другого человека» — просим ЕГО номер, а не свой; вопрос без готового ответа — честное «скажет специалист».
+  "catalog_match", "catalog_nearest", "catalog_none", "catalog_none_budget", "catalog_unknown", "developer_answer", "other_person_ask", "third_party_received", "honest_by_specialist",
   // Номер с неверным числом цифр (24.12.2026, «+992» и восемь цифр): не «номер получил», а вежливая просьба проверить номер.
   "phone_check_short", "phone_check_other",
   // «Где ваш офис?», «адрестон партоен» (аудит личек 09.12.2026): адрес офиса агентства.
@@ -127,6 +131,14 @@ export interface OperatorState {
     lastOffer?: boolean;
     /** Клиент за рубежом или просит связь в WhatsApp (22.12.2026): в заявке пометка «звонить в WhatsApp». */
     whatsappCall?: boolean;
+    /**
+     * Бот попросил номер ДРУГОГО человека (24.12.2026): номер клиента в ближайшие два его хода — номер того человека.
+     * Значение — `clientTurns` в момент просьбы; позже номер снова считается своим.
+     */
+    thirdPartyPending?: number;
+    /** Слова клиента, которыми он предложил номер знакомого («дам номер человека, который хочет дом купить») — в заметку новой
+     *  карточке знакомого (ревью #653, п.2): иначе агент знакомого не знает, что тому нужно. */
+    thirdPartyWords?: string;
     /** Продавцом клиент назвался сам: только тогда бот сам называет комиссию (тема рекламы роль не доказывает, 20.11.2026). */
     sellerByWords: boolean;
     /** Клиент хочет и продать своё, и купить другое: в заметке агенту обе цели (владелец 20.11.2026, отдельный исход). */
@@ -314,6 +326,23 @@ export interface Understanding {
   languageSwitchOk?: boolean;
   /** Явная просьба о языке («пишите на русском», «не понимаю по-таджикски», «бо тоҷикӣ нависед») — меняет язык всегда (ревью #358). */
   languagePreference?: OperatorLanguage | null;
+  /** «Есть что-нибудь за 400 000?», «хонаи 2-хуҷрагӣ доред?» (код, 24.12.2026): вопрос к каталогу, а не пожелание. */
+  catalogQuestion?: boolean;
+  /** Что именно спросили у каталога (только названное клиентом). */
+  catalogQuery?: OperatorCatalogQuery;
+  /** «Сначала узнать, потом номер», «аввал гӯед, баъд рақам» (код, 24.12.2026): в этом ходе номер не просим. */
+  answerFirst?: boolean;
+  /** «Дам номер другого человека, который хочет купить» (код, 24.12.2026): просим ЕГО номер, свой не просим. */
+  otherPersonContact?: boolean;
+  /** «Мой номер», «мне звоните», «рақами ман» (код, ревью #653): номер этого хода — самого клиента, даже после просьбы номера знакомого. */
+  ownNumber?: boolean;
+  /** Имя знакомого по явному слову («зовут Фарход», «номаш Фарход») — для его отдельной карточки (ревью #653, п.2). */
+  otherPersonName?: string;
+  /** Номера знакомых из этого сообщения («мой …, а это номер брата …», turnAsks.ts::splitOwnAndOtherPhones): каждому —
+   *  отдельная заявка, клиенту в запасные не кладутся. */
+  otherPhones?: string[];
+  /** «Вы строите дома?», «шумо дом созен», «чем занимаетесь?» (код, 24.12.2026): кто мы — агентство. */
+  developerQuestion?: boolean;
 }
 
 export interface OperatorPropertyFocus {
@@ -435,6 +464,39 @@ export interface OperatorContext {
    * путём), не на «ок», «спасибо» и не на новый вопрос (ревью 24.12, п.4). Один на обязанность — lib/clientWaitingAlert.ts.
    */
   reachOverdue?: boolean;
+  /**
+   * Рубильник «Бот отвечает по каталогу» (Settings.botCatalogAnswerEnabled, 24.12.2026): на «есть что-нибудь за 400 000?»
+   * бот называет то, что правда есть в продаже. Нет поля или ВЫКЛ — честное «что есть, скажет специалист».
+   */
+  catalogAnswers?: boolean;
+  /** Ответ каталога на ЭТОТ ход (index.ts::runOperatorTurn спрашивает каталог до решения; decide.ts его только читает). */
+  catalog?: OperatorCatalogFacts;
+}
+
+/**
+ * ЧТО ЕСТЬ В КАТАЛОГЕ ПОД ВОПРОС КЛИЕНТА (24.12.2026). Тексты — уже на обоих языках и только из базы: номер, что за объект,
+ * цена. `unavailable` — каталог не ответил (сбой, таймаут) или вопрос неясен (бюджет без валюты): бот ничего не выдумывает.
+ */
+export type OperatorCatalogFacts =
+  | { status: "match" | "nearest"; id: number; what: { ru: string; tg: string }; price: { ru: string; tg: string } }
+  /** `none_budget` — названа сумма, а ближе всего дороже неё больше чем на OPERATOR_NEAREST_OVER_BUDGET (20%): объект не называем. */
+  | { status: "any" | "none" | "none_budget" | "unavailable" };
+
+/** Что клиент спросил у каталога: только названное им самим (код, ai/operator/turnAsks.ts). */
+export interface OperatorCatalogQuery {
+  type?: "APARTMENT" | "HOUSE" | "LAND" | "COMMERCIAL" | null;
+  rooms?: number | null;
+  /** Бюджет в сомони; бюджет без валюты меньше порога — `budgetUnclear`, каталог не спрашиваем. */
+  budgetMinTjs?: number | null;
+  budgetMaxTjs?: number | null;
+  /** Бюджет в долларах, как назвал клиент («до 40 000 $»): в сомони переводит каталог по курсу из Настроек CRM; курса нет —
+   *  ответ «точно скажет специалист» (ревью #653, п.6). Курс бот не угадывает никогда. */
+  budgetMinUsd?: number | null;
+  budgetMaxUsd?: number | null;
+  budgetUnclear?: boolean;
+  districtName?: string | null;
+  placeText?: string | null;
+  renovation?: "with" | "without" | null;
 }
 
 export interface OperatorStepOut { key: PhraseKey; vars: PhraseVars; variant: number }
@@ -475,6 +537,13 @@ export type OperatorAction =
     /** «Не звоните»: заявка без обещания звонка, агенту пометка «Просит не звонить». */
     noCall: boolean;
   }
+  /**
+   * НОМЕР ДРУГОГО ЧЕЛОВЕКА — ОТДЕЛЬНАЯ ЗАЯВКА (ревью #653, п.2): «дам номер знакомого, он хочет купить» → «93…». Переписка,
+   * имя и карточка собеседника остаются его; знакомому — своя карточка (его имя или нейтральная метка, пометка «кто
+   * порекомендовал»), а если карточка с этим номером уже есть — она не меняется, её агенту пометка и пуш
+   * (одна дверь: lib/referralLead.ts::acceptReferralLead).
+   */
+  | { type: "refer_lead"; phone: string; name: string | null; role: "buyer" | "seller" | null; note: string }
   /** `outOfArea` — пометка о том, что объект не в Душанбе (зацепка этапа 1.5). */
   | { type: "append_note"; note: string; phone: string | null; outOfArea?: true }
   /**
@@ -501,4 +570,9 @@ export interface OperatorDecision {
   /** После заявки клиент написал по делу, а бот промолчал (decide.ts::markOperatorContentSilence, Б2 28.11.2026): не намеренная
    *  тишина для сторожа «клиент ждёт», агенту — пометка в карточку. */
   contentSilence?: true;
+  /**
+   * Справка, снятая как повтор (decide.ts, ONCE_PER_CONVERSATION): index.ts::answerQuestionFirst возвращает её другими словами,
+   * если без неё ответ на вопрос клиента стал бы одним «понял» или нашим вопросом (24.12.2026).
+   */
+  repeatedAnswers?: Array<{ key: PhraseKey; vars: PhraseVars }>;
 }

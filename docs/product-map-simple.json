@@ -16,11 +16,11 @@
   "paths": 835,
   "cron": 176,
   "jobs": 40,
-  "conditions": 4832,
+  "conditions": 4836,
   "untranslatedUnique": 600,
   "untranslatedTotal": 749,
-  "partialUnique": 1287,
-  "translatedShare": 84
+  "partialUnique": 1288,
+  "translatedShare": 85
  },
  "untranslated": [
   "!(\"deal\" in outcome)",
@@ -91055,6 +91055,19 @@
        ]
       },
       {
+       "t": "если scenario — «referral»",
+       "k": "if",
+       "a": [],
+       "c": [
+        {
+         "t": "если нет: телефон",
+         "k": "if",
+         "a": [],
+         "c": []
+        }
+       ]
+      },
+      {
        "t": "если scenario — «note»",
        "k": "if",
        "a": [],
@@ -91211,6 +91224,13 @@
           },
           {
            "t": "если нет: sealed",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "если scenario — «referral»",
            "k": "if",
            "a": [],
            "c": [],

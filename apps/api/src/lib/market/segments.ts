@@ -261,6 +261,53 @@ export function lookupMarketSegment(
   return any?.enough && any.medianPerSqmTjs != null ? { stat: any, byRepair: false } : null;
 }
 
+/**
+ * ИНДЕКС РЫНКА ГОРОДА С КЭШЕМ (24.12.2026): бот проверяет цену объекта, прежде чем назвать его клиенту
+ * (lib/operatorCatalogAnswer.ts). Тот же расчёт, что у списка «дороже рынка» (loadSegmentRows + buildMarketIndex), и тот же
+ * довод о кэше на SEGMENTS_CACHE_MS: каталог площадок обновляется раз в 15 минут, ход бота не должен каждый раз читать 20 000 строк.
+ */
+const marketIndexCache = new Map<string, { at: number; index: MarketIndex }>();
+const marketIndexInflight = new Map<string, Promise<MarketIndex>>();
+export function resetMarketIndexCache(): void {
+  marketIndexCache.clear();
+  marketIndexInflight.clear();
+}
+export async function marketIndexCached(city: string, now: number = Date.now()): Promise<MarketIndex> {
+  const hit = marketIndexCache.get(city);
+  if (hit && now - hit.at < SEGMENTS_CACHE_MS) return hit.index;
+  const running = marketIndexInflight.get(city);
+  if (running) return running;
+  const job = loadSegmentRows({ city } as MarketSegmentsQuery)
+    .then(({ rows }) => {
+      const index = buildMarketIndex(rows, now);
+      marketIndexCache.set(city, { at: now, index });
+      return index;
+    })
+    .finally(() => { marketIndexInflight.delete(city); });
+  marketIndexInflight.set(city, job);
+  return job;
+}
+
+/**
+ * ИНДЕКС ДЛЯ ЖИВОГО ХОДА БОТА (ревью #653, п.7): ход ждёт каталог не дольше 3 секунд (ai/operator/index.ts), а холодный
+ * расчёт индекса — 20 000 строк. Поэтому: свежий кэш — сразу; устаревший — сразу он же, а новый считается в фоне
+ * (рынок за 10 минут не меняется); кэша нет вовсе — ждём не дольше `coldWaitMs`, потом null (проверка цены идёт по
+ * абсолютным порогам), расчёт продолжается и достанется следующему вопросу. Прогрев — lib/operatorTurn.ts.
+ */
+export async function marketIndexForBot(city: string, coldWaitMs = 1_500, now: number = Date.now()): Promise<MarketIndex | null> {
+  const hit = marketIndexCache.get(city);
+  if (hit && now - hit.at < SEGMENTS_CACHE_MS) return hit.index;
+  const job = marketIndexCached(city, now);
+  job.catch(() => undefined);
+  if (hit) return hit.index;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([job, new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), coldWaitMs); })]);
+  } catch {
+    return null;
+  } finally { if (timer) clearTimeout(timer); }
+}
+
 /** Статистика ОДНОГО района и числа комнат (все ремонты) — строка рынка под запросом покупателя. */
 export async function findDistrictRoomsStat(city: string, districtName: string, rooms: number): Promise<MarketSegmentStat | null> {
   const { rows } = await loadSegmentRows({ city, districtName, rooms });

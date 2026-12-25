@@ -25,6 +25,7 @@ import { alarmLeadOnlyIntake, noteLeadOnlyNewPhone, noteLeadOnlyOnCard } from ".
 import { loadOperatorTurnSetup } from "./operatorTurn.js";
 import { reconcileLeadOwnerWithFocus } from "./customerFocusOwner.js";
 import { isWithinWorkingHours } from "./workingHours.js";
+import { acceptReferralLead, rememberReferralPhone } from "./referralLead.js";
 import { logSystemError } from "./systemError.js";
 import { applyDirectorRulesToTurn, type ActiveDirectorRule } from "./botDirectorRules.js";
 import { LEAD_MODEL_FAILED_NOTE } from "../services/leads/intentUnknown.js";
@@ -48,6 +49,10 @@ const sealedSchema = z.object({
   noCall: z.boolean().optional(),
   /** Заметка оператора агенту (роль, детали, пожелания, слова клиента). Старые задания без поля читаются. */
   note: z.string().max(800).optional(),
+  /** Имя знакомого из слов клиента (сценарий «referral», ревью #653, п.2); null — не назвали. */
+  name: z.string().max(80).nullable().optional(),
+  /** Что нужно знакомому: покупка или продажа (сценарий «referral»). */
+  referralRole: z.enum(["buyer", "seller"]).nullable().optional(),
 }).strict();
 type CustomerLeadOnlySealed = z.infer<typeof sealedSchema>;
 
@@ -55,8 +60,9 @@ export const customerLeadOnlyIntakeSchema = z.object({
   version: z.literal(2),
   eventKey: z.string().regex(/^[a-f0-9]{64}$/),
   conversationId: z.string().uuid(),
-  // «callback» / «no_call» — прежние пометки в карточке; «note» — пометка оператора к уже принятой заявке.
-  scenario: z.enum(["hot", "property", "seller", "buyer", "escalate", "callback", "no_call", "note"]),
+  // «callback» / «no_call» — прежние пометки в карточке; «note» — пометка оператора к уже принятой заявке; «referral» — номер
+  // знакомого: отдельная карточка ему, переписка остаётся собеседника (lib/referralLead.ts, ревью #653, п.2).
+  scenario: z.enum(["hot", "property", "seller", "buyer", "escalate", "callback", "no_call", "note", "referral"]),
   propertyId: z.string().uuid().nullable(),
   /** The model failed on the customer's question (WhatsApp, number known): one such lead per conversation, with a card note. */
   modelFailed: z.literal(true).optional(),
@@ -189,7 +195,7 @@ export async function planCustomerLeadOnlyTurn(input: CustomerLeadOnlyTurnInput)
   // Сбой чтения — прежняя сверка по одной доставленной памяти (не причина ронять ход).
   const sentBotTexts = input.endpointScopeId ? await readCustomerLeadOnlySentTexts({ conversationId: input.conversationId,
     endpointScopeId: input.endpointScopeId, before: now }).catch(() => [] as string[]) : [];
-  const operator = await runOperatorTurn({ storedState: setup.stored, ctx: setup.ctx, now, ...(input.model ? { model: input.model } : {}),
+  const operator = await runOperatorTurn({ storedState: setup.stored, ctx: setup.ctx, now, catalog: setup.catalog, ...(input.model ? { model: input.model } : {}),
     ownWords: { enabled: input.config.ownWords === true, ...(input.composeModel ? { model: input.composeModel } : {}) },
     input: { current: input.inputText, recent: input.turns, sentBotTexts, conversationId: input.conversationId, ...(input.attachments ? { attachments: input.attachments } : {}),
       ...(input.typedText !== undefined ? { typedText: input.typedText } : {}) } });
@@ -207,6 +213,11 @@ export async function planCustomerLeadOnlyTurn(input: CustomerLeadOnlyTurnInput)
         propertyId: action.propertyId, ...(action.outOfArea ? { outOfArea: true as const } : {}) },
       { phone, whatsappPhone: wa?.waPhone ?? null, clientText: own.slice(0, 1500), promised: action.textOnly || action.noCall ? "chat" : "call", lead: true,
         callbackWhen: action.callbackWhen, ...(action.textOnly || action.noCall ? { noCall: true } : {}), note: action.note.slice(0, 800) }));
+    } else if (action.type === "refer_lead") {
+      // Номер знакомого: своё задание в той же транзакции, что и ответ «номер записали» (ответа без заявки не бывает).
+      intakes.push(sealCustomerLeadOnlyIntake({ eventKey: input.eventKey, conversationId: input.conversationId, scenario: "referral", propertyId: null },
+        { phone: action.phone, whatsappPhone: null, clientText: own.slice(0, 1500), promised: "call", lead: true, note: action.note.slice(0, 800),
+          name: action.name, referralRole: action.role }));
     } else if (action.type === "append_note") {
       intakes.push(sealCustomerLeadOnlyIntake({ eventKey: input.eventKey, conversationId: input.conversationId, scenario: "note", propertyId: null,
         ...(action.outOfArea ? { outOfArea: true as const } : {}) },
@@ -236,7 +247,13 @@ export async function enqueueCustomerLeadOnlyIntakeTx(tx: TxClient, intake: Cust
   // «Bot failed» leads: one per conversation (owner 17.11.2026). Old queued jobs may still carry the mark.
   if (intake.modelFailed && await customerLeadOnlyModelFailedPendingTx(tx, intake.conversationId)) return;
   await tx.backgroundJob.create({ data: { type: CUSTOMER_LEAD_ONLY_INTAKE_JOB, payload: intake, maxAttempts: CUSTOMER_LEAD_ONLY_INTAKE_ATTEMPTS,
-    dedupeKey: `${CUSTOMER_LEAD_ONLY_INTAKE_JOB}:${intake.eventKey}${intake.scenario === "note" ? ":note" : ""}` } });
+    dedupeKey: `${CUSTOMER_LEAD_ONLY_INTAKE_JOB}:${intake.eventKey}${intake.scenario === "note" ? ":note" : intake.scenario === "referral" ? ":referral" : ""}` } });
+  // Номер знакомого — в память переписки сразу, в транзакции ответа: сторож номеров (lib/phoneLeadWatchdog.ts) не успеет завести
+  // по нему карточку этой переписке, пока задание ждёт своей очереди (ревью #653, п.2).
+  if (intake.scenario === "referral") {
+    const phone = unseal(intake)?.phone;
+    if (phone) await rememberReferralPhone(tx, intake.conversationId, phone);
+  }
 }
 
 /** A «bot failed» lead of this conversation is still queued or running. */
@@ -273,6 +290,7 @@ const SCENARIO_NOTE: Record<CustomerLeadOnlyIntake["scenario"], string> = {
   callback: "Клиент назвал, когда ему звонить",
   no_call: LEAD_ONLY_NO_CALL_NOTE,
   note: "Пометка бота",
+  referral: "Номер знакомого клиента (рекомендация)",
 };
 const PROMISE_NOTE = { call: ", бот обещал звонок агента", chat: ", номера нет: ответьте в переписке" } as const;
 
@@ -301,6 +319,15 @@ export async function runCustomerLeadOnlyIntake(raw: unknown, options: { force?:
   // Заметка оператора (роль, детали, пожелания, слова клиента) — как есть; прежние задания без неё — прежняя сборка.
   const note = sealed.note ?? leadOnlyNoteWithCallbackTime(`${intake.modelFailed ? "Вопрос, на который бот не ответил" : SCENARIO_NOTE[intake.scenario]}${promise}: «${sealed.clientText.replace(/\s+/g, " ").slice(0, 200)}»`,
     sealed.callbackWhen);
+  if (intake.scenario === "referral") {
+    if (!sealed.phone) return { status: "skipped", reason: "no_phone" };
+    const referral = await acceptReferralLead({ conversationId: conversation.id, phone: sealed.phone, name: sealed.name ?? null,
+      role: sealed.referralRole ?? null, note, deferAssignment: !(await isWithinWorkingHours()) });
+    return referral.status === "created" ? { status: "accepted", reason: "referral_created" }
+      : referral.status === "existing" ? { status: referral.agentNotified ? "noted" : "notified", reason: "referral_existing" }
+      : referral.status === "held" ? { status: "notified", reason: `referral_${referral.reason}` }
+      : { status: "skipped", reason: referral.status === "own_number" ? "referral_own_number" : `referral_${referral.reason}` };
+  }
   if (intake.scenario === "note") {
     // Пометка к заявке, которую заводит задание этого же разговора: карточки может ещё не быть — подождём её (не теряем).
     if (!conversation.clientId && !options.force) return { status: "wait", reason: "card_pending" };

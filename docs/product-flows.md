@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **835**. Развилок в самих путях: **2682**; вместе с задачами по расписанию и фоновыми заданиями — **4871**. Модулей: **93**.
+Путей: **835**. Развилок в самих путях: **2682**; вместе с задачами по расписанию и фоновыми заданиями — **4875**. Модулей: **93**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -32195,6 +32195,12 @@
       · зовёт alarmLeadOnlyIntake()
   - const note = sealed.note ?? leadOnlyNoteWithCallbackTime(`${intake.modelFailed ? "Вопрос, на который бот не о…
     · зовёт leadOnlyNoteWithCallbackTime()
+  - если intake.scenario === "referral"
+    - если !sealed.phone
+      - return { status: "skipped", reason: "no_phone" };
+        · дословно из кода
+    - const referral = await acceptReferralLead({ conversationId: conversation.id, phone: sealed.phone, name: seale…
+      · зовёт acceptReferralLead()
   - если intake.scenario === "note"
     - если !conversation.clientId && !options.force
       - return { status: "wait", reason: "card_pending" };
@@ -32273,6 +32279,12 @@
           · зовёт alarmLeadOnlyIntake()
       - const note = sealed.note ?? leadOnlyNoteWithCallbackTime(`${intake.modelFailed ? "Вопрос, на который бот не о…
         · зовёт leadOnlyNoteWithCallbackTime()
+      - если intake.scenario === "referral"
+        - если !sealed.phone
+          - return { status: "skipped", reason: "no_phone" };
+            · дословно из кода
+        - const referral = await acceptReferralLead({ conversationId: conversation.id, phone: sealed.phone, name: seale…
+          · зовёт acceptReferralLead()
       - если intake.scenario === "note"
         - если !conversation.clientId && !options.force
           - return { status: "wait", reason: "card_pending" };

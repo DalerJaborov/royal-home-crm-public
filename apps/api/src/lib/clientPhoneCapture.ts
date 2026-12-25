@@ -8,23 +8,26 @@ import { isOwnAgencyNumber } from "./publicAgencyContact.js";
  * Номер одним сообщением в переписке с карточкой (27.11.2026): свой рубильник Settings.chatBarePhoneToCardEnabled.
  * Сбой чтения рубильника — не повод терять номер. Вопрос перед сообщением о номере ДРУГОГО человека — решает человек.
  */
-async function bareConversationFact(text: string, messages: unknown, at: Date): Promise<ReturnType<typeof bareOwnPhoneFact>> {
-  const fact = bareOwnPhoneFact(text, precedingQuestionOf(messages, text, at));
+async function bareConversationFact(text: string, messages: unknown, at: Date, mid?: string): Promise<ReturnType<typeof bareOwnPhoneFact>> {
+  const fact = bareOwnPhoneFact(text, precedingQuestionOf(messages, text, at, mid));
   if (!fact) return null;
   return (await automationSwitchOn("chatBarePhoneToCardEnabled").catch(() => true)) ? fact : null;
 }
 
 /**
  * Последняя реплика сотрудника или бота ПЕРЕД этим сообщением клиента. Сообщение уже в переписке (запись ядра, удержанное,
- * проход сторожа) — ищем его по тексту и времени; ещё нет (живой ход пишет после захвата) — берём последнюю нашу реплику.
+ * проход сторожа) — ищем его по mid, если он известен (правка сообщения: в переписке ещё ПРЕЖНИЙ текст, по новому его не
+ * найти, и вопросом оказывалась последняя реплика разговора, ревью #653), иначе по тексту и времени; ещё нет (живой ход
+ * пишет после захвата) — берём последнюю нашу реплику.
  */
-export function precedingQuestionOf(messages: unknown, text: string, at: Date): string | null {
+export function precedingQuestionOf(messages: unknown, text: string, at: Date, mid?: string): string | null {
   if (!Array.isArray(messages)) return null;
   const iso = at.toISOString();
   let end = messages.length;
   for (let i = messages.length - 1; i >= 0; i--) {
-    const m = messages[i] as { role?: unknown; content?: unknown; at?: unknown } | null;
-    if (m?.role === "user" && m.content === text && (m.at === iso || typeof m.at !== "string")) { end = i; break; }
+    const m = messages[i] as { role?: unknown; content?: unknown; at?: unknown; mid?: unknown } | null;
+    if (m?.role !== "user") continue;
+    if (mid ? m.mid === mid : m.content === text && (m.at === iso || typeof m.at !== "string")) { end = i; break; }
   }
   for (let i = end - 1; i >= 0; i--) {
     const m = messages[i] as { role?: unknown; content?: unknown } | null;
@@ -47,7 +50,9 @@ export async function phoneTakenElsewhere(db: TxClient, clientId: string, identi
   return staff.some(a=>a.phone && fullPhoneIdentity(a.phone)===identity);
 }
 
-export type Source = { kind: "CALL" | "CONVERSATION"; id: string; at: Date; text: string; clientId: string; telegram?: boolean };
+export type Source = { kind: "CALL" | "CONVERSATION"; id: string; at: Date; text: string; clientId: string; telegram?: boolean;
+  /** Сообщение клиента по mid (правка сообщения): вопрос перед ним ищется по нему, а не по тексту. */
+  mid?: string };
 /** Исход записи: saved — записан; skipped — правило не дало записывать (повтор бесполезен); conflict — карточку
  *  поменяли параллельно (оптимистичная проверка), повтор может пройти. */
 export type ClientPhoneCaptureOutcome = "saved" | "skipped" | "conflict";
@@ -85,7 +90,7 @@ export async function clientOwnPhoneFact(source: Source, tx?: TxClient): Promise
     if (conversation?.clientId === source.clientId) {
       fact = contextualOwnPhoneFact(source.text, conversation.messages, undefined, source.at);
       contextual = !!fact;
-      if (!fact) fact = await bareConversationFact(source.text, conversation.messages, source.at);
+      if (!fact) fact = await bareConversationFact(source.text, conversation.messages, source.at, source.mid);
     }
   }
   if(!fact || !Number.isFinite(source.at.getTime())) return null;
