@@ -41,6 +41,7 @@ import {
 import { prisma, type TxClient } from "../db.js";
 
 import { logSystemError } from "./systemError.js";
+import { buyerValuesToStore, junkBuyerKeys } from "./buyerFacts.js";
 import { sanitizeSpokenName } from "./spokenName.js";
 import { phoneTail } from "./clientPhones.js";
 import { WHATSAPP_CHANNEL, whatsAppPhoneFromSubscriberId } from "./whatsappPhone.js";
@@ -854,7 +855,9 @@ export async function recordContactFacts(input: RecordContactFactsInput): Promis
         delete domain[key];
         changed = true;
       }
-      for (const [key, value] of Object.entries(input.values)) {
+      // Слова клиента, принятые за район, и нулевой бюджет в «ищет» не ложатся (lib/buyerFacts.ts); сотруднику верим как есть.
+      const values = input.domain === "buyer" && input.source !== "agent" ? buyerValuesToStore(input.values) : input.values;
+      for (const [key, value] of Object.entries(values)) {
         if (value === null || value === undefined || value === "") continue;
         const prev: ContactFact | undefined = domain[key];
         if (prev && prev.src === "agent" && input.source !== "agent") continue;
@@ -1038,8 +1041,10 @@ export async function mergeContactProfilesInTransaction(tx: TxClient, input: Mer
       const targetFacts = parseContactFacts(target.facts);
       const sourceFacts = parseContactFacts(source.facts);
       for (const domain of ["buyer", "seller", "job", "misc"] as ContactFactDomain[]) {
+        // «Кучо» вместо района и нулевой бюджет — это «нет факта»: верный факт второго досье они не вытесняют.
+        const junk = domain === "buyer" ? junkBuyerKeys(targetFacts.buyer) : new Set<string>();
         for (const [key, fact] of Object.entries(sourceFacts[domain])) {
-          if (!targetFacts[domain][key]) targetFacts[domain][key] = fact;
+          if (!targetFacts[domain][key] || junk.has(key)) targetFacts[domain][key] = fact;
         }
       }
 

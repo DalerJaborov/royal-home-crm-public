@@ -1,5 +1,6 @@
 import { BOT_DISTRICT_NAMES, meaningfulPropertyAddress, propertyFloorsLabel, propertyHeadline, submitReplySchema } from "@royal-home/shared";
 import { prisma } from "../db.js";
+import { budgetBounds } from "../lib/clientBudget.js";
 import { loadMoneyContext } from "../lib/money.js";
 import { botOfferLink, findMatchingProperties, matchFitNote, type PropertyMatchQuery } from "../lib/propertyMatch.js";
 import { buyerQueryForTurn } from "../lib/searchPlace.js";
@@ -317,7 +318,7 @@ export type { PhoneOccurrence, UnreadablePhone } from "../lib/shared/phoneText.j
 export function summarizeDraft(draft: LeadDraft): string {
   return [
     draft.budgetMin || draft.budgetMax
-      ? `бюджет ${draft.budgetMin ?? "?"}–${draft.budgetMax ?? "?"} с.`
+      ? `бюджет ${draft.budgetMin || "?"}–${draft.budgetMax || "?"} с.`
       : null,
     draft.districtName ? `район ${draft.districtName}` : null,
     draft.type ? PROPERTY_TYPE_LABELS[draft.type] ?? draft.type : null,
@@ -506,16 +507,23 @@ export function mergeDraft(
    * budgetUnrealistic: в поля бюджета она не годилась, а уточнение пришло отдельным ходом.
    */
   const somoniThisTurn = looksLikeThousandsShorthand(draft.budgetUnrealistic, text, previousBotText);
-  const modelMax = result.lead?.budgetMax ?? draft.budgetMax ?? (somoniThisTurn ? draft.budgetUnrealistic : undefined);
+  // Ноль от модели — «не назвал»: прежнюю сумму он не стирает и в карточку не ложится (замер досье 25.12.2026).
+  const saidMax = budgetBounds(null, result.lead?.budgetMax).max;
+  const saidMin = budgetBounds(result.lead?.budgetMin, null).min;
+  const knownMax = budgetBounds(null, draft.budgetMax).max;
+  const knownMin = budgetBounds(draft.budgetMin, null).min;
+  // «От 500 тысяч» после прежнего «до 430»: в этом ходе назвали «от», старое «до» больше не действует (модель могла его повторить).
+  const outdatedMax = saidMin !== undefined && saidMin !== knownMin && knownMax !== undefined && saidMin > knownMax && (saidMax ?? knownMax) === knownMax;
+  const modelMax = (outdatedMax ? undefined : saidMax ?? knownMax) ?? (somoniThisTurn ? draft.budgetUnrealistic : undefined);
   const thousands = looksLikeThousandsShorthand(modelMax, text, previousBotText);
-  const modelMin = result.lead?.budgetMin ?? draft.budgetMin;
+  const modelMin = saidMin ?? knownMin;
   const rawMin =
     thousands && typeof modelMin === "number" && modelMin < THOUSANDS_SHORTHAND_MAX ? modelMin * 1000 : modelMin;
   const rawMax = thousands && typeof modelMax === "number" ? modelMax * 1000 : modelMax;
   // Верхняя граница ниже порога — вся вилка нереальна: обе границы отбрасываем.
   const unrealistic = typeof rawMax === "number" && rawMax > 0 && rawMax < MIN_REAL_PURCHASE_TJS;
-  const budgetMin = unrealistic ? undefined : rawMin;
-  const budgetMax = unrealistic ? undefined : rawMax;
+  // Прежнее «от» выше нового «до» (509 300 и 430 000) — остаётся только «до».
+  const { min: budgetMin, max: budgetMax } = unrealistic ? {} as ReturnType<typeof budgetBounds> : budgetBounds(rawMin, rawMax);
   /**
    * Аренду распознаёт КОД по словам клиента и переопределяет модель. ЛИПНЕТ к
    * разговору, пока клиент сам не заговорит о купле-продаже (владелец

@@ -1,3 +1,5 @@
+import { budgetBounds } from "../lib/clientBudget.js";
+import { officialDistrictAnswer } from "../lib/clientPlace.js";
 import { districtListForPrompt, districtPickAllowed } from "../lib/serviceArea.js";
 import {
   CARD_NOTE_TAGS,
@@ -306,12 +308,16 @@ export async function buildCardFillSuggestion(
 
   const districtByName = new Map(districts.map((d) => [d.name.trim().toLowerCase(), d]));
   const resolveDistrict = (name: unknown) =>
-    typeof name === "string" ? districtByName.get(name.trim().toLowerCase()) ?? null : null;
+    typeof name === "string"
+      ? districtByName.get(name.trim().toLowerCase()) ?? districtByName.get(officialDistrictAnswer(name)?.toLowerCase() ?? "") ?? null
+      : null;
+  // Старый черновик мог сохранить ноль и «от» больше «до» (lib/clientBudget.ts).
+  const draftBudget = budgetBounds(draft?.budgetMin, draft?.budgetMax);
 
   const suggestion: CardFillResult = {
     source: draft ? "draft" : "none",
-    budgetMin: asPositiveNumber(draft?.budgetMin),
-    budgetMax: asPositiveNumber(draft?.budgetMax),
+    budgetMin: asPositiveNumber(draftBudget.min),
+    budgetMax: asPositiveNumber(draftBudget.max),
     districtId: null,
     districtName: null,
     // Черновик квалификатора адрес не собирает вовсе — он всегда достаётся из разбора.
