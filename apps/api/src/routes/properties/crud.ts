@@ -27,8 +27,8 @@ import { prisma, type PropertyRecord } from "../../db.js";
 import { can, canBindClient, requireAuth, requirePermission } from "../../auth/middleware.js";
 import { uploadsDir } from "../../upload.js";
 import {
+  advanceAfterPhotos,
   blockersForSale,
-  isPipelineStatus,
   notifyPendingReview,
   publishAfterEditingComplete,
 } from "../../lib/propertyPipeline.js";
@@ -67,6 +67,7 @@ import { restorePropertyFromTrash, trashProperties, trashProperty } from "../../
 import { ownerContactPhones, propertyRemovalSchema, narrationWizardChoiceSchema, registryChoiceSchema, type PermissionId } from "@royal-home/shared";
 import {
   propertyStatusChangeBlock,
+  statusStillAllowed,
   recordStatusRemovalInTx,
   runPropertyStatusEffects,
 } from "../../lib/propertyStatusChange.js";
@@ -875,25 +876,10 @@ async function createPropertyImpl(req: PropertyCreateInput) {
        * транзакции — сам переезд уже закоммитился своей транзакцией (и никогда не
        * бросает, см. комментарий в draftAttach.ts), досчитывать статус можно и
        * нужно только после того, как переезд подтверждён.
-       *
-       * offSite сюда сознательно не заходит: у него «ждут фото» — не промежуточный
-       * шаг перед проверкой, а весь конвейер целиком (объект никогда не идёт на
-       * PENDING_REVIEW, в AVAILABLE его переводит routes/properties/photos.ts при
-       * шести снимках) — проверка property.offSite ниже это и защищает.
        */
-      if (!property.offSite && property.status === "AWAITING_PHOTOS") {
-        property.status = "PENDING_REVIEW";
-        await prisma.property.update({ where: { id: property.id }, data: { status: "PENDING_REVIEW" } });
-      } else if (property.offSite && property.status === "AWAITING_PHOTOS" && property.photos.length >= MIN_PROPERTY_PHOTOS) {
-        // Закрытый объект с фото из мастера (23.09.2026). Раньше он навсегда
-        // оставался «Ждут фото»: в продажу его переводит только ДОЗАГРУЗКА на
-        // карточку (routes/properties/photos.ts), а фото из черновика приезжают
-        // переездом файлов, мимо неё. Подбор (status AVAILABLE) его не видел.
-        property.status = "AVAILABLE";
-        await prisma.property.update({
-          where: { id: property.id },
-          data: { status: "AVAILABLE", stageEnteredAt: new Date() },
-        });
+      if (property.status === "AWAITING_PHOTOS" && property.photos.length >= MIN_PROPERTY_PHOTOS) {
+        const next = await advanceAfterPhotos({ id: property.id, offSite: property.offSite });
+        if (next) property.status = next;
       }
     }
   }
@@ -955,7 +941,7 @@ async function createPropertyImpl(req: PropertyCreateInput) {
   // НЕСАЙТОВЫЙ ОБЪЕКТ (offSite) СЮДА НЕ ПОПАДАЕТ НИКОГДА — тот же инвариант, что и
   // в bulk-sync/siteSync.ts: он выходит в AVAILABLE в обход конвейера (см. выше), но
   // это не значит «готов к публикации», это значит «публикации не будет вовсе».
-  if (isPipelineStatus(property.status) || property.offSite) {
+  if (property.status !== "AVAILABLE" || property.offSite) {
     publishPropertyUpdated({ propertyId: property.id, agentId: property.assignedAgentId, stage: property.status, actorId: req.agent.id });
     return createResult(201, { ...presentProperty(property, req), ...(mediaReport ? { media: mediaReport } : {}), ...narrationNote, ...registryNote });
   }
@@ -966,13 +952,6 @@ async function createPropertyImpl(req: PropertyCreateInput) {
   // публикацию в таком случае (см. проверки там), это ожидаемо, а не ошибка.
   // Агент просто нажмёт «Опубликовать» вручную позже, когда объект будет готов.
   void syncPropertiesToSite([property], "publish")
-    .then((result) => {
-      if (!result.ok) return;
-      const failed = result.results.find((r) => !r.ok);
-      if (!failed) {
-        return prisma.property.update({ where: { id: property.id }, data: { publishedOnSite: true } });
-      }
-    })
     .catch((err) => console.error(`[siteSync] Автопубликация объекта ${property.id}:`, err instanceof Error ? err.message : err));
   publishPropertyUpdated({ propertyId: property.id, agentId: property.assignedAgentId, stage: property.status, actorId: req.agent.id });
   return createResult(201, { ...presentProperty(property, req), ...(mediaReport ? { media: mediaReport } : {}), ...narrationNote, ...registryNote });
@@ -1335,7 +1314,11 @@ crudRouter.patch("/:id", requireAuth, async (req, res) => {
   try {
     ({ updated, priceBefore, priceDelivery } = await prisma.$transaction(async (tx) => {
       // The price, its audit record and outbound work use the same locked predecessor.
-      if (writesPrice) await tx.$queryRaw`SELECT id FROM "Property" WHERE id = ${existing.id} FOR NO KEY UPDATE`;
+      if (data.status !== undefined) {
+        if (!await statusStillAllowed(tx, { id: existing.id, status: existing.status }, data.status, can(req, "properties.moderate"), data.instagramUrl)) {
+          throw new PropertyConflictError();
+        }
+      } else if (writesPrice) await tx.$queryRaw`SELECT id FROM "Property" WHERE id = ${existing.id} FOR NO KEY UPDATE`;
       const before = writesPrice ? await tx.property.findUniqueOrThrow({ where: { id: existing.id } }) : existing;
       if (ownerPhonePlan.kind === "fixSellerPhone") {
         await applySellerPhoneFix(tx, ownerPhonePlan, req.agent!.id, existing.shortId);

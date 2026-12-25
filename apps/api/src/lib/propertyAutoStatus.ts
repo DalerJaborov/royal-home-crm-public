@@ -1,6 +1,7 @@
 import type { PropertyStatus } from "@royal-home/shared";
 import { prisma } from "../db.js";
 import { logSystemAudit } from "./audit.js";
+import { lockPropertyStatus } from "./propertyStatusDealGuards.js";
 import { isPipelineStatus } from "./propertyPipeline.js";
 import { sendPushToAgent } from "../push.js";
 import { syncPropertiesToSite } from "./siteSync.js";
@@ -122,7 +123,7 @@ export async function collectPropertyFacts(
     // Потолок обязателен: у объекта, который переоткрывали, сделок бывает много,
     // а для ответа хватает самих стадий.
     prisma.deal.findMany({
-      where: { propertyId },
+      where: { propertyId, stage: { not: "CANCELLED" } },
       select: { stage: true },
       take: 50,
     }),
@@ -267,23 +268,32 @@ export async function refreshPropertyStatus(
   // Условие по текущему статусу внутри updateMany — защита от гонки со штатным
   // путём: пока мы считали факты, сделку могли закрыть, и переписывать её
   // результат своим устаревшим решением нельзя.
-  const changed = await prisma.property.updateMany({
-    where: { id: property.id, status: from },
-    data: {
-      status: next,
-      stageEnteredAt: new Date(),
-      // Резерв снят — таймер «3 рабочих дня» больше не о чем считать.
-      ...(next !== "RESERVED"
-        ? { reservedAt: null, reservedForClientId: null }
-        : {}),
-      // Цена продажи — снимок на момент сделки, как в PATCH /deals/:id. Дважды
-      // не переписываем: у объекта, уже помеченного проданным, она своя.
-      ...(next === "SOLD" && !property.soldAt
-        ? { soldAt: new Date(), soldPrice: property.price }
-        : {}),
-    },
+  const [changed] = await prisma.$transaction(async tx => {
+    await lockPropertyStatus(tx, property.id);
+    return tx.property.updateManyAndReturn({
+      where: {
+        id: property.id, status: from, deletedAt: null, reservedAt: property.reservedAt,
+        ...(next === "AVAILABLE" || next === "WITHDRAWN"
+          ? { deals: { none: { stage: { not: "CANCELLED" as const } } } }
+          : {}),
+      },
+      select: { id: true, shortId: true, publishedOnSite: true },
+      data: {
+        status: next,
+        stageEnteredAt: new Date(),
+        // Резерв снят — таймер «3 рабочих дня» больше не о чем считать.
+        ...(next !== "RESERVED"
+          ? { reservedAt: null, reservedForClientId: null }
+          : {}),
+        // Цена продажи — снимок на момент сделки, как в PATCH /deals/:id. Дважды
+        // не переписываем: у объекта, уже помеченного проданным, она своя.
+        ...(next === "SOLD" && !property.soldAt
+          ? { soldAt: new Date(), soldPrice: property.price }
+          : {}),
+      },
+    });
   });
-  if (changed.count !== 1) return null;
+  if (!changed) return null;
 
   logSystemAudit("PROPERTY_STATUS_CHANGED", "Property", property.id, {
     was: from,
@@ -316,7 +326,7 @@ export async function refreshPropertyStatus(
   else if (next === "WITHDRAWN") closeWorkAfterLeavingSale(property.id, "withdrawn");
   else if (next === "RESERVED") closeWorkAfterLeavingSale(property.id, "reserved");
 
-  await syncStatusToSite(property, next);
+  await syncStatusToSite(changed, next);
   return next;
 }
 

@@ -18,6 +18,8 @@ import {
 import {
   clientRequirementsForPropertyWhere,
   loadMatchPolicy,
+  matchPages,
+  type MatchPage,
   waitingBuyerWhere,
   DEFAULT_MATCH_POLICY,
   type MatchPolicy,
@@ -199,7 +201,7 @@ export async function findMatchingClientsForProperty(
 
   const [policy, money] = await Promise.all([loadMatchPolicy(), loadMoneyContext()]);
   const waiting = waitingBuyerWhere(policy);
-  const clients = await prisma.client.findMany({
+  const fetchClients = (page: MatchPage) => prisma.client.findMany({
     where: {
       ...waiting,
       ...(sellerClientId ? { id: { not: sellerClientId } } : {}),
@@ -224,24 +226,28 @@ export async function findMatchingClientsForProperty(
       assignedAgent: { select: { fullName: true } },
       ...clientMatchSelect,
     },
-    orderBy: { createdAt: "desc" },
-    take: 300,
+    ...page,
   });
-
-  // Быстрый путь «да/нет» отсекает лишних, причины строим только прошедшим.
-  const matched = clients.flatMap((c) => {
-    if (!clientPropertyEligible(c, property, money, policy)) return [];
-    const match = matchClientProperty(c, property, money, policy, scope.lang);
-    return match ? [{ client: c, match }] : [];
-  });
-  // Порядок: уровень и причины пары; «горячий» — только при прочих равных.
-  matched.sort(
-    (a, b) =>
-      compareMatches(a.match, b.match) ||
-      Number(b.client.status === "HOT") - Number(a.client.status === "HOT") ||
-      a.client.fullName.localeCompare(b.client.fullName)
-  );
-  const page = matched.slice(0, limit);
+  type Client = Awaited<ReturnType<typeof fetchClients>>[number];
+  const page: Array<{ client: Client; match: NonNullable<ReturnType<typeof matchClientProperty>> }> = [];
+  let total = 0;
+  for await (const batch of matchPages(300, "desc", fetchClients)) {
+    for (const client of batch) {
+      if (!clientPropertyEligible(client, property, money, policy)) continue;
+      const match = matchClientProperty(client, property, money, policy, scope.lang);
+      if (match) {
+        total++;
+        page.push({ client, match });
+      }
+    }
+    page.sort(
+      (a, b) =>
+        compareMatches(a.match, b.match) ||
+        Number(b.client.status === "HOT") - Number(a.client.status === "HOT") ||
+        a.client.fullName.localeCompare(b.client.fullName)
+    );
+    page.splice(limit);
+  }
   // «Уже отправляли N дней назад» — только для объекта из базы (у объявления
   // собственника, которого ещё нет в CRM, истории отправок нет).
   const sends = page.length
@@ -255,7 +261,7 @@ export async function findMatchingClientsForProperty(
   const sentBy = new Map(sends.map((row) => [row.clientId, row]));
 
   return {
-    total: matched.length,
+    total,
     items: page.map(({ client: c, match }) => {
       const sent = sentBy.get(c.id);
       const { distanceM: _distance, points: _points, ...evidence } = match;
@@ -344,23 +350,21 @@ export async function findMatchingPropertiesForClient(
     where.districtId = client.desiredDistrictId;
   }
 
-  const [properties, money, policy] = await Promise.all([
-    prisma.property.findMany({
-      where,
-      select: { ...propertyMatchSelect, shortId: true, title: true, intakeAgentId: true, assignedAgentId: true, createdById: true },
-      orderBy: { createdAt: "desc" },
-      take: options.take ?? 300,
-    }),
-    loadMoneyContext(),
-    loadMatchPolicy(),
-  ]);
-
-  return properties
-    .flatMap((p) => {
-      if (!clientPropertyEligible(client, p, money, policy)) return [];
+  const [money, policy] = await Promise.all([loadMoneyContext(), loadMatchPolicy()]);
+  const limit = options.take ?? 300;
+  if (limit <= 0) return [];
+  const matched: MatchedProperty[] = [];
+  const properties = matchPages(100, "desc", (page) => prisma.property.findMany({
+    where,
+    select: { ...propertyMatchSelect, shortId: true, title: true, intakeAgentId: true, assignedAgentId: true, createdById: true },
+    ...page,
+  }));
+  for await (const batch of properties) {
+    for (const p of batch) {
+      if (!clientPropertyEligible(client, p, money, policy)) continue;
       const match = matchClientProperty(client, p, money, policy);
-      if (!match) return [];
-      return [{
+      if (!match) continue;
+      matched.push({
         propertyId: p.id,
         shortId: p.shortId,
         // Зритель здесь неизвестен (задание, разбор звонка, вопрос о показе): название с номером
@@ -369,9 +373,10 @@ export async function findMatchingPropertiesForClient(
         intakeAgentId: propertyOwnerAgentId(p) as string,
         score: match.points,
         reasons: match.reasons,
-      }];
-    })
-    // Порядок и порог — по прежней шкале: распределение заявок сравнивает её с
-    // порогом из Настроек, и подбор 2.0 не должен двигать его молча.
-    .sort((a, b) => b.score - a.score || a.shortId - b.shortId);
+      });
+      if (matched.length >= limit) break;
+    }
+    if (matched.length >= limit) break;
+  }
+  return matched.sort((a, b) => b.score - a.score || a.shortId - b.shortId);
 }

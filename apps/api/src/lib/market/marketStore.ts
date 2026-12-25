@@ -22,6 +22,7 @@ export interface SaveStats {
   updated: number;
   priceChanges: number;
   skipped: number;
+  failed: number;
 }
 
 /** Недельный полный обход; порог исчезновения — 1,5 интервала (≈ 11 суток). */
@@ -130,7 +131,7 @@ async function districtOf(l: ParsedListing): Promise<string | null> {
 }
 
 export async function saveListings(source: string, listings: ParsedListing[]): Promise<SaveStats> {
-  const stats: SaveStats = { created: 0, updated: 0, priceChanges: 0, skipped: 0 };
+  const stats: SaveStats = { created: 0, updated: 0, priceChanges: 0, skipped: 0, failed: 0 };
   // Аренду каталог не ведёт (14.11.2026): последняя дверь записи отсекает всё, что не продажа,
   // даже если разбор источника по ошибке вернул другое.
   const sales = listings.filter((l) => (l.dealType as string) === "SALE");
@@ -251,7 +252,7 @@ export async function saveListings(source: string, listings: ParsedListing[]): P
       }
     } catch {
       // Одно кривое объявление не должно останавливать обход всего раздела.
-      stats.skipped++;
+      stats.failed++;
     }
   }
 
@@ -263,7 +264,7 @@ export async function saveListings(source: string, listings: ParsedListing[]): P
       });
     } catch {
       stats.updated -= touchIds.length;
-      stats.skipped += touchIds.length;
+      stats.failed += touchIds.length;
     }
   }
 

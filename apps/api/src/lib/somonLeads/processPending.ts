@@ -3,7 +3,7 @@ import { formatSomonCard, normalizeSomonPhone } from "./card.js";
 import { parseSomonDetail } from "./detail.js";
 import { reserveSomonDelivery } from "./deliveryStore.js";
 import { sendReservedSomon } from "./sendReserved.js";
-import { fetchSomonPhone } from "./phone.js";
+import { fetchSomonPhone, InvalidSomonPhoneResponse } from "./phone.js";
 import { recordSomonPhoneSighting } from "./phoneSighting.js";
 import { countSomonSellerAdverts, SOMON_SELLER_UNKNOWN } from "./sellerCount.js";
 import { somonCategoryCountAllowsOwner } from "./sellerAssessment.js";
@@ -24,6 +24,7 @@ export async function processSomonPending(advertId: string, pause: (ms: number) 
     await prisma.somonSeenAdvert.updateMany({ where: { advertId, status: "PENDING" }, data: { status: "EXPIRED", slug: null, sellerCheck: Prisma.DbNull } });
     return "skipped";
   }
+  if (item.phoneRetryAt && item.phoneRetryAt > new Date()) return "skipped";
   const configured = await prisma.somonRecipient.findMany({ where: { enabled: true }, select: { agentId: true } });
   const eligible = await prisma.agent.count({ where: { id: { in: configured.map(x => x.agentId) }, isActive: true, isTrainee: false, role: "AGENT", telegramChatId: { not: null } } });
   if (!eligible) return "waiting";
@@ -101,7 +102,22 @@ export async function processSomonPending(advertId: string, pause: (ms: number) 
   await pause(10200);
   let phone: string | null;
   try { phone = await fetchSomonPhone(advertId); }
-  catch (error) { if (error instanceof SomonSourceUnavailable && error.reason === "not_ready") return "waiting"; throw error; }
+  catch (error) {
+    if (error instanceof SomonSourceUnavailable && (error.status === 404 || error.status === 410)) {
+      phone = null;
+    } else {
+      if (error instanceof SomonSourceUnavailable && error.reason === "not_ready") return "waiting";
+      if (!(error instanceof SomonSourceUnavailable || error instanceof SyntaxError ||
+        error instanceof InvalidSomonPhoneResponse)) throw error;
+      const now = new Date();
+      await prisma.somonSeenAdvert.updateMany({
+        where: { advertId, status: "PENDING" },
+        data: { lastCheckedAt: now, phoneRetryAt: new Date(now.getTime() + 60_000) },
+      });
+      await logSystemError("cron", "Somon: телефон временно недоступен, объявление отложено", { dedupKey: "somon-phone-retry" });
+      return "skipped";
+    }
+  }
   if (!phone || !normalizeSomonPhone(phone)) {
     await prisma.somonSeenAdvert.updateMany({ where: { advertId, status: "PENDING" }, data: { status: "NO_PHONE", slug: null, sellerCheck: Prisma.DbNull } });
     return "skipped";

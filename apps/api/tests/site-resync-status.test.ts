@@ -21,7 +21,7 @@ const { propertyFindUnique, propertyUpdate } = vi.hoisted(() => ({
 
 vi.mock("../src/db.js", () => ({
   prisma: {
-    property: { findUnique: propertyFindUnique, update: propertyUpdate },
+    property: { findUnique: propertyFindUnique, findMany: async () => [{ id: "prop-1" }], update: propertyUpdate },
     settings: { findUnique: vi.fn(async () => ({ usdToTjsRate: 11 })) },
     $disconnect: vi.fn().mockResolvedValue(undefined),
   },
@@ -124,8 +124,8 @@ describe("D3: досылка снятого объекта снимает его
   it("SOLD остаётся на сайте с плашкой «Продано»", async () => {
     propertyFindUnique.mockResolvedValue(property({ status: "SOLD" }));
     await siteSync.runSiteResyncAttempt("prop-1", "правка карточки");
-    expect(sent.map((s) => s.action)).toEqual(["publish"]);
-    expect(sent[0].data?.sold).toBe(true);
+    expect(sent.map((s) => s.action)).toEqual(["sold"]);
+    expect(sent[0].data).toBeUndefined();
   });
 });
 

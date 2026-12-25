@@ -275,10 +275,9 @@ moderationRouter.post("/bulk-sync", requireAuth, requirePermission("properties.p
 
   const okIds = result.results.filter((r) => r.ok).map((r) => r.externalId);
   if (okIds.length > 0) {
-    await prisma.property.updateMany({
-      where: { id: { in: okIds } },
-      data: { publishedOnSite: action === "publish" },
-    });
+    if (action === "unpublish") {
+      await prisma.property.updateMany({ where: { id: { in: okIds } }, data: { publishedOnSite: false } });
+    }
     // Одиночный объект (обычная кнопка «Опубликовать на сайт» на карточке) — кладём
     // его shortId/title, чтобы в Архиве запись была кликабельной с названием объекта,
     // а не просто «1 шт.» без единой зацепки. Массовая публикация — оставляем список id.

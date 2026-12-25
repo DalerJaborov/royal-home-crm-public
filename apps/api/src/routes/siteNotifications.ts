@@ -243,7 +243,7 @@ async function resolveOneNotification(id: string, resolution: "ACCEPTED" | "REJE
         await releaseClaim();
         return { ok: false, status: 502, error: `Не удалось опубликовать объект на сайте: ${problem}` };
       }
-      await prisma.property.update({ where: { id: notification.propertyId }, data: { publishedOnSite: true } });
+
     } else {
       const result = await syncPropertiesToSite([notification.property], "unpublish");
       const problem = siteSyncProblem(result);
@@ -274,22 +274,13 @@ async function resolveOneNotification(id: string, resolution: "ACCEPTED" | "REJE
     if (restoringSiteDeletion) await reopenWorkAfterRestore(notification.property);
   } else if (resolution === "REJECTED") {
     // UPDATED/DELETED: REJECTED = вернуть версию CRM на сайт (перезаписать/переопубликовать).
-    const result = await syncPropertiesToSite([notification.property], "publish");
+    const result = await syncPropertiesToSite([notification.property], "publish", restoringSiteDeletion ? "restore" : "publish");
     const problem = siteSyncProblem(result);
     if (problem) {
       await releaseClaim();
       return { ok: false, status: 502, error: `Не удалось отправить версию CRM на сайт: ${problem}` };
     }
-    // Отказ от удаления с сайта возвращает объект и из Корзины CRM: сайт его
-    // удалил и вебхук убрал его туда же, а теперь он снова на сайте — лежать в
-    // Корзине ему незачем (аудит 23.09.2026, №47).
-    await prisma.property.update({
-      where: { id: notification.propertyId },
-      data:
-        notification.action === "DELETED"
-          ? { publishedOnSite: true, deletedAt: null, deletedById: null }
-          : { publishedOnSite: true },
-    });
+
     if (restoringSiteDeletion) await reopenWorkAfterRestore(notification.property);
   } else if (notification.action === "UPDATED") {
     // UPDATED + ACCEPTED: раньше эта ветка не существовала вовсе — кнопка «Принять»

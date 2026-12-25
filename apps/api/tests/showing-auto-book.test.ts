@@ -266,6 +266,31 @@ describe("Показ по разговору — автоназначение п
     expect(await prisma.interaction.count({ where: { clientId: client.id, type: "SHOWING" } })).toBe(1);
   });
 
+  it("дорогая квартира между двумя подходящими не делает показ однозначным", async () => {
+    const d = await prisma.district.create({ data: { name: `Показ с лимитом ${runId}` } });
+    const buyer = await makeBuyer(d.id);
+    const callAt = new Date();
+    try {
+      await prisma.client.update({ where: { id: buyer.id }, data: { budgetMax: 50000, currency: "TJS" } });
+      for (const [i, price] of [45000, 500000, 45000].entries()) {
+        const p = await makeProperty(d.id, "лимит-" + i);
+        await prisma.property.update({ where: { id: p.id }, data: { price, createdAt: new Date(callAt.getTime() + i) } });
+      }
+      const interaction = await makeCallInteraction(buyer.id, callAt);
+      mockShowingExtract(tomorrowLocal(callAt));
+      switchesOff.add("showingAgreementAskEnabled");
+      expect((await analyzeCall(interaction.id)).ok).toBe(true);
+      expect(await prisma.interaction.count({ where: { clientId: buyer.id, type: "SHOWING" } })).toBe(0);
+      const { findMatchingPropertiesForClient } = await import("../src/routes/matching.js");
+      expect(await findMatchingPropertiesForClient(buyer.id, { take: 2 })).toHaveLength(2);
+    } finally {
+      switchesOff.delete("showingAgreementAskEnabled");
+      await prisma.property.deleteMany({ where: { districtId: d.id } });
+      await prisma.client.update({ where: { id: buyer.id }, data: { desiredDistrictId: null } });
+      await prisma.district.delete({ where: { id: d.id } });
+    }
+  });
+
   it("два подходящих объекта — решение остаётся агенту, показ сам не создаётся", async () => {
     await makeProperty(otherDistrictId, "первый-из-двух");
     await makeProperty(otherDistrictId, "второй-из-двух");

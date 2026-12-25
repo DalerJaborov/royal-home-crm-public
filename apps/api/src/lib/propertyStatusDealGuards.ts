@@ -1,11 +1,15 @@
 import type { PropertyStatus } from "@royal-home/shared";
-import { prisma } from "../db.js";
+import { prisma, type TxClient } from "../db.js";
 import { blockersForSale } from "./propertyPipeline.js";
 import {
   dealStageForManualStatus,
   propertyStatusTransitionBlock,
   type TransitionBlock,
 } from "./propertyStatusTransitions.js";
+
+export async function lockPropertyStatus(tx: TxClient, id: string) {
+  await tx.$queryRaw`SELECT id FROM "Property" WHERE id = ${id} FOR NO KEY UPDATE`;
+}
 
 /**
  * ПРОВЕРКИ РУЧНОЙ СМЕНЫ СТАТУСА ОБЪЕКТА, КОТОРЫМ НУЖНА БАЗА (31.10.2026, П3 «prop»).
@@ -29,11 +33,12 @@ import {
  */
 async function openDealBlock(
   existing: { id: string; status: PropertyStatus },
-  to: PropertyStatus
+  to: PropertyStatus,
+  db: TxClient = prisma
 ): Promise<TransitionBlock | null> {
   if (to === existing.status) return null;
   if (!(["SOLD", "WITHDRAWN"].includes(to) || (existing.status === "RESERVED" && to === "AVAILABLE"))) return null;
-  const activeDeal = await prisma.deal.findFirst({
+  const activeDeal = await db.deal.findFirst({
     where: { propertyId: existing.id, stage: { notIn: ["COMPLETED", "CANCELLED"] } },
     select: { id: true },
   });
@@ -52,16 +57,17 @@ async function openDealBlock(
 export async function manualStatusChangeBlock(
   existing: { id: string; status: PropertyStatus },
   to: PropertyStatus,
-  canModerate: boolean
+  canModerate: boolean,
+  db: TxClient = prisma
 ): Promise<TransitionBlock | null> {
   if (to === existing.status) return null;
-  const open = await openDealBlock(existing, to);
+  const open = await openDealBlock(existing, to, db);
   if (open) return open;
   const block = propertyStatusTransitionBlock(existing.status, to, canModerate);
   if (block) return block;
   const dealNeeded = dealStageForManualStatus(to);
   if (dealNeeded) {
-    const deal = await prisma.deal.findFirst({
+    const deal = await db.deal.findFirst({
       where: {
         propertyId: existing.id,
         ...(dealNeeded === "SOLD" ? { stage: "COMPLETED" } : { stage: { notIn: ["COMPLETED", "CANCELLED"] } }),
@@ -85,10 +91,11 @@ export async function manualStatusChangeBlock(
  */
 export async function completedDealRevertBlock(
   existing: { id: string; status: PropertyStatus },
-  to: PropertyStatus
+  to: PropertyStatus,
+  db: TxClient = prisma
 ): Promise<TransitionBlock | null> {
   if (existing.status !== "SOLD" || to === "SOLD") return null;
-  const completed = await prisma.deal.count({ where: { propertyId: existing.id, stage: "COMPLETED" } });
+  const completed = await db.deal.count({ where: { propertyId: existing.id, stage: "COMPLETED" } });
   if (completed === 0) return null;
   return {
     status: 409,
@@ -109,14 +116,15 @@ export const PROPERTY_MODERATION_REQUIRED_MESSAGE =
  * передать свою (форма меняет её в том же запросе), иначе берётся та, что в базе.
  */
 export async function saleReadinessBlock(
-  existing: { id: string; instagramUrl: string | null },
-  instagramUrl: string | null = existing.instagramUrl
+  existing: { id: string; instagramUrl: string | null; offSite: boolean },
+  instagramUrl: string | null = existing.instagramUrl,
+  db: TxClient = prisma
 ): Promise<TransitionBlock | null> {
-  const photoCount = await prisma.propertyPhoto.count({ where: { propertyId: existing.id } });
-  const blockers = blockersForSale({ instagramUrl, photoCount });
+  const photoCount = await db.propertyPhoto.count({ where: { propertyId: existing.id } });
+  const blockers = blockersForSale({ instagramUrl, photoCount, offSite: existing.offSite });
   if (blockers.length === 0) return null;
   return {
     status: 409,
-    error: `Объект не готов к продаже: ${blockers.join(", ")}. Последний шаг подготовки — видео-обзор в Instagram и ссылка на него в карточке.`,
+    error: `Объект не готов к продаже: ${blockers.join(", ")}.${existing.offSite ? "" : " Последний шаг подготовки — видео-обзор в Instagram и ссылка на него в карточке."}`,
   };
 }

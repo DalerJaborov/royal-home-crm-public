@@ -5,7 +5,7 @@ import type { SiteSyncItemResult } from "@royal-home/shared";
 import { prisma, type PropertyDefaultOmit } from "../db.js";
 import { crmPublicBase, publicUploadUrl } from "./crmPublicUrl.js";
 import { PermanentJobError } from "../jobs/registry.js";
-import { enqueueSiteResyncInTransaction } from "./siteResyncQueue.js";
+import { enqueueLateSiteRemoval, enqueueSiteResyncInTransaction } from "./siteResyncQueue.js";
 import { sitePropertyFacts } from './sitePropertyFacts.js';
 import { propertyPublicVideoUrl } from "./propertyPublicVideo.js";
 import { stripPhonesForPublic } from "./publicPropertyText.js";
@@ -193,11 +193,30 @@ export function isSiteListedStatus(status: string): boolean {
  * повторяет временный сбой, а окончательный отказ передаёт в журнал и
  * ответственным сотрудникам. Успех требует подтверждения от сайта по объекту.
  */
-export async function runSiteResyncAttempt(propertyId: string, context: string): Promise<void> {
+export async function runSiteResyncAttempt(
+  propertyId: string, context: string, remove?: { shortId: number; siteListingId: number | null },
+): Promise<void> {
   const property = await prisma.property.findUnique({
     where: { id: propertyId },
     include: { district: true, photos: { orderBy: { order: "asc" } } },
   });
+  if (remove) {
+    // 25.12.2026 — снятие нужно и после очистки Корзины. Новую ручную публикацию оставляем.
+    if (property?.publishedOnSite && !property.deletedAt && !property.offSite && isSiteListedStatus(property.status)) {
+      if (property.status === "SOLD") requireSiteAcknowledgement(await syncPropertiesToSite([property], "sold"), propertyId, context);
+      return;
+    }
+    const result = await sendSiteItems([{
+      externalId: propertyId, shortId: remove.shortId, action: "unpublish",
+      ...(remove.siteListingId != null ? { siteListingId: remove.siteListingId } : {}),
+    }]);
+    requireSiteAcknowledgement(result, propertyId, context);
+    await prisma.property.updateMany({
+      where: { id: propertyId, OR: [{ deletedAt: { not: null } }, { offSite: true }, { status: { notIn: ["AVAILABLE", "RESERVED", "SOLD"] } }] },
+      data: { publishedOnSite: false },
+    });
+    return;
+  }
   if (!property?.publishedOnSite) return;
   // ОБЪЕКТ УШЁЛ В КОРЗИНУ, ПОКА ЗАДАНИЕ ЖДАЛО СВОЕЙ ОЧЕРЕДИ (22.09.2026, тот же
   // класс, что и отложенный контейнер Instagram). Одной проверки publishedOnSite
@@ -223,7 +242,9 @@ export async function runSiteResyncAttempt(propertyId: string, context: string):
     return;
   }
 
-  const result = await syncPropertiesToSite([property], "publish");
+  const result = property.status === "SOLD"
+    ? await syncPropertiesToSite([property], "sold")
+    : await syncPropertiesToSite([property], "publish", "refresh");
   requireSiteAcknowledgement(result, property.id, `объект не дошёл до сайта (${context})`);
 }
 
@@ -239,7 +260,8 @@ function requireSiteAcknowledgement(result: SiteSyncResult, propertyId: string, 
 /** Sends one bulk sync request for a batch of properties + a shared action. */
 export async function syncPropertiesToSite(
   properties: SyncableProperty[],
-  action: SiteSyncAction
+  action: SiteSyncAction,
+  mode: "publish" | "refresh" | "restore" = "publish",
 ): Promise<SiteSyncResult> {
   if (!SITE_SYNC_URL || !SITE_SYNC_API_KEY) {
     // Имена переменных окружения человеку не показываем — они в журнале сервера.
@@ -250,7 +272,13 @@ export async function syncPropertiesToSite(
   if (action === 'facts' && properties.some(p => p.offSite || p.deletedAt || !p.publishedOnSite || !isSiteListedStatus(p.status))) {
     return { ok: false, error: 'Характеристики можно дослать только для действующих публичных объектов', retryable: false };
   }
+  if (action === "unsold" && properties.some(p => p.deletedAt || p.offSite || !p.publishedOnSite || !["AVAILABLE", "RESERVED"].includes(p.status))) {
+    return { ok: false, error: "Объект больше не в продаже", retryable: false };
+  }
   if (action === "publish") {
+    if (properties.some(p => !isSiteListedStatus(p.status) || (p.deletedAt && mode !== "restore"))) {
+      return { ok: false, error: "Объект больше нельзя публиковать", retryable: false };
+    }
     const offSiteOnes = offSitePropertiesIn(properties);
     if (offSiteOnes.length > 0) {
       return {
@@ -332,6 +360,56 @@ export async function syncPropertiesToSite(
     ...(action === "publish" ? { crmPriceVersion: p.version, data: toSitePayload(p, usdToTjsRate) } : {}),
     ...(action === 'facts' ? { facts: sitePropertyFacts(p) } : {}),
   }));
+  const result = await sendSiteItems(items);
+  if (!result.ok) return result;
+  if (action === "unsold") return confirmSitePublication(properties, result.results, "refresh");
+  if (action !== "publish") return result;
+  return confirmSitePublication(properties, result.results, mode);
+}
+
+// 25.12.2026 — ответ сайта мог прийти после снятия, продажи или удаления.
+async function confirmSitePublication(
+  properties: SyncableProperty[], receipts: SiteResponseItem[], mode: "publish" | "refresh" | "restore",
+): Promise<SiteSyncResult> {
+  const results = properties.map(p => {
+    const matches = receipts.filter(r => r.externalId === p.id);
+    if (matches.length === 1) {
+      const [receipt] = matches;
+      return receipt.ok || receipt.error ? receipt : { ...receipt, error: "Сайт отказал в публикации" };
+    }
+    return { externalId: p.id, ok: false, error: "сайт не подтвердил изменение объекта однозначно" };
+  });
+  const accepted = properties.filter((_, i) => results[i].ok);
+  if (!accepted.length) return { ok: true, results };
+  const restore = mode === "restore";
+  const where: Prisma.PropertyWhereInput = {
+    offSite: false,
+    OR: accepted.map(p => ({
+      id: p.id, status: p.status, deletedAt: restore ? p.deletedAt : null,
+      ...(restore ? { deletedById: null } : p.publishedOnSite ? { publishedOnSite: true } : {}),
+    })),
+  };
+  const confirmed = mode === "refresh"
+    ? await prisma.property.findMany({ where: { ...where, publishedOnSite: true }, select: { id: true } })
+    : await prisma.property.updateManyAndReturn({
+        where, data: { publishedOnSite: true, ...(restore ? { deletedAt: null, deletedById: null } : {}) },
+        select: { id: true },
+      });
+  const ids = new Set(confirmed.map(p => p.id));
+  for (const p of accepted) {
+    if (ids.has(p.id)) continue;
+    await enqueueLateSiteRemoval(prisma, p);
+    const row = results.find(r => r.externalId === p.id)!;
+    row.ok = false;
+    row.error = "Статус объекта изменился во время публикации";
+  }
+  return { ok: true, results };
+}
+
+async function sendSiteItems(items: unknown[]): Promise<SiteSyncResult> {
+  if (!SITE_SYNC_URL || !SITE_SYNC_API_KEY) {
+    return { ok: false, error: "Синхронизация с сайтом не настроена", retryable: false };
+  }
 
   // 8с фиксированного таймаута хватало на 1 объект, но при массовой публикации
   // (до 50 сразу) сайт обрабатывает их последовательно (транзакция на объект) —
@@ -339,7 +417,7 @@ export async function syncPropertiesToSite(
   // получали "Сайт недоступен", хотя сайт просто ещё не закончил. Даём сайту
   // время пропорционально размеру партии, но остаёмся заметно ниже таймаута
   // прокси (~100с), чтобы при реальном падении сайта не зависать надолго.
-  const timeoutMs = Math.min(60_000, 10_000 + properties.length * 3_000);
+  const timeoutMs = Math.min(60_000, 10_000 + items.length * 3_000);
 
   try {
     const res = await fetch(`${SITE_SYNC_URL}/listings`, {
@@ -368,7 +446,7 @@ export async function syncPropertiesToSite(
     // пропадала совсем (журнал видел только путь через очередь site-resync, а
     // этот прямой путь вызывает половина маршрутов, см. syncPropertiesToSite).
     const message = err instanceof Error ? err.message : String(err);
-    void logSystemError("site-sync", `Синхронизация объектов с сайтом не удалась (${properties.length} объектов): ${message}`);
+    void logSystemError("site-sync", `Синхронизация объектов с сайтом не удалась (${items.length} объектов): ${message}`);
     return { ok: false, error: "Сайт недоступен" };
   }
 }

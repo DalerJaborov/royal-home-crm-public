@@ -1,5 +1,5 @@
 import { formatShortCode } from "@royal-home/shared";
-import { prisma } from "../db.js";
+import { prisma, type TxClient } from "../db.js";
 import { sendPushToAgents } from "../push.js";
 import { describeError } from "./describeError.js";
 import { enqueueDirectorAlert } from "./directorAlertQueue.js";
@@ -235,6 +235,17 @@ export async function notifyPropertyEditedBeforePublish(input: PropertyEditNotif
 
 export type SourceFilesChange = "photos" | "video";
 
+// 25.12.2026 — отметка снимается в той же транзакции, что и смена материала.
+export function resetSourceApproval(tx: TxClient, propertyId: string, material: SourceFilesChange) {
+  return tx.property.updateMany({
+    where: {
+      id: propertyId, status: { in: ["PENDING_REVIEW", "AWAITING_VIDEO", "AWAITING_PHOTOS"] },
+      ...(material === "photos" ? { photosApprovedAt: { not: null } } : { videoApprovedAt: { not: null } }),
+    },
+    data: material === "photos" ? { photosApprovedAt: null } : { videoApprovedAt: null },
+  });
+}
+
 /**
  * Фото или видео-исходники изменены (загрузка, удаление): монтажёру — если ролик
  * у него, модераторам — если объект на проверке и этот материал уже был одобрен
@@ -245,7 +256,8 @@ export async function notifySourceFilesChanged(
   propertyId: string,
   material: SourceFilesChange,
   what: string,
-  actorId: string
+  actorId: string,
+  approvalReset: boolean,
 ): Promise<void> {
   try {
     const property = await prisma.property.findUnique({
@@ -258,8 +270,7 @@ export async function notifySourceFilesChanged(
         currency: true,
         videoHandoffStatus: true,
         clipReviewStatus: true,
-        photosApprovedAt: true,
-        videoApprovedAt: true,
+
         deletedAt: true,
       },
     });
@@ -268,13 +279,7 @@ export async function notifySourceFilesChanged(
     const label = material === "photos" ? "фото" : "видео-исходники";
     const summary = `${what} (${label})`;
 
-    if (property.status === "PENDING_REVIEW") {
-      const stamp = material === "photos" ? property.photosApprovedAt : property.videoApprovedAt;
-      if (!stamp) return; // одобрения не было — модератор и так увидит свежие файлы
-      await prisma.property.updateMany({
-        where: { id: property.id, status: "PENDING_REVIEW" },
-        data: material === "photos" ? { photosApprovedAt: null } : { videoApprovedAt: null },
-      });
+    if (property.status === "PENDING_REVIEW" && approvalReset) {
       await notifyModerators(
         property.id,
         property.shortId,

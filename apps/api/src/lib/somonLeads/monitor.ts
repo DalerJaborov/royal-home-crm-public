@@ -191,7 +191,11 @@ export async function runSomonMonitorTick(pause: (ms: number) => Promise<void> =
       if (Date.now() < deadline) await pause(10200);
     }
     if (Date.now() < deadline) {
-      const pending = await prisma.somonSeenAdvert.findMany({ where: { status: "PENDING", baseline: false }, orderBy: [{ lastCheckedAt: { sort: "asc", nulls: "first" } }, { seenAt: "asc" }], take: 2, select: { advertId: true, seenAt: true, lastCheckedAt: true } });
+      const pending = await prisma.somonSeenAdvert.findMany({
+        where: { status: "PENDING", baseline: false, OR: [{ phoneRetryAt: null }, { phoneRetryAt: { lte: new Date() } }] },
+        orderBy: [{ lastCheckedAt: { sort: "asc", nulls: "first" } }, { seenAt: "asc" }, { advertId: "asc" }],
+        take: 2, select: { advertId: true, seenAt: true, lastCheckedAt: true },
+      });
       if (pendingDelayed(pending[0], new Date())) await logSystemError("cron", "Somon: очередь объявлений задерживается более 15 минут", { dedupKey: "somon-pending-delay", dedupWindowMs: SOMON_PENDING_DELAY_DEDUP_MS });
       for (const item of pending) {
         if (Date.now() >= deadline) break;

@@ -13,7 +13,7 @@ import type { PropertyPhoto } from "../../generated/prisma/client.js";
 import { prisma } from "../../db.js";
 import { requireAuth } from "../../auth/middleware.js";
 import { upload, uploadsDir, thumbsDir } from "../../upload.js";
-import { MIN_PROPERTY_PHOTOS, notifyPendingReview } from "../../lib/propertyPipeline.js";
+import { advanceAfterPhotos, MIN_PROPERTY_PHOTOS, notifyPendingReview } from "../../lib/propertyPipeline.js";
 import { autoApproveIfRawReviewOff } from "../../lib/propertyReview.js";
 import { resyncPhotosIfPublished } from "../../lib/siteSync.js";
 import { logSystemError } from "../../lib/systemError.js";
@@ -21,7 +21,7 @@ import { logAudit } from "../../lib/audit.js";
 import { requireElevation } from "../../lib/stepUp.js";
 import { enhancePropertyPhoto } from "../../ai/photoEnhance.js";
 import { claimAgentAiAction } from "../../lib/agentAiActionCap.js";
-import { notifySourceFilesChanged } from "../../lib/propertyEditNotify.js";
+import { notifySourceFilesChanged, resetSourceApproval } from "../../lib/propertyEditNotify.js";
 import { canManageProperty, normalizePropertyAddress, parseUploadKeys, propertyEditLockBody } from "./shared.js";
 import { anyParams } from "../../lib/routeParams.js";
 import { memoryUploadBudget } from "../../lib/memoryUploadBudget.js";
@@ -259,16 +259,19 @@ photosRouter.post("/:id/photos", requireAuth, anyParams(memoryUploadBudget), any
       return { fileIndex: item.fileIndex, photo: null, badName: item.file.originalname };
     }
 
-    const photo = await prisma.propertyPhoto.create({
-      data: {
-        propertyId: property.id,
-        url: `/uploads/${filename}`,
-        thumbUrl: `/uploads/thumbs/${filename}`,
-        order: item.order,
-        uploadKey: item.uploadKey,
-      },
-    });
-    return { fileIndex: item.fileIndex, photo, badName: null };
+    const [photo, reset] = await prisma.$transaction([
+      prisma.propertyPhoto.create({
+        data: {
+          propertyId: property.id,
+          url: `/uploads/${filename}`,
+          thumbUrl: `/uploads/thumbs/${filename}`,
+          order: item.order,
+          uploadKey: item.uploadKey,
+        },
+      }),
+      resetSourceApproval(prisma, property.id, "photos"),
+    ]);
+    return { fileIndex: item.fileIndex, photo, badName: null, approvalReset: reset.count > 0 };
   });
 
   // Хоть один файл не фото — не принимаем пачку целиком: хорошие снимки, уже
@@ -367,6 +370,9 @@ photosRouter.post("/:id/photos", requireAuth, anyParams(memoryUploadBudget), any
   // ответственный обратно Маркетинг»). Владелец 05.08.2026: минимум 6 фото
   // обязателен — дозагрузка ниже порога не должна тихо возвращать объект на
   // проверку, будто он снова готов.
+  if (created.length > 0) {
+    void notifySourceFilesChanged(property.id, "photos", `добавлено ${created.length}`, req.agent!.id, createdPhotos.some(c => c.approvalReset));
+  }
   if (created.length > 0 && property.status === "AWAITING_PHOTOS" && currentCount + created.length >= MIN_PROPERTY_PHOTOS) {
     /**
      * НЕСАЙТОВЫЙ ОБЪЕКТ ВЫХОДИТ В ПРОДАЖУ СРАЗУ (владелец 09.09.2026). Он проходит
@@ -374,23 +380,7 @@ photosRouter.post("/:id/photos", requireAuth, anyParams(memoryUploadBudget), any
      * предлагает и пустая карточка ушла бы клиенту. Модерации, видео и монтажа у
      * него нет: конвейер существует ради публикации, а публикации не будет.
      */
-    const nextStatus = property.offSite ? "AVAILABLE" : "PENDING_REVIEW";
-    await prisma.property.update({
-      where: { id: property.id },
-      data: {
-        status: nextStatus,
-        stageEnteredAt: new Date(),
-        reviewRejectionReason: null,
-        reviewRejectionVoiceUrl: null,
-        reviewRejectionVoiceTranscript: null,
-      },
-    });
-    // Баллы «объект исправлен после возврата» (+2.7, возврат 90% штрафа за
-    // доработку) сняты 16.11.2026 вместе с самим штрафом. На проверку маркетингу
-    // несайтовый объект не идёт — уведомления нет.
-    // Симметрично видео-автовозврату (см. videoAutoRevert в PATCH /:id ниже): маркетинг
-    // должен узнать, что появилась работа, а не выяснять это, заглянув в список руками.
-    if (!property.offSite) {
+    if (await advanceAfterPhotos(property) === "PENDING_REVIEW") {
       void notifyPendingReview(property.id, property.shortId, property.title).catch((err) =>
         console.error("[push] объект на проверку (фото):", err)
       );
@@ -403,8 +393,6 @@ photosRouter.post("/:id/photos", requireAuth, anyParams(memoryUploadBudget), any
     void autoApproveIfRawReviewOff(property.id).catch((err) => console.error("[конвейер] автоодобрение после фото:", err));
   }
 
-  // Фото изменились — монтажёру (если ролик у него) или модератору (07.10.2026).
-  if (created.length > 0) void notifySourceFilesChanged(property.id, "photos", `добавлено ${created.length}`, req.agent!.id);
 
   // Всё, что по итогам запроса лежит в базе, — включая пришедшее с прошлой
   // попытки. Клиент обязан увидеть повтор как успех, иначе очередь будет
@@ -482,7 +470,7 @@ photosRouter.delete("/:id/photos/:photoId", requireAuth, async (req, res) => {
   // Тело удаления — lib/propertyPhotoRemoval.ts: тем же путём фото отклоняют из Telegram.
   await removePropertyPhoto(photo, property, req.agent!.id);
   logAudit(req, "PROPERTY_PHOTO_DELETED", "Property", property.id, { shortId: property.shortId });
-  void notifySourceFilesChanged(property.id, "photos", "удалено 1", req.agent!.id);
+
 
   res.status(204).send();
 });
@@ -609,18 +597,22 @@ photosRouter.post("/:id/photos/:photoId/enhance/approve", requireAuth, requireEl
   // в «E стал действующим» идёт условным updateMany по тому же enhancedUrl, что прочитан
   // выше. Параллельное «отклонить» уже могло стереть E и обнулить поля: безусловная
   // запись подставила бы в url несуществующий файл.
-  const claimed = await prisma.propertyPhoto.updateMany({
-    where: { id: photo.id, enhancedUrl: photo.enhancedUrl, enhancedThumbUrl: photo.enhancedThumbUrl },
-    data: {
-      originalUrl: photo.originalUrl ?? photo.url,
-      originalThumbUrl: photo.originalThumbUrl ?? photo.thumbUrl,
-      url: photo.enhancedUrl,
-      thumbUrl: photo.enhancedThumbUrl,
-      enhancedUrl: null,
-      enhancedThumbUrl: null,
-      enhancedRequestedAt: null,
-      enhancedRequestedBy: null,
-    },
+  const claimed = await prisma.$transaction(async tx => {
+    const updated = await tx.propertyPhoto.updateMany({
+      where: { id: photo.id, enhancedUrl: photo.enhancedUrl, enhancedThumbUrl: photo.enhancedThumbUrl },
+      data: {
+        originalUrl: photo.originalUrl ?? photo.url,
+        originalThumbUrl: photo.originalThumbUrl ?? photo.thumbUrl,
+        url: photo.enhancedUrl!,
+        thumbUrl: photo.enhancedThumbUrl!,
+        enhancedUrl: null,
+        enhancedThumbUrl: null,
+        enhancedRequestedAt: null,
+        enhancedRequestedBy: null,
+      },
+    });
+    if (updated.count) await resetSourceApproval(tx, property.id, "photos");
+    return updated;
   });
   if (claimed.count === 0) return res.status(409).json({ error: "По улучшенному фото уже принято решение — обновите страницу" });
   const updated = await prisma.propertyPhoto.findUniqueOrThrow({ where: { id: photo.id } });

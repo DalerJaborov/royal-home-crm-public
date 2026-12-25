@@ -33,6 +33,7 @@ import type { ClientStatus, Prisma } from "../generated/prisma/client.js";
 import { logTimeline } from "../lib/timeline.js";
 import { z } from "zod";
 import { prisma, type TxClient } from "../db.js";
+import { resetSourceApproval } from "../lib/propertyEditNotify.js";
 import { matchesUniqueConstraint } from "../lib/prismaUniqueConflict.js";
 import { fromTjs, loadMoneyContext, roundMoney } from "../lib/money.js";
 import { closePendingPropertyDeleteRequests, closeTrashedPropertyWorkSatellites } from "../lib/trashProperty.js";
@@ -1142,6 +1143,9 @@ webhooksRouter.post("/site-listing-upserted", syncWebhookLimiter, async (req, re
     const incomingUrls = new Set(photos.map((p) => p.url));
 
     const toDelete = current.filter((p) => !incomingUrls.has(p.url) && !p.url.startsWith("/uploads/"));
+    if (toDelete.length || photos.some(p => !currentByUrl.has(p.url))) {
+      await resetSourceApproval(tx, propertyId, "photos");
+    }
     if (toDelete.length) {
       await tx.propertyPhoto.deleteMany({ where: { id: { in: toDelete.map((p) => p.id) } } });
     }

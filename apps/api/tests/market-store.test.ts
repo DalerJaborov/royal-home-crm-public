@@ -119,6 +119,16 @@ describe("saveListings: объявления без изменений", () => {
     await cleanup();
   });
 
+  it("отказ пакетной отметки не считается обычным пропуском", async () => {
+    await saveListings(SOURCE, [listing()]);
+    const update = vi.spyOn(prisma.marketListing, "updateMany").mockRejectedValueOnce(new Error("test-touch"));
+    try {
+      expect(await saveListings(SOURCE, [listing()])).toMatchObject({ updated: 0, failed: 1, skipped: 0 });
+    } finally {
+      update.mockRestore();
+    }
+  });
+
   it("повторная запись того же не переписывает строку, только отмечает «видели» и возвращает в активные", async () => {
     await saveListings(SOURCE, [listing(), listing({ sourceId: "ms-2", sourceUrl: "https://example.test/adv/ms-2/" })]);
     const old = new Date(Date.now() - 3 * 24 * 3600_000);

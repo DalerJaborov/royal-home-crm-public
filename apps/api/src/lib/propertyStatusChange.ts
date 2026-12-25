@@ -46,12 +46,14 @@ import {
   isPipelineStatus,
   notifyEditingStarted,
   notifyPendingReview,
+  reviewMaterialsPresent,
 } from "./propertyPipeline.js";
 import { recordPropertyRemoval } from "./propertyRemovalEvidence.js";
 import {
   PROPERTY_MODERATION_REQUIRED_MESSAGE,
   completedDealRevertBlock,
   manualStatusChangeBlock,
+  lockPropertyStatus,
   saleReadinessBlock,
 } from "./propertyStatusDealGuards.js";
 import type { TransitionBlock } from "./propertyStatusTransitions.js";
@@ -67,23 +69,42 @@ import { closeVideoHandoff } from "./videoHandoff.js";
  * том же запросе (иначе берётся из базы). null — переход допустим.
  */
 export async function propertyStatusChangeBlock(
-  existing: { id: string; status: PropertyStatus; instagramUrl: string | null },
+  existing: { id: string; status: PropertyStatus; instagramUrl: string | null; offSite: boolean },
   to: PropertyStatus,
   opts: { canModerate: boolean; instagramUrl?: string | null },
+  db: TxClient = prisma,
 ): Promise<TransitionBlock | null> {
   if (to !== existing.status) {
-    const block = await manualStatusChangeBlock(existing, to, opts.canModerate);
+    const block = await manualStatusChangeBlock(existing, to, opts.canModerate, db);
     if (block) return block;
   }
   if (requiresPropertyModeration(existing.status, to) && !opts.canModerate) {
     return { status: 403, error: PROPERTY_MODERATION_REQUIRED_MESSAGE };
   }
+  if (to === "EDITING" && existing.status !== to) {
+    const ready = await db.property.count({ where: { id: existing.id, ...reviewMaterialsPresent } });
+    if (!ready) return { status: 409, error: "Для монтажа нужны фотографии и видео объекта" };
+  }
   if (to === "AVAILABLE" && (isPipelineStatus(existing.status) || existing.status === "WITHDRAWN")) {
     const instagramUrl = opts.instagramUrl === undefined ? existing.instagramUrl : opts.instagramUrl;
-    const notReady = await saleReadinessBlock(existing, instagramUrl);
+    const notReady = await saleReadinessBlock(existing, instagramUrl, db);
     if (notReady) return notReady;
   }
-  return completedDealRevertBlock(existing, to);
+  return completedDealRevertBlock(existing, to, db);
+}
+
+// 25.12.2026 — сделка меняет резерв без увеличения версии.
+export async function statusStillAllowed(
+  tx: TxClient,
+  existing: Pick<PropertyRecord, "id" | "status">,
+  to: PropertyStatus,
+  canModerate: boolean,
+  instagramUrl?: string | null,
+): Promise<boolean> {
+  await lockPropertyStatus(tx, existing.id);
+  const current = await tx.property.findUnique({ where: { id: existing.id } });
+  if (!current || current.deletedAt || current.status !== existing.status) return false;
+  return !(await propertyStatusChangeBlock(current, to, { canModerate, instagramUrl }, tx));
 }
 
 /** Что значит переход для последствий (те же условия, что были в PATCH). */
@@ -203,7 +224,7 @@ export async function runPropertyStatusEffects(input: {
 
   // Сайт следует за статусом: «Продано» — бейдж, возврат — снять бейдж, снятие и
   // возврат в подготовку — объявление убирается.
-  if (existing.publishedOnSite && (flags.becameSold || flags.becameUnsold || flags.becameWithdrawn || flags.enteredPipeline)) {
+  if ((updated.publishedOnSite || existing.publishedOnSite) && (flags.becameSold || flags.becameUnsold || flags.becameWithdrawn || flags.enteredPipeline)) {
     const withRelations = await prisma.property.findUnique({
       where: { id: updated.id },
       include: { district: true, photos: { orderBy: { order: "asc" } } },
@@ -324,6 +345,7 @@ export async function changePropertyStatus(input: {
 
   const removal: PropertyRemovalInput = input.removal ?? {};
   const updated = await prisma.$transaction(async (tx) => {
+    if (!await statusStillAllowed(tx, existing, input.to, input.actor.can("properties.moderate"))) return null;
     const written = await tx.property.updateMany({
       where: {
         id: existing.id,

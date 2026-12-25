@@ -20,6 +20,7 @@ export const PAYDO_SECTIONS: PaydoSection[] = [
 /** Почему обход раздела остановился раньше конца выдачи. */
 export type PaydoStop =
   | "page_failed" // страница не отдалась после ретраев клиента (5xx, 400, сеть)
+  | "invalid_cursor"
   | "page_limit" // упёрлись в страховочный предел страниц, выдача ещё шла
   | "empty_page" // пустая страница при hasMore (или пустой первый запрос): подозрительный ответ
   | "caught_up"; // onPage попросил остановиться (инкремент дошёл до уже известных объявлений)
@@ -59,6 +60,7 @@ export async function crawlPaydoSection(
 ): Promise<PaydoCrawlResult> {
   const maxPages = options.maxPages ?? 2000;
   const all: ParsedListing[] = [];
+  const cursors = new Set<string>();
   let cursor: string | null = null;
   let pagesFetched = 0;
   const done = (complete: boolean, stopReason?: PaydoStop): PaydoCrawlResult => ({
@@ -81,11 +83,13 @@ export async function crawlPaydoSection(
     all.push(...listings);
     if (listings.length > 0 && (await options.onPage?.(listings, page)) === "stop") return done(false, "caught_up");
 
-    if (!result.hasMore || !result.cursor) {
+    if (!result.hasMore) {
       // Пустая первая страница живого каталога — не «раздел пуст», а сбой ответа.
       return result.advertisements.length === 0 && page === 1 ? done(false, "empty_page") : done(true);
     }
     if (result.advertisements.length === 0) return done(false, "empty_page");
+    if (!result.cursor?.trim() || cursors.has(result.cursor)) return done(false, "invalid_cursor");
+    cursors.add(result.cursor);
     cursor = result.cursor;
   }
 

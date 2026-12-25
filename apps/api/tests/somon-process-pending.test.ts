@@ -1,7 +1,9 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ detail: vi.fn(), phone: vi.fn(), sendPhoto: vi.fn(), sendMessage: vi.fn(), paused: { on: false } }));
 vi.mock("../src/lib/telegramPortalPause.js", () => ({ isTelegramPortalAlertsPaused: async () => mocks.paused.on, portalAlertsPausedIn: async () => mocks.paused.on }));
-vi.mock("../src/lib/somonLeads/sourceClient.js", () => ({ fetchSomon: mocks.detail, SomonSourceUnavailable: class SomonSourceUnavailable extends Error { reason = "not_ready"; } }));
+vi.mock("../src/lib/somonLeads/sourceClient.js", async importOriginal => ({
+  ...(await importOriginal<typeof import("../src/lib/somonLeads/sourceClient.js")>()), fetchSomon: mocks.detail,
+}));
 vi.mock("../src/lib/somonLeads/phone.js", async importOriginal => ({ ...(await importOriginal<typeof import("../src/lib/somonLeads/phone.js")>()), fetchSomonPhone: mocks.phone }));
 vi.mock("../src/telegram/api.js", async importOriginal => ({ ...(await importOriginal<typeof import("../src/telegram/api.js")>()), sendPhoto: mocks.sendPhoto, sendMessage: mocks.sendMessage }));
 vi.mock("../src/lib/systemError.js", async importOriginal => ({ ...(await importOriginal<typeof import("../src/lib/systemError.js")>()), logSystemError: vi.fn().mockResolvedValue(undefined) }));
@@ -13,7 +15,7 @@ import { rekeySellerPage } from "../src/lib/somonLeads/discoveryStore.js";
 import { somonKeyFingerprint, somonSellerKey } from "../src/lib/somonLeads/contactIdentity.js";
 const agentId = "stand-somon-process-agent";
 // adIds[14] — тест паузы площадок (#99): свой номер, чтобы не делить запись с тестом счёта автора (adIds[11..13]).
-const adIds = ["987651001", "987651002", "987651003", "987651004", "987651005", "987651006", "987651007", "987651008", "987651009", "987651010", "987651011", "987651012", "987651013", "987651014", "987651015", "987651016"];
+const adIds = ["987651001", "987651002", "987651003", "987651004", "987651005", "987651006", "987651007", "987651008", "987651009", "987651010", "987651011", "987651012", "987651013", "987651014", "987651015", "987651016", "987651017", "987651018", "987651019"];
 let previousMonitor: Awaited<ReturnType<typeof prisma.somonMonitor.findUnique>> = null;
 let previousRecipients: Awaited<ReturnType<typeof prisma.somonRecipient.findMany>> = [];
 const fakeCard = (id: string, description = "Собственник") => ({ id: Number(id), name: "Квартира", description, price: { price: "100 c." }, location: { name: "Душанбе" }, gallery: { preview: ["https://cdntj.somon.tj/stand.jpg"] }, user: { name: "Продавец", active_adverts: "1 активное объявление", is_business_account: false, is_company: false }, categories: [{ slug: "nedvizhimost" }, { slug: "prodazha-kvartir" }], is_closed: false });
@@ -49,6 +51,30 @@ describe("Somon pending flow on isolated database", () => {
     if (previousMonitor) await prisma.somonMonitor.update({ where: { id: "singleton" }, data: previousMonitor });
     else await prisma.somonMonitor.deleteMany({ where: { id: "singleton" } });
   });
+  it("404 телефона не мешает следующей доставке", async () => {
+    const { SomonSourceUnavailable } = await import("../src/lib/somonLeads/sourceClient.js");
+    const [first, second] = adIds.slice(16);
+    mocks.detail.mockResolvedValueOnce(Response.json(fakeCard(first))).mockResolvedValueOnce(Response.json(fakeCard(second)));
+    mocks.phone.mockRejectedValueOnce(new SomonSourceUnavailable("http", 404));
+    expect(await processSomonPending(first, async () => {})).toBe("skipped");
+    expect(await processSomonPending(second, async () => {})).toBe("sent");
+    expect(await prisma.somonSeenAdvert.findUnique({ where: { advertId: first } })).toMatchObject({ status: "NO_PHONE", slug: null });
+    expect(mocks.sendPhoto).toHaveBeenCalledTimes(1);
+  });
+
+  it("временный сбой телефона откладывает повтор", async () => {
+    const { SomonSourceUnavailable } = await import("../src/lib/somonLeads/sourceClient.js");
+    const advertId = adIds[18];
+    mocks.detail.mockResolvedValueOnce(Response.json(fakeCard(advertId)));
+    mocks.phone.mockRejectedValueOnce(new SomonSourceUnavailable("http", 503));
+    expect(await processSomonPending(advertId, async () => {})).toBe("skipped");
+    const row = await prisma.somonSeenAdvert.findUniqueOrThrow({ where: { advertId } });
+    expect(row.status).toBe("PENDING");
+    expect(row.phoneRetryAt!.getTime()).toBeGreaterThan(Date.now());
+    await processSomonPending(advertId, async () => {});
+    expect(mocks.detail).toHaveBeenCalledTimes(1);
+  });
+
   it("sends one date-warning card even if two workers race", async () => {
     mocks.detail.mockImplementation(async () => new Response(JSON.stringify(fakeCard(adIds[0]))));
     const results = await Promise.all([processSomonPending(adIds[0], async () => {}), processSomonPending(adIds[0], async () => {})]);

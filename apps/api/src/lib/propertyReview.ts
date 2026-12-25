@@ -21,6 +21,7 @@ import {
   MIN_PROPERTY_PHOTOS,
   notifyEditingStarted,
   onRawReviewBypass,
+  reviewMaterialsPresent,
 } from "./propertyPipeline.js";
 import { logAgentAudit, logSystemAudit } from "./audit.js";
 import { queueVideoHandoff } from "./videoHandoff.js";
@@ -112,7 +113,7 @@ export async function approveReviewMaterial(
         id: propertyId,
         status: "PENDING_REVIEW",
         deletedAt: null,
-        ...(material === "photos" ? { photosApprovedAt: null } : { videoApprovedAt: null }),
+        ...(material === "photos" ? { photosApprovedAt: null, photos: { some: {} } } : { videoApprovedAt: null, videos: { some: {} } }),
       },
       data: material === "photos" ? { photosApprovedAt: now } : { videoApprovedAt: now },
     });
@@ -122,7 +123,10 @@ export async function approveReviewMaterial(
     // Второй материал уже одобрен — сдвигаем в монтаж тем же условным переходом:
     // из двух параллельных одобрений разных материалов в монтаж переведёт ровно одно.
     const moved = await prisma.property.updateMany({
-      where: { id: propertyId, status: "PENDING_REVIEW", photosApprovedAt: { not: null }, videoApprovedAt: { not: null } },
+      where: {
+        id: propertyId, status: "PENDING_REVIEW", deletedAt: null, ...reviewMaterialsPresent,
+        photosApprovedAt: { not: null }, videoApprovedAt: { not: null },
+      },
       data: { status: "EDITING", stageEnteredAt: now },
     });
     const movedToEditing = moved.count === 1;
@@ -191,10 +195,10 @@ export async function approveReviewAll(propertyId: string, actor: ReviewActor): 
       prisma.propertyPhoto.count({ where: { propertyId } }),
       prisma.propertyVideo.count({ where: { propertyId } }),
     ]);
-    if (materials.includes("photos") && photoCount < MIN_PROPERTY_PHOTOS) {
+    if (photoCount < MIN_PROPERTY_PHOTOS) {
       return fail(409, "no_material", `Фото меньше минимума (${photoCount} из ${MIN_PROPERTY_PHOTOS}) — одобрять нечего`);
     }
-    if (materials.includes("video") && videoCount === 0) {
+    if (videoCount === 0) {
       return fail(409, "no_material", "Агент ещё не загрузил видео объекта — одобрять нечего");
     }
     const now = new Date();
@@ -205,6 +209,7 @@ export async function approveReviewAll(propertyId: string, actor: ReviewActor): 
         id: propertyId,
         status: "PENDING_REVIEW",
         deletedAt: null,
+        ...reviewMaterialsPresent,
         photosApprovedAt: property.photosApprovedAt,
         videoApprovedAt: property.videoApprovedAt,
       },

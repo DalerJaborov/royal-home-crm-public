@@ -8,9 +8,9 @@ vi.stubEnv("CRM_PUBLIC_URL", "https://site-resync-crm.invalid");
 const { prisma } = await import("../src/db.js");
 const { claimBatch, runBackgroundJobsTick } = await import("../src/jobs/runner.js");
 const { enqueueSiteResyncInTransaction } = await import("../src/lib/siteResyncQueue.js");
-const { resyncPhotosIfPublished } = await import("../src/lib/siteSync.js");
+const { resyncPhotosIfPublished, syncPropertiesToSite } = await import("../src/lib/siteSync.js");
 
-type SiteItem = { externalId: string; crmPriceVersion: number; data: { price: number } };
+type SiteItem = { action: string; externalId: string; crmPriceVersion: number; data: { price: number } };
 
 function stubSite(send: (item: SiteItem) => Response | Promise<Response>) {
   const transport = vi.fn(async (url: string, init: { body: string }) => {
@@ -61,6 +61,29 @@ describe("site resync queue delivery", () => {
       await enqueueSiteResyncInTransaction(tx, propertyId, "Synthetic price change");
     });
   }
+
+  it.each(["WITHDRAWN", "SOLD", "trash"] as const)("запоздалая публикация снимается после %s", async (state) => {
+    const property = await prisma.property.update({
+      where: { id: propertyId }, data: { publishedOnSite: false },
+      include: { district: true, photos: true },
+    });
+    const sent: string[] = [];
+    stubSite(async item => {
+      sent.push(item.action);
+      if (item.action === "publish") {
+        await prisma.property.update({
+          where: { id: propertyId },
+          data: state === "trash" ? { deletedAt: new Date() } : { status: state },
+        });
+      }
+      return ok(item);
+    });
+    await syncPropertiesToSite([property], "publish");
+    // За один тик очередь может взять чужие задания: в общей базе их оставляют другие тесты.
+    for (let i = 0; i < 10 && sent.length < 2; i++) await runBackgroundJobsTick();
+    expect(sent).toEqual(["publish", "unpublish"]);
+    expect((await prisma.property.findUniqueOrThrow({ where: { id: propertyId } })).publishedOnSite).toBe(false);
+  });
 
   it.each([200, 403, 503])("keeps the latest committed price when the leased send returns HTTP %i", async (firstStatus) => {
     let start!: () => void;

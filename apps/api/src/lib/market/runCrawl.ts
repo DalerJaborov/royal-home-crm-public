@@ -29,6 +29,7 @@ async function main(): Promise<void> {
       const result = await crawlSection(section, {
         onPage: async (listings, page, total) => {
           const stats = await saveListings(SOURCE, listings);
+          if (stats.failed) complete = false;
           created += stats.created;
           updated += stats.updated;
           priceChanges += stats.priceChanges;

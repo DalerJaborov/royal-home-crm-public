@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { waitFor, waitForSettled } from "./helpers/waitFor.js";
 import bcrypt from "bcrypt";
 import request from "supertest";
@@ -126,6 +126,65 @@ async function waitForEvent(sourceId: string, kind?: string): Promise<{ delta: n
 }
 
 describe("Одобрение фото и видео", () => {
+  it("снятие во время обработки фото сохраняется", async () => {
+    const p = await makeProperty(false, false);
+    const where = { id: p.id };
+    await prisma.property.update({ where, data: { offSite: true, status: "AWAITING_PHOTOS" } });
+    const images = await import("../src/lib/heicInput.js");
+    const convert = images.sharpFromUpload;
+    const hook = vi.spyOn(images, "sharpFromUpload").mockImplementationOnce(async buffer => {
+      await prisma.property.update({ where, data: { status: "WITHDRAWN" } });
+      return convert(buffer);
+    });
+    try {
+      const res = await request(app).post(`/api/v1/properties/${p.id}/photos`)
+        .set("Authorization", `Bearer ${marketingToken}`).attach("photos", TINY_PNG, "new.png");
+      expect(res.status).toBe(201);
+      expect((await prisma.property.findUniqueOrThrow({ where })).status).toBe("WITHDRAWN");
+    } finally {
+      hook.mockRestore();
+    }
+  });
+
+  it("докачка видео не возвращает проданный объект", async () => {
+    const p = await makeProperty(false, true);
+    const where = { id: p.id };
+    const waiting = await prisma.property.update({ where, data: { status: "AWAITING_VIDEO" } });
+    await prisma.property.update({ where, data: { status: "SOLD" } });
+    await revertToReviewAfterVideoUpload(waiting);
+    expect((await prisma.property.findUniqueOrThrow({ where })).status).toBe("SOLD");
+  });
+
+  it("удаление фото при возврате видео снимает одобрение", async () => {
+    const p = await makeProperty(false, false);
+    const photo = await prisma.propertyPhoto.create({
+      data: { propertyId: p.id, url: `/uploads/test-${p.id}.webp`, thumbUrl: `/uploads/thumbs/test-${p.id}.webp` },
+    });
+    const url = `/api/v1/properties/${p.id}`;
+    const auth = `Bearer ${marketingToken}`;
+    await request(app).post(url + "/review/approve").set("Authorization", auth).send({ material: "photos" }).expect(200);
+    await request(app).post(url + "/review/reject").set("Authorization", auth).send({ material: "video", reason: "Переснять" }).expect(200);
+    await request(app).delete(url + "/photos/" + photo.id).set("Authorization", auth).expect(204);
+    const waiting = await prisma.property.findUniqueOrThrow({ where: { id: p.id } });
+    expect(waiting.photosApprovedAt).toBeNull();
+    await prisma.propertyVideo.create({
+      data: { propertyId: p.id, uploadedById: agentId, storageKey: `test/${p.id}.mp4`, filename: "new.mp4", sizeBytes: 100 },
+    });
+    await revertToReviewAfterVideoUpload(waiting);
+    await request(app).post(url + "/review/approve").set("Authorization", auth).send({ material: "video" }).expect(200);
+    expect((await prisma.property.findUniqueOrThrow({ where: { id: p.id } })).status).toBe("PENDING_REVIEW");
+  });
+
+  it("старая отметка без фото не открывает монтаж", async () => {
+    const { approveReviewAll } = await import("../src/lib/propertyReview.js");
+    const p = await makeProperty(false, true);
+    await prisma.property.update({ where: { id: p.id }, data: { photosApprovedAt: new Date() } });
+    expect(await approveReviewAll(p.id, { agentId: null, source: "auto" })).toMatchObject({ ok: false, code: "no_material" });
+    const res = await request(app).post(`/api/v1/properties/${p.id}/review/approve`)
+      .set("Authorization", `Bearer ${marketingToken}`).send({ material: "video" });
+    expect(res.body.status).toBe("PENDING_REVIEW");
+  });
+
   it("нельзя одобрить фото, если их нет ни одной", async () => {
     const p = await makeProperty(false, true);
     const res = await request(app)

@@ -65,7 +65,7 @@ export async function main(): Promise<void> {
     deletedAt: null,
     publishedOnSite: true,
     offSite: false,
-    status: { in: ["AVAILABLE" as const, "RESERVED" as const, "SOLD" as const] },
+    status: { in: ["AVAILABLE" as const, "RESERVED" as const] },
     ...(after ? { id: { gt: after } } : {}),
   };
   const [total, candidates] = await Promise.all([
@@ -98,10 +98,10 @@ export async function main(): Promise<void> {
         include: { district: true, photos: { orderBy: { order: "asc" } } },
         orderBy: { id: "asc" },
       })
-    ).filter((p) => isSiteListedStatus(p.status));
+    ).filter((p) => p.status !== "SOLD" && isSiteListedStatus(p.status));
     if (properties.length === 0) continue;
 
-    const result = await syncPropertiesToSite(properties, "publish");
+    const result = await syncPropertiesToSite(properties, "publish", "refresh");
     if (!result.ok) {
       failedBatches += 1;
       failedItems += properties.length;
