@@ -1,4 +1,5 @@
 import { prisma } from "../db.js";
+import { officialDistrictAnswer } from "./clientPlace.js";
 import { geoMatchKey } from "./geoNormalize.js";
 
 /**
@@ -29,5 +30,9 @@ export async function findDistrictIdByName(name: string | null | undefined): Pro
   const key = geoMatchKey(wanted);
   if (!key) return undefined;
   const all = await prisma.district.findMany({ select: { id: true, name: true }, take: 200 });
-  return all.find((d) => geoMatchKey(d.name) === key)?.id;
+  const same = all.find((d) => geoMatchKey(d.name) === key);
+  if (same) return same.id;
+  // «Ноҳияи Сино», «н Сино», «И. Сомони» — район словами клиента (lib/clientPlace.ts): раньше карточка оставалась без района.
+  const official = officialDistrictAnswer(wanted);
+  return official ? all.find((d) => geoMatchKey(d.name) === geoMatchKey(official))?.id : undefined;
 }

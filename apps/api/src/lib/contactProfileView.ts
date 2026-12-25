@@ -28,6 +28,7 @@ import {
   type ContactProfileView,
 } from "@royal-home/shared";
 import { prisma } from "../db.js";
+import { readableBuyerFacts } from "./buyerFacts.js";
 import { clientNamePhoneSafe, clientPhoneFor, phoneSafeText } from "./clientPhone.js";
 import { TG_PREFIX } from "./conversationId.js";
 import { resolveMergedInto } from "./contactProfiles.js";
@@ -175,7 +176,7 @@ export async function contactProfileView(
   const facts = parseContactFacts(row.facts);
   const factsByDomain = {} as Record<ContactFactDomain, ContactFactView[]>;
   for (const domain of CONTACT_FACT_DOMAINS) {
-    factsByDomain[domain] = factViews(facts[domain], CONTACT_FACT_LABELS[domain], perms.canSeePhone);
+    factsByDomain[domain] = factViews(domain === "buyer" ? readableBuyerFacts(facts.buyer) : facts[domain], CONTACT_FACT_LABELS[domain], perms.canSeePhone);
   }
 
   const category: ContactCategory = isContactCategory(row.category) ? row.category : "UNKNOWN";

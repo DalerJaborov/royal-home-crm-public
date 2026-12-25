@@ -41,6 +41,8 @@ import { prisma } from "../db.js";
 import { recordContactFacts, setContactCategory, setContactSelfName } from "./contactProfiles.js";
 import { dushanbeWallClock } from "./dushanbeTime.js";
 import { readOperatorMemory } from "./chatInterest.js";
+import { readableBuyerFacts } from "./buyerFacts.js";
+import { budgetBounds } from "./clientBudget.js";
 import { textHasPhone } from "./phoneTextMask.js";
 import { logSystemError } from "./systemError.js";
 import { sanitizeSpokenName } from "./spokenName.js";
@@ -380,7 +382,12 @@ export async function contactProfileForPrompt(
         .filter(([, v]) => v !== undefined && v !== null && v !== "")
         .map(([k]) => k)
     );
-    const buyer = factLines(facts.buyer, BUYER_LABELS, draftKeys);
+    // Бюджет уже назван в этом разговоре: прошлая сумма «уточнить» и прошлое «от» выше нынешнего «до» только запутают.
+    const draftBudget = budgetBounds(currentDraft.budgetMin, currentDraft.budgetMax);
+    if (draftBudget.min || draftBudget.max) draftKeys.add("budgetUnrealistic");
+    const readable = readableBuyerFacts(facts.buyer);
+    if (typeof readable.budgetMin?.v === "number" && draftBudget.max && readable.budgetMin.v > draftBudget.max) draftKeys.add("budgetMin");
+    const buyer = factLines(readable, BUYER_LABELS, draftKeys);
     const seller = factLines(facts.seller, SELLER_LABELS, new Set());
     const job = factLines(facts.job, JOB_LABELS, new Set(), JOB_NEGATIVE_LABELS);
 
