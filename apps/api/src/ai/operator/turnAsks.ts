@@ -15,7 +15,7 @@ import { customerRentOnlyWords, customerSellerOrJobWords, readBuyerNeeds } from 
 import type { OperatorCatalogQuery } from "./types.js";
 import { extractAllPhones } from "../../lib/shared/phoneText.js";
 import { findPhoneSpans } from "../../lib/phoneTextMask.js";
-import { foldCustomerText } from "../customerAgentRole.js";
+import { foldCustomerText, foldCustomerTextForRole } from "../customerAgentRole.js";
 
 /** Бюджет без валюты от этой суммы — сомони (квартира в Душанбе за 400 000 долларов — не наш рынок); ниже — неясно. */
 export const OPERATOR_BUDGET_TJS_FROM = 150_000;
@@ -46,6 +46,39 @@ const NOT_CATALOG = new RegExp(`${BW}(?:эт(?:а|от|у|ой|ом|и)|ин|х�
   `газ${EW}|отоплен${TAIL}|охран${TAIL}|насия${TAIL}|аксхо${TAIL}|сурог${TAIL}|хуччат${TAIL})`, "u");
 const HOUSE_RE = new RegExp(`${BW}${HOUSE}`, "u");
 const QUESTIONISH = /[?؟]|(?:^|\s)(?:ли|ми|хаст|хастми|доред|дорен|можно|мумкин)(?=\s|$)/u;
+
+/**
+ * РАЙОНЫ НАЛИЧИЯ (живой случай 25.12.2026, WhatsApp: «в каком районе города у вас есть» получил «работаем в Душанбе»).
+ * Вопрос о том, ГДЕ ЕСТЬ объекты, а не где работаем, не где офис и не где эта квартира. Читаем по предложениям («Квартира ещё
+ * есть? В каком районе?» — об объекте), в свёрнутом алфавите, латиницу тоже.
+ *  · «какой район / кадом ноҳия / где / куҷо» + «есть у вас / доред / продаёте» — районы наличия всегда;
+ *  · «какие районы», «где квартиры», «хонаҳо дар куҷо» (множественное) — тоже;
+ *  · «дар кадом ноҳия ҳаст?» — «есть» или «находится»: `loose`, при известном объекте разговора это вопрос о нём.
+ */
+const WHERE_HAVE = `(?:где|кучо(?:ба|да|хо|хоба|ю|я|й)?|(?:кадом|кодом|кадум|кудом|кай|чи)(?:\\s+хел)?\\s+(?:нохи|район|раион|раен|махал|тараф|чой|чо(?!\\p{L}))${TAIL}|` +
+  `как(?:ой|ом|ие|их)\\s+(?:\\S+\\s+){0,2}?(?:район|раион|раен|част|сторон|мест)${TAIL}|район${TAIL}\\s+(?:\\S+\\s+){0,2}?какие)`;
+const DISTRICTS_WHERE = new RegExp(`${BW}${WHERE_HAVE}${EW}`, "u");
+const DISTRICTS_PLURAL = new RegExp(`${BW}(?:как(?:ие|их)\\s+(?:\\S+\\s+){0,2}?район${TAIL}|район${TAIL}\\s+(?:\\S+\\s+){0,2}?какие|` +
+  `(?:кадом|кодом|кадум|кудом)\\s+(?:нохияхо|районхо|махаллахо|тарафхо|чойхо|чохо)${TAIL})${EW}`, "u");
+const HOUSES_PLURAL = new RegExp(`${BW}(?:квартиры|дома|объекты|варианты|участки|новостройки|(?:хона|хавли|квартира|вариант|объект|замин)хо${TAIL})${EW}`, "u");
+const HAVE_OURS = new RegExp(`${BW}(?:есть|имеются|имеется|бывают|прода[ие]те|предлагаете|доред|дорен|дорет|мефурушед|мефурушен|фурушед)${EW}`, "u");
+const HAVE_LOOSE = new RegExp(`${BW}(?:хаст(?:ми|мин|ай|анд)?|хай)${EW}`, "u");
+const NOT_DISTRICTS = new RegExp(`${BW}(?:работа${TAIL}|обслужива${TAIL}|офис${TAIL}|филиал${TAIL}|агенты|агентов|агентхо|сотрудник${TAIL}|ваканс${TAIL}|кор|находит${TAIL}|` +
+  `стро[ия]т${TAIL}|школ${TAIL}|садик${TAIL}|мактаб${TAIL}|богча${TAIL}|дешев${TAIL}|лучш${TAIL}|арзон${TAIL}|бехтар${TAIL}|(?:квартира|дом|вариант|объект)\\s+еще\\s+есть|актуальн${TAIL}|` +
+  `рудаки|рудак${TAIL}|мой|моя|мою)${EW}`, "u");
+export function operatorDistrictsAsk(own: string): "sure" | "loose" | null {
+  let loose = false;
+  for (const clause of own.split(/[.!?؟;\n]+/u)) {
+    for (const folded of new Set([foldCustomerText(clause), foldCustomerTextForRole(clause)])) {
+      if (!DISTRICTS_WHERE.test(folded) || NOT_DISTRICTS.test(folded) || NOT_CATALOG.test(folded)) continue;
+      if (HAVE_OURS.test(folded) || DISTRICTS_PLURAL.test(folded) || HOUSES_PLURAL.test(folded)) {
+        // «Где есть?» без слова о жилье и о районе — не о наличии.
+        if (!/(?:где|кучо)/u.test(folded) || HOUSE_RE.test(folded) || /(?:район|раион|раен|нохи)/u.test(folded)) return "sure";
+      } else if (HAVE_LOOSE.test(folded)) loose = true;
+    }
+  }
+  return loose ? "loose" : null;
+}
 
 /** «Сначала узнать, потом номер», «номер потом», «аввал гӯед, баъд рақам». */
 const ANSWER_FIRST = new RegExp([
@@ -174,6 +207,8 @@ export function otherPersonName(own: string): string | undefined {
 export interface OperatorTurnAsks {
   catalogQuestion: boolean;
   catalogQuery?: OperatorCatalogQuery;
+  /** Районы наличия: что спросить у каталога; `loose` — только когда в разговоре нет известного объекта. */
+  districts?: { query: OperatorCatalogQuery; loose: boolean };
   answerFirst: boolean;
   /** Явный номер другого человека («номер брата», «рақами дӯстам») и в этом ходе нет своего слова («мой номер»). */
   otherPersonContact: boolean;
@@ -216,6 +251,12 @@ export function operatorCatalogQuery(own: string, folded: string): OperatorCatal
   return query;
 }
 
+/** Районы — ответ, а не условие: место из слов («районе города») в запрос не идёт; комнаты, бюджет, вид жилья — как всегда. */
+function districtsQuery(own: string, folded: string): OperatorCatalogQuery {
+  const { districtName: _district, placeText: _place, ...rest } = operatorCatalogQuery(own, folded);
+  return { ...rest, districts: true };
+}
+
 export function operatorTurnAsks(own: string, folded: string): OperatorTurnAsks {
   const seller = customerSellerOrJobWords(own) || customerRentOnlyWords(own);
   const asksCatalog = (CATALOG_ASK_RU.test(folded) || CATALOG_ASK_TG.test(folded)) && !NOT_CATALOG.test(folded);
@@ -227,11 +268,13 @@ export function operatorTurnAsks(own: string, folded: string): OperatorTurnAsks 
   const catalogQuestion = asksCatalog && !seller && (HOUSE_RE.test(folded) || criteria || /хонаи\s+орзу/u.test(folded)) &&
     (QUESTIONISH.test(own.toLowerCase()) || QUESTIONISH.test(folded) || criteria ||
       /(?:порекоменд|посовет|предлож|подбер|подобр|нибудь|есть\s+ли|пешниход|маслихат)/u.test(folded));
+  const districts = seller ? null : operatorDistrictsAsk(own);
   const split = splitOwnAndOtherPhones(own);
   const ownNumber = !!split?.own.length || OWN_NUMBER.test(folded);
   return {
     catalogQuestion,
     ...(catalogQuestion && query ? { catalogQuery: query } : {}),
+    ...(districts ? { districts: { query: districtsQuery(own, folded), loose: districts === "loose" } } : {}),
     answerFirst: ANSWER_FIRST.test(folded),
     otherPersonContact: !ownNumber && OTHER_PERSON.test(folded),
     ownNumber,

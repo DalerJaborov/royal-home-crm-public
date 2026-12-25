@@ -35,7 +35,10 @@ describe("shared client row workflow", () => {
   it.each([
     [{}, "AGENT", true, false],
     [{ assignedAgentId: "other-agent" }, "AGENT", false, false],
-    [{ escalatedAt: "2026-10-10" }, "AGENT", false, false],
+    // Просрочена, но всё ещё за этим агентом: кнопка остаётся (25.12.2026).
+    [{ escalatedAt: "2026-10-10" }, "AGENT", true, false],
+    [{ escalatedAt: "2026-10-10", assignedAgentId: "other-agent" }, "AGENT", false, false],
+    [{ escalatedAt: "2026-10-10" }, "DIRECTOR", false, false],
     [{}, "DIRECTOR", false, false],
     [{ kind: "OTHER" }, "AGENT", false, true],
     [{ pendingAcceptance: false }, "AGENT", false, true],
