@@ -1,5 +1,6 @@
 import { Router, type NextFunction, type Request, type Response } from "express";
 import {
+  REELS_AUTOBOOST_MONEY_LIMITS,
   REELS_AUTOBOOST_STATUSES,
   reelsAutoBoostSettingsPatchSchema,
   type ReelsAutoBoostOverview,
@@ -10,7 +11,10 @@ import { can } from "../auth/middleware.js";
 import { logAudit } from "../lib/audit.js";
 import { maskPropertyTextForViewer } from "../lib/ownerContact.js";
 import { describeError } from "../lib/describeError.js";
-import { loadReelsAutoBoostSettings, runReelsAutoBoostGuarded } from "../lib/ads/reelsAutoBoost.js";
+import { logSystemError } from "../lib/systemError.js";
+import { runReelsAutoBoostGuarded, stopReelAdsAfterSettingsChange } from "../lib/ads/reelsAutoBoost.js";
+import { isLiveMode, loadControl, loadReelsAutoBoostSettings, saveControl } from "../lib/ads/reelsAutoBoostControl.js";
+import { countStoppingReelAds } from "../lib/ads/reelsAutoBoostStop.js";
 
 /**
  * Автопродвижение роликов: статус, настройки, «проверить сейчас».
@@ -24,8 +28,9 @@ type Guard = (req: Request, res: Response, next: NextFunction) => unknown;
 
 /** canViewOwners — право на контакты собственников: без него название объекта с номером скрыто (lib/ownerContact.ts). */
 async function buildOverview(canViewOwners: boolean): Promise<ReelsAutoBoostOverview> {
-  const [settings, grouped, rows] = await Promise.all([
+  const [settings, control, grouped, rows] = await Promise.all([
     loadReelsAutoBoostSettings(),
+    loadControl(),
     prisma.reelAutoBoostAd.groupBy({ by: ["status"], _count: { _all: true } }),
     prisma.reelAutoBoostAd.findMany({
       orderBy: { updatedAt: "desc" },
@@ -35,8 +40,19 @@ async function buildOverview(canViewOwners: boolean): Promise<ReelsAutoBoostOver
   ]);
   const counts = Object.fromEntries(REELS_AUTOBOOST_STATUSES.map((s) => [s, 0])) as Record<ReelsAutoBoostStatus, number>;
   for (const g of grouped) counts[g.status as ReelsAutoBoostStatus] = g._count._all;
+  const usd = (v: { toString(): string } | null | undefined) => (v === null || v === undefined ? null : Number(v));
   return {
     settings,
+    health: {
+      lastRunAt: control?.lastRunAt?.toISOString() ?? null,
+      // Итог прошлых боевых проходов в пробном режиме и при выключенном ничего не значит.
+      problem: isLiveMode(settings) ? (control?.lastRunNote ?? null) : null,
+      spentTodayUsd: usd(control?.spentTodayUsd),
+      spentMonthUsd: usd(control?.spentMonthUsd),
+      spendReadAt: control?.spendReadAt?.toISOString() ?? null,
+      adSetDailyBudgetUsd: usd(control?.adSetDailyBudgetUsd),
+      stopping: await countStoppingReelAds(settings),
+    },
     counts,
     rows: rows.map((r) => ({
       id: r.id,
@@ -90,6 +106,23 @@ export function createReelsAutoBoostRouter(guards: { read: Guard; write: Guard }
     if (touchesLive && !req.agent?.permissions.has("finance.manage")) {
       return res.status(403).json({ error: "Боевой режим автопродвижения включает только директор" });
     }
+    // Потолки трат поднимает только директор, и в пробном режиме тоже: иначе потолок
+    // подняли бы заранее, а боевой режим включили бы уже с ним (25.12.2026).
+    const raisesLimit = REELS_AUTOBOOST_MONEY_LIMITS.some((key) => patch[key] !== undefined && patch[key]! > current[key]);
+    if (raisesLimit && !req.agent?.permissions.has("finance.manage")) {
+      return res.status(403).json({ error: "Поднять потолок трат на рекламу роликов может только директор" });
+    }
+    const controlPatch = Object.fromEntries(
+      REELS_AUTOBOOST_MONEY_LIMITS.filter((key) => patch[key] !== undefined).map((key) => [key, patch[key]])
+    );
+    if (Object.keys(controlPatch).length > 0) await saveControl(controlPatch);
+    if (patch.adSetId !== undefined && current.adSetId && patch.adSetId !== current.adSetId) {
+      // Объявление без записанной группы живёт в прежней: запоминаем до смены, иначе его не с чем сравнить.
+      await prisma.reelAutoBoostAd.updateMany({
+        where: { metaAdSetId: null, metaAdId: { not: null } },
+        data: { metaAdSetId: current.adSetId },
+      });
+    }
     await prisma.settings.update({
       where: { id: "singleton" },
       data: {
@@ -103,6 +136,15 @@ export function createReelsAutoBoostRouter(guards: { read: Guard; write: Guard }
       },
     });
     logAudit(req, "SETTINGS_UPDATE", "Settings", "singleton", { reelsAutoBoost: patch });
+    // Выключили, вернули пробный режим или сменили группу: идущие объявления на паузу сразу.
+    // Не вышло — настройка уже сохранена, экран покажет «останавливаю N», добьёт следующий проход.
+    try {
+      if ((await countStoppingReelAds(next)) > 0) await stopReelAdsAfterSettingsChange();
+    } catch (err) {
+      await logSystemError("ads", `Автопродвижение роликов: остановка после смены настроек прервалась — ${describeError(err)}`, {
+        dedupKey: "reels-autoboost-settings-stop",
+      });
+    }
     res.json(await buildOverview(can(req, "properties.viewOwners")));
   });
 

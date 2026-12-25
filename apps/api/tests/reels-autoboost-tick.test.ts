@@ -15,7 +15,7 @@ import request from "supertest";
 
 const meta = vi.hoisted(() => ({
   creds: { enabled: true, token: "test-token" as string | null, adAccountIds: ["act_1"] },
-  fetchAdSetInfo: vi.fn(async () => ({ accountId: "act_1", effectiveStatus: "ACTIVE" })),
+  fetchAdSetInfo: vi.fn(async () => ({ accountId: "act_1", effectiveStatus: "ACTIVE" as string | null, dailyBudget: 10 as number | null })),
   fetchAccountCurrency: vi.fn(async () => "USD" as string | null),
   fetchConnectedInstagramUserId: vi.fn(async () => "ig-user-1" as string | null),
   fetchBoostEligibility: vi.fn(async () => ({ eligible: true as boolean | null, reason: null as string | null })),
@@ -24,6 +24,8 @@ const meta = vi.hoisted(() => ({
   findAdByMediaId: vi.fn(async () => null as string | null),
   setAdStatus: vi.fn(async () => undefined),
   fetchAdSetAdStats: vi.fn(async () => new Map<string, { spend: number; conversations: number }>()),
+  fetchAdSetSpend: vi.fn(async () => ({ today: 0, month: 0 })),
+  fetchAdIsStopped: vi.fn(async () => false),
 }));
 
 vi.mock("../src/lib/ads/metaAdsApi.js", async (importOriginal) => ({
@@ -41,6 +43,8 @@ vi.mock("../src/lib/ads/reelsAutoBoostMeta.js", async (importOriginal) => ({
   findAdByMediaId: meta.findAdByMediaId,
   setAdStatus: meta.setAdStatus,
   fetchAdSetAdStats: meta.fetchAdSetAdStats,
+  fetchAdSetSpend: meta.fetchAdSetSpend,
+  fetchAdIsStopped: meta.fetchAdIsStopped,
 }));
 
 const { app } = await import("../src/app.js");
@@ -98,6 +102,8 @@ async function makeProperty(tag: string, over: Record<string, unknown> = {}, pub
 const row = (tag: string) => prisma.reelAutoBoostAd.findUnique({ where: { instagramMediaId: media(tag) } });
 
 async function configure(over: Record<string, unknown>) {
+  // Предел «новых за проход» проверяет reels-autoboost-money-guard.test.ts; здесь он не должен мешать.
+  await prisma.reelAutoBoostControl.upsert({ where: { id: "singleton" }, create: { id: "singleton", maxNewPerRun: 20 }, update: { maxNewPerRun: 20 } });
   await prisma.settings.update({
     where: { id: "singleton" },
     data: {
@@ -139,11 +145,15 @@ afterAll(async () => {
   await prisma.property.deleteMany({ where: { id: { in: propertyIds } } });
   await prisma.district.deleteMany({ where: { id: districtId } });
   await prisma.settings.update({ where: { id: "singleton" }, data: saved });
+  await prisma.reelAutoBoostControl.deleteMany();
   await prisma.agent.deleteMany({ where: { id: { in: agentIds } } });
   await prisma.$disconnect();
 });
 
-beforeEach(() => {
+beforeEach(async () => {
+  // Каждый сценарий со своим роликом: активные чужого сценария иначе попадали бы под паузу этого.
+  await prisma.reelAutoBoostAd.deleteMany();
+  await prisma.property.deleteMany({ where: { id: { in: propertyIds.splice(0) } } });
   vi.clearAllMocks();
   meta.creds = { enabled: true, token: "test-token", adAccountIds: ["act_1"] };
   meta.fetchAccountCurrency.mockResolvedValue("USD");
@@ -221,7 +231,8 @@ describe("боевой режим", () => {
       expect.anything(),
       expect.objectContaining({ mediaId: media("live"), pageId: "page-1", instagramUserId: "ig-user-1", accountId: "act_1", cta: "WHATSAPP_MESSAGE" })
     );
-    expect(meta.createBoostAd).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ adSetId: "120000000000001", status: "ACTIVE" }));
+    expect(meta.createBoostAd).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ adSetId: "120000000000001" }));
+    expect(meta.setAdStatus).toHaveBeenCalledWith(expect.anything(), ad?.metaAdId, "ACTIVE");
 
     meta.createBoostCreative.mockClear();
     await runReelsAutoBoostTick();

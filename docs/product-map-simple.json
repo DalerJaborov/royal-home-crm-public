@@ -16,10 +16,10 @@
   "paths": 831,
   "cron": 176,
   "jobs": 40,
-  "conditions": 4761,
-  "untranslatedUnique": 582,
-  "untranslatedTotal": 729,
-  "partialUnique": 1267,
+  "conditions": 4767,
+  "untranslatedUnique": 587,
+  "untranslatedTotal": 734,
+  "partialUnique": 1268,
   "translatedShare": 85
  },
  "untranslated": [
@@ -205,6 +205,8 @@
   "(\"optedOutAt\" in conv && conv.optedOutAt) || await initiativeOptedOut(isTelegram ? { clientId: \"clientId\" in …",
   "(after?.kind ?? client.kind) === \"OTHER\"",
   "(await advanceNewcomer(row.agentId, { now, nudge: true })) === \"in_groups\"",
+  "(await countLiveReelAds(tx, property.id)) > 0",
+  "(await countStoppingReelAds(next)) > 0",
   "(await markNotInRegistry(property.id, req.agent!.id)) === 0",
   "(await postToTeamGroup({ kind, dedupKey: `deal:${d.id}`, html, image, stickerFileId: await sticker(), voiceTe…",
   "(await prisma.deal.count({ where: { propertyId: existing.id } })) > 0",
@@ -237,6 +239,7 @@
   "Date.now() >= expires",
   "Date.now() >= expiresAt",
   "EMBEDDING_RELEVANT_FIELDS.some((f) => data[f] !== undefined)",
+  "Object.keys(controlPatch).length > 0",
   "Object.keys(data).length === 0",
   "Object.keys(extraPostIds).length > 0",
   "[\"giphyApiKey\", \"shabnamStickerSets\"].some((k) => Object.prototype.hasOwnProperty.call(req.body ?? {}, k)) &&…",
@@ -484,6 +487,7 @@
   "parsed.data.voiceId && !config.voices.some((v) => v.id === parsed.data.voiceId)",
   "part.attempts[0]?.outcome !== \"REJECTED\"",
   "parts.ok + parts.failed",
+  "patch.adSetId !== undefined && current.adSetId && patch.adSetId !== current.adSetId",
   "path.dirname(path.resolve(full)) !== path.resolve(dir)",
   "path.dirname(path.resolve(full)) !== privateDirPath()",
   "payload.mp3Ladder === true && shouldWaitForCompressedRecording(relative, callEndedAtMs(search, payload.durati…",
@@ -509,6 +513,7 @@
   "property.videoMasterStorageKey && !await localVideoDelete(property.videoMasterStorageKey)",
   "propertyOwnerAgentId(property) !== req.agent!.id && !can(req, \"properties.editForeign\")",
   "propertyOwnerAgentId(property) === toAgentId",
+  "purge && \"liveAd\" in purge",
   "pushEndpointAllowlistEnabled() && !isAllowedPushEndpoint(endpoint)",
   "q && tokens.length >= SEMANTIC_LIST_MIN_WORDS && total === 0 && pageNum === 1 && (await automationSwitchOn(\"c…",
   "r.createdAt.getTime() > Date.now() - 60_000",
@@ -43276,6 +43281,19 @@
      ]
     },
     {
+     "t": "если есть ad still вживую",
+     "k": "if",
+     "a": [],
+     "c": [
+      {
+       "t": "отказ: такое уже есть",
+       "k": "do",
+       "a": [],
+       "c": []
+      }
+     ]
+    },
+    {
      "t": "если open showings количество не меньше open showings per объект предел",
      "k": "if",
      "a": [],
@@ -43301,6 +43319,13 @@
        "k": "if",
        "a": [],
        "c": []
+      },
+      {
+       "t": "если (await countLiveReelAds(tx, property.id)) > 0",
+       "k": "if",
+       "a": [],
+       "c": [],
+       "raw": "(await countLiveReelAds(tx, property.id)) > 0"
       },
       {
        "t": "если narration.some(version => version.status === \"GENERATING\")",
@@ -43341,6 +43366,20 @@
        "c": []
       }
      ]
+    },
+    {
+     "t": "если purge && \"liveAd\" in purge",
+     "k": "if",
+     "a": [],
+     "c": [
+      {
+       "t": "отказ: такое уже есть",
+       "k": "do",
+       "a": [],
+       "c": []
+      }
+     ],
+     "raw": "purge && \"liveAd\" in purge"
     },
     {
      "t": "если нет: purge",
@@ -68685,10 +68724,71 @@
      ]
     },
     {
+     "t": "если есть raises предел и permissions не содержит «finance.manage»",
+     "k": "if",
+     "a": [],
+     "c": [
+      {
+       "t": "отказ: не хватает прав: «Поднять потолок трат на рекламу роликов может только директор»",
+       "k": "do",
+       "a": [],
+       "c": []
+      }
+     ]
+    },
+    {
+     "t": "если Object.keys(controlPatch).length > 0",
+     "k": "if",
+     "a": [],
+     "c": [],
+     "raw": "Object.keys(controlPatch).length > 0"
+    },
+    {
+     "t": "если patch.adSetId !== undefined && current.adSetId && patch.adSetId !== current.adSetId",
+     "k": "if",
+     "a": [],
+     "c": [
+      {
+       "t": "меняет: reel auto boost ad",
+       "k": "do",
+       "a": [],
+       "c": []
+      }
+     ],
+     "raw": "patch.adSetId !== undefined && current.adSetId && patch.adSetId !== current.adSetId"
+    },
+    {
      "t": "меняет: настройки",
      "k": "do",
      "a": [],
      "c": []
+    },
+    {
+     "t": "пробует сделать",
+     "k": "try",
+     "a": [],
+     "c": [
+      {
+       "t": "если (await countStoppingReelAds(next)) > 0",
+       "k": "if",
+       "a": [],
+       "c": [],
+       "raw": "(await countStoppingReelAds(next)) > 0"
+      }
+     ]
+    },
+    {
+     "t": "если не получилось",
+     "k": "catch",
+     "a": [],
+     "c": [
+      {
+       "t": "запись в журнал ошибок",
+       "k": "do",
+       "a": [],
+       "c": []
+      }
+     ]
     },
     {
      "t": "всё хорошо, отвечает данными",
@@ -79972,27 +80072,7 @@
      "t": "пробует сделать",
      "k": "try",
      "a": [],
-     "c": [
-      {
-       "t": "внутри этого шага",
-       "k": "do",
-       "a": [],
-       "c": [
-        {
-         "t": "если есть tick идёт сейчас",
-         "k": "if",
-         "a": [],
-         "c": []
-        },
-        {
-         "t": "пробует сделать",
-         "k": "try",
-         "a": [],
-         "c": []
-        }
-       ]
-      }
-     ]
+     "c": []
     },
     {
      "t": "если не получилось",

@@ -41,6 +41,7 @@ import { logSystemError } from "../../lib/systemError.js";
 import { detachPurgedPropertyFromAutoMatch } from "../../lib/autoMatchHistory.js";
 import { logAgentAudit, logAudit } from "../../lib/audit.js";
 import { detachPropertyFromAds } from "../../lib/ads/adAllocation.js";
+import { countLiveReelAds, REEL_AD_STILL_LIVE, stopReelAdsBeforePurge } from "../../lib/ads/reelsAutoBoostStop.js";
 import { applySellerPhoneFix, planOwnerPhoneChange, type OwnerPhonePlan } from "../../lib/propertyOwnerRelink.js";
 import { removeMessagePhoto } from "../../lib/messagePhoto.js";
 import { addFreeExtraPhones, findPhoneOwners, phoneTail } from "../../lib/clientPhones.js";
@@ -1777,6 +1778,10 @@ crudRouter.delete("/:id/permanent", requireAuth, requirePermission("properties.p
     return res.status(409).json({ error: "У объекта есть сделки — удалить навсегда нельзя" });
   }
 
+  // Реклама ролика (25.12.2026): строка объявления уходит каскадом, поэтому сначала пауза в Meta.
+  const adStillLive = await stopReelAdsBeforePurge(property.id);
+  if (adStillLive) return res.status(409).json({ error: adStillLive });
+
   /**
    * ЗАДАЧА С ПОКАЗОМ ПО УДАЛЁННОМУ ОБЪЕКТУ (07.09.2026, разведка «осиротевшие
    * спутники»). Interaction.propertyId ниже нулится у ВСЕХ записей — история,
@@ -1815,6 +1820,7 @@ crudRouter.delete("/:id/permanent", requireAuth, requirePermission("properties.p
     await tx.$queryRaw`SELECT id FROM "Property" WHERE id = ${property.id} FOR UPDATE`;
     const current = await tx.property.findUnique({ where: { id: property.id }, select: { deletedAt: true, _count: { select: { deals: true } } } });
     if (!current?.deletedAt || current._count.deals > 0) return null;
+    if ((await countLiveReelAds(tx, property.id)) > 0) return { liveAd: true as const };
     const narration = await tx.propertyNarrationVersion.findMany({ where: { propertyId: property.id }, select: { id: true, status: true } });
     if (narration.some(version => version.status === "GENERATING")) return null;
     /**
@@ -1850,6 +1856,7 @@ crudRouter.delete("/:id/permanent", requireAuth, requirePermission("properties.p
     await tx.property.delete({ where: { id: property.id } });
     return { detached, narrationIds: narration.map(version => version.id) };
   });
+  if (purge && "liveAd" in purge) return res.status(409).json({ error: REEL_AD_STILL_LIVE });
   if (!purge) return res.status(409).json({ error: "Объект изменился или озвучка ещё генерируется. Обновите карточку перед удалением." });
   await removePurgedNarrationAudio(property.id, purge.narrationIds);
   // Ролик без голоса (11.11.2026) — в том же закрытом хранилище, ссылка уходит вместе с объектом.

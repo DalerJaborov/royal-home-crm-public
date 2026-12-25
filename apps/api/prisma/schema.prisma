@@ -11926,6 +11926,14 @@ model ReelAutoBoostAd {
   conversations    Int?
   /// Сколько раз пытались создать объявление (FAILED повторяется не чаще раза в 6 часов, до 3 раз).
   attempts         Int                 @default(0)
+  /// Группа объявлений, в которой живёт объявление: при смене группы старые встают на паузу (25.12.2026).
+  metaAdSetId       String?
+  /// ACTIVE записан, а «включено» от Meta ещё не подтверждено: обрыв здесь, следующий проход ставит на паузу.
+  activationPending Boolean             @default(false)
+  /// Просили поставить на паузу, Meta не подтвердила: объявление ещё может тратить деньги.
+  stopRequestedAt   DateTime?
+  /// Пауза только из-за потолка трат: на следующий день может включиться снова.
+  pausedByCap       Boolean             @default(false)
   createdAt        DateTime            @default(now())
   updatedAt        DateTime            @updatedAt
   lastCheckedAt    DateTime?
@@ -11934,6 +11942,28 @@ model ReelAutoBoostAd {
   @@index([propertyId])
 }
 
+
+/// ДЕНЬГИ АВТОПРОДВИЖЕНИЯ (25.12.2026, lib/ads/reelsAutoBoostControl.ts): потолки трат и итог
+/// последнего прохода. Одна строка «singleton»; отдельная таблица, чтобы не растить Settings.
+model ReelAutoBoostControl {
+  id                        String    @id @default("singleton")
+  /// Потолок трат на всё автопродвижение, доллары: в день и в месяц (сутки кабинета Meta).
+  dailyCapUsd               Decimal   @default(10) @db.Decimal(10, 2)
+  monthlyCapUsd             Decimal   @default(100) @db.Decimal(10, 2)
+  /// Сколько объявлений включается за один проход.
+  maxNewPerRun              Int       @default(2)
+  /// Одна начатая переписка дороже этого: пауза.
+  maxCostPerConversationUsd Decimal   @default(4) @db.Decimal(10, 2)
+  /// Последний проход боевого режима; note: почему новых не создаёт (null: всё в порядке).
+  lastRunAt                 DateTime?
+  lastRunNote               String?   @db.VarChar(500)
+  /// Последние прочитанные у Meta траты всего автопродвижения.
+  spentTodayUsd             Decimal?  @db.Decimal(12, 2)
+  spentMonthUsd             Decimal?  @db.Decimal(12, 2)
+  spendReadAt               DateTime?
+  adSetDailyBudgetUsd       Decimal?  @db.Decimal(12, 2)
+  updatedAt                 DateTime  @default(now()) @updatedAt
+}
 
 /// Private investigation workspace; signals never equal a finding of guilt.
 model InvestigationCase {

@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **831**. Развилок в самих путях: **2629**; вместе с задачами по расписанию и фоновыми заданиями — **4800**. Модулей: **93**.
+Путей: **831**. Развилок в самих путях: **2636**; вместе с задачами по расписанию и фоновыми заданиями — **4806**. Модулей: **93**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -69,10 +69,26 @@
 - если touchesLive && !req.agent?.permissions.has("finance.manage")
   - return res.status(403).json({ error: "Боевой режим автопродвижения включает только директор" });
     · ответ 403 — «Боевой режим автопродвижения включает только директор»
+- если raisesLimit && !req.agent?.permissions.has("finance.manage")
+  - return res.status(403).json({ error: "Поднять потолок трат на рекламу роликов может только директор" });
+    · ответ 403 — «Поднять потолок трат на рекламу роликов может только директор»
+- если Object.keys(controlPatch).length > 0
+  - await saveControl(controlPatch);
+    · зовёт saveControl()
+- если patch.adSetId !== undefined && current.adSetId && patch.adSetId !== current.adSetId
+  - await prisma.reelAutoBoostAd.updateMany({ where: { metaAdSetId: null, metaAdId: { not: null } }, data: { meta…
+    · меняет в базе: reelAutoBoostAd
 - await prisma.settings.update({ where: { id: "singleton" }, data: { ...(patch.enabled !== undefined && { reels…
   · меняет в базе: settings
 - logAudit(req, "SETTINGS_UPDATE", "Settings", "singleton", { reelsAutoBoost: patch });
   · зовёт logAudit()
+- пробует
+  - если (await countStoppingReelAds(next)) > 0
+    - await stopReelAdsAfterSettingsChange();
+      · зовёт stopReelAdsAfterSettingsChange()
+- если сорвалось
+  - await logSystemError("ads", `Автопродвижение роликов: остановка после смены настроек прервалась — ${describeE…
+    · запись в журнал ошибок
 - res.json(await buildOverview(can(req, "properties.viewOwners")));
   · ответ 200
 
@@ -11789,6 +11805,11 @@
 - если property._count.deals > 0
   - return res.status(409).json({ error: "У объекта есть сделки — удалить навсегда нельзя" });
     · ответ 409 — «У объекта есть сделки — удалить навсегда нельзя»
+- const adStillLive = await stopReelAdsBeforePurge(property.id);
+  · зовёт stopReelAdsBeforePurge()
+- если adStillLive
+  - return res.status(409).json({ error: adStillLive });
+    · ответ 409
 - const openShowings = await prisma.interaction.findMany({ where: { propertyId: property.id, nextAction: { not:…
   · читает в базе: interaction
 - если openShowings.length >= OPEN_SHOWINGS_PER_PROPERTY_CAP
@@ -11810,6 +11831,9 @@
   - если !current?.deletedAt || current._count.deals > 0
     - return null;
       · дословно из кода
+  - если (await countLiveReelAds(tx, property.id)) > 0
+    - return { liveAd: true as const };
+      · дословно из кода
   - const narration = await tx.propertyNarrationVersion.findMany({ where: { propertyId: property.id }, select: { …
     · читает в базе: propertyNarrationVersion
   - если narration.some(version => version.status === "GENERATING")
@@ -11828,6 +11852,9 @@
     · зовёт detachPropertyFromAds()
   - await tx.property.delete({ where: { id: property.id } });
     · удаляет в базе: property
+- если purge && "liveAd" in purge
+  - return res.status(409).json({ error: REEL_AD_STILL_LIVE });
+    · ответ 409
 - если !purge
   - return res.status(409).json({ error: "Объект изменился или озвучка ещё генерируется. Обновите карточку перед …
     · ответ 409 — «Объект изменился или озвучка ещё генерируется. Обновите карточку…»
@@ -26342,15 +26369,8 @@
 - пробует
   - await runReelsAutoBoostGuarded();
     · зовёт runReelsAutoBoostGuarded()
-    - если tickRunning
-      - return null;
-        · дословно из кода
-    - пробует
-      - return await runReelsAutoBoostTick();
-        · зовёт runReelsAutoBoostTick()
-    - в любом случае
-      - tickRunning = false;
-        · дословно из кода
+    - const got = await withReelAdsLock(()
+      · зовёт withReelAdsLock()
 - если сорвалось
   - reportCronTickError("Ошибка автопродвижения роликов", err);
     · зовёт reportCronTickError()

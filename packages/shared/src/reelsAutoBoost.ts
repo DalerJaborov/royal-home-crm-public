@@ -33,7 +33,26 @@ export const REELS_AUTOBOOST_DEFAULTS = {
   maxAgeDays: 10,
   stopLossSpendUsd: 4,
   ctaType: "WHATSAPP_MESSAGE" as ReelsAutoBoostCtaType,
+  /** Потолок трат на всё автопродвижение, доллары (25.12.2026). */
+  dailyCapUsd: 10,
+  monthlyCapUsd: 100,
+  /** Сколько объявлений включается за один проход. */
+  maxNewPerRun: 2,
+  /** Одна начатая переписка дороже этого: пауза. */
+  maxCostPerConversationUsd: 4,
 } as const;
+
+/**
+ * Настройки, которые держат деньги: ПОДНЯТЬ их может только директор, в любом режиме
+ * (иначе потолок подняли бы в пробном режиме, а включили бы уже с ним). Опустить может
+ * каждый, кто ведёт рекламу.
+ */
+export const REELS_AUTOBOOST_MONEY_LIMITS = [
+  "dailyCapUsd",
+  "monthlyCapUsd",
+  "maxNewPerRun",
+  "maxCostPerConversationUsd",
+] as const satisfies ReadonlyArray<keyof ReelsAutoBoostSettings>;
 
 export const REELS_AUTOBOOST_STATUSES = ["PLANNED", "ACTIVE", "PAUSED", "FAILED", "SKIPPED"] as const;
 export type ReelsAutoBoostStatus = (typeof REELS_AUTOBOOST_STATUSES)[number];
@@ -54,6 +73,11 @@ export const reelsAutoBoostSettingsPatchSchema = z
     maxAgeDays: z.number().int().min(1).max(60),
     stopLossSpendUsd: z.number().min(0).max(1000),
     ctaType: z.enum(REELS_AUTOBOOST_CTA_TYPES),
+    // Нуля («без потолка») нет намеренно: потолок трат выключить нельзя, только поменять.
+    dailyCapUsd: z.number().min(1).max(1000),
+    monthlyCapUsd: z.number().min(1).max(30_000),
+    maxNewPerRun: z.number().int().min(1).max(20),
+    maxCostPerConversationUsd: z.number().min(0.5).max(1000),
   })
   .partial()
   .strict();
@@ -68,6 +92,24 @@ export interface ReelsAutoBoostSettings {
   maxAgeDays: number;
   stopLossSpendUsd: number;
   ctaType: ReelsAutoBoostCtaType;
+  dailyCapUsd: number;
+  monthlyCapUsd: number;
+  maxNewPerRun: number;
+  maxCostPerConversationUsd: number;
+}
+
+/** Деньги и итог последнего прохода боевого режима. null: ещё не читали. */
+export interface ReelsAutoBoostHealth {
+  lastRunAt: string | null;
+  /** Почему автопродвижение не работает или не создаёт новых; null: причин нет. */
+  problem: string | null;
+  spentTodayUsd: number | null;
+  spentMonthUsd: number | null;
+  spendReadAt: string | null;
+  /** Дневной бюджет группы объявлений в Meta. */
+  adSetDailyBudgetUsd: number | null;
+  /** Сколько объявлений ещё останавливаем: Meta паузу не подтвердила. */
+  stopping: number;
 }
 
 /** Строка журнала решений для сайта. */
@@ -88,6 +130,7 @@ export interface ReelsAutoBoostRow {
 
 export interface ReelsAutoBoostOverview {
   settings: ReelsAutoBoostSettings;
+  health: ReelsAutoBoostHealth;
   /** Сколько роликов сейчас продвигается (ACTIVE) и сколько запланировано пробным режимом (PLANNED). */
   counts: Record<ReelsAutoBoostStatus, number>;
   rows: ReelsAutoBoostRow[];
