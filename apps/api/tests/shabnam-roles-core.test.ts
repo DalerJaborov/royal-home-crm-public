@@ -160,6 +160,20 @@ describe("итог дня", () => {
     expect(aiSignsIn(text.replace(/<[^>]+>/g, ""))).toEqual([]);
   });
 
+  it("итог разбит на блоки с заголовками, одна строка — одна цифра", () => {
+    const text = dailyRecapText({
+      day: "2026-12-25", newClients: 5, showingsDone: 2, showingsTomorrow: 3, dealsClosed: [], calls: 40, rated: 12, avgScore: 57,
+      bestCaller: { name: "Агент <А>", avg: 80, n: 3 }, weakestSkill: "приветствие", staleProperties: 7, adSpendTjs: 164, adConversations: 28,
+    });
+    const blocks = text.split("\n\n");
+    expect(blocks.map((b) => b.split("\n")[0])).toEqual([
+      "📊 <b>Итог дня, 2026-12-25</b>", "👥 <b>Клиенты</b>", "📞 <b>Звонки</b>", "🏠 <b>Объекты</b>", "📣 <b>Реклама</b>",
+    ]);
+    expect(blocks[4]).toBe("📣 <b>Реклама</b>\n• Потрачено: 164 с.\n• Переписок: 28\n• Одна переписка: примерно 6 с.");
+    expect(text).toContain("Агент &lt;А&gt;");
+    expect(text.length).toBeLessThan(1024);
+  });
+
   it("тихий день — одна честная строка", () => {
     const text = dailyRecapText({
       day: "28.11.2026", newClients: 0, showingsDone: 0, showingsTomorrow: 2, dealsClosed: [], calls: 0, rated: 0, avgScore: null,

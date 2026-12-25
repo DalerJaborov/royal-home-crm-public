@@ -56,14 +56,14 @@ export function coachText(calls: CoachCall[]): string {
     const good = keys.filter((k) => c.flags[k]).map((k) => GOOD[k]);
     const miss = keys.filter((k) => !c.flags[k]).map((k) => MISS[k]);
     const who = c.clientCode ? `Звонок с ${c.clientCode}` : "Звонок";
-    const lines = [`<b>${who}</b>, балл ${c.score} из 100.`];
-    if (good.length) lines.push(`Хорошо: ${good.slice(0, 2).join(", ")}.`);
-    if (miss.length) lines.push(`Где потеряли: ${miss.slice(0, 2).join(", ")}.`);
-    lines.push(`Совет: ${escapeHtml(c.coaching)}`);
+    const lines = [`📞 <b>${who}</b>, балл ${c.score} из 100`];
+    if (good.length) lines.push(`👍 Хорошо: ${good.slice(0, 2).join(", ")}`);
+    if (miss.length) lines.push(`👀 Где потеряли: ${miss.slice(0, 2).join(", ")}`);
+    lines.push(`💡 Совет: ${escapeHtml(c.coaching)}`);
     return lines.join("\n");
   });
   const head = calls.length > 1 ? `Разобрала ваши звонки, их ${calls.length}. Коротко по главному.` : "Послушала ваш звонок, вот что заметила.";
-  const tail = calls.length > 3 ? `\nОстальные ${calls.length - 3} покажу, если спросите «разбери мои звонки».` : "";
+  const tail = calls.length > 3 ? `\n\nОстальные ${calls.length - 3} покажу, если спросите «разбери мои звонки».` : "";
   return plainHumanText([head, ...parts].join("\n\n") + tail);
 }
 

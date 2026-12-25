@@ -5,7 +5,7 @@ import { escapeHtml } from "../../telegram/assistantReply.js";
 import { sendStaffNotice } from "../../telegram/staffNotice.js";
 import { automationSwitchOn } from "../automationSwitches.js";
 import { dushanbeDateString } from "../dushanbeTime.js";
-import { plainHumanText } from "./plainText.js";
+import { noticeBlock, noticeBlocks, plainHumanText } from "./plainText.js";
 import { subscribersOf } from "./subscriptions.js";
 
 /**
@@ -84,14 +84,13 @@ export async function collectLostClients(now = new Date()): Promise<LostSummary>
 export function lostClientsText(s: LostSummary): string {
   if (s.total === 0) return plainHumanText(`Разбор недели ${s.from}–${s.to}: потерянных клиентов нет. Так держать.`);
   const steps = (Object.keys(s.bySteps) as LostStep[]).filter((k) => s.bySteps[k] > 0).sort((a, b) => s.bySteps[b] - s.bySteps[a]);
-  const lines = [
-    `<b>Кого потеряли за неделю</b> (${s.from}–${s.to}): ${s.total}.`,
-    `На каком шаге: ${steps.map((k) => `${STEP_LABEL[k]} ${s.bySteps[k]}`).join(", ")}.`,
-    `У кого чаще: ${s.byAgent.map((a) => `${escapeHtml(a.name)} ${a.n}`).join(", ")}.`,
-  ];
-  if (s.topReasons.length) lines.push(`Что говорили клиенты: ${s.topReasons.map((r) => `${escapeHtml(r.text)} (${r.n})`).join(", ")}.`);
-  lines.push(ADVICE[steps[0]!]);
-  return plainHumanText(lines.join("\n"));
+  return noticeBlocks([
+    `📉 <b>Кого потеряли за неделю: ${s.total}</b>\n${s.from}–${s.to}`,
+    noticeBlock("🪜", "На каком шаге", steps.map((k) => `${STEP_LABEL[k]} ${s.bySteps[k]}`)),
+    noticeBlock("👤", "У кого чаще", s.byAgent.map((a) => `${escapeHtml(a.name)}: ${a.n}`)),
+    noticeBlock("💬", "Что говорили клиенты", s.topReasons.map((r) => `${escapeHtml(r.text)} (${r.n})`)),
+    `💡 ${ADVICE[steps[0]!]}`,
+  ]);
 }
 
 export async function sendLostClientsReport(now = new Date()): Promise<number> {

@@ -9,7 +9,7 @@ import { automationSwitchOn } from "../automationSwitches.js";
 import { dushanbeDateString, dushanbeDayRange } from "../dushanbeTime.js";
 import { logSystemError } from "../systemError.js";
 import { pickVariant, renderCard } from "./card.js";
-import { fmtNum, plainHumanText } from "./plainText.js";
+import { fmtNum, noticeBlock, noticeBlocks, plainHumanText } from "./plainText.js";
 import { subscribersOf } from "./subscriptions.js";
 import { heldShowingsWhere, upcomingShowingsWhere } from "../conductedShowing.js";
 
@@ -68,7 +68,7 @@ export async function collectDailyRecap(now = new Date()): Promise<DailyRecapNum
     prisma.property.count({
       where: { status: "AVAILABLE", deletedAt: null, createdAt: { lt: staleSince }, interactions: { none: heldShowingsWhere({ gte: staleSince }, now) } },
     }),
-    buildAdSpendReport({ from: start, to: end }).catch(() => null),
+    buildAdSpendReport({ from: start, to: start }).catch(() => null),
   ]);
   const byAgent = new Map<string, { name: string; n: number; sum: number }>();
   for (const a of analyses) {
@@ -101,30 +101,33 @@ export async function collectDailyRecap(now = new Date()): Promise<DailyRecapNum
   };
 }
 
-/** Текст итога: коротко, как человек в мессенджере. Пустой день — честно одной строкой. */
+/** Текст итога: блоками, одна строка — одна цифра. Пустой день — честно одной строкой. */
 export function dailyRecapText(n: DailyRecapNumbers): string {
-  const lines: string[] = [];
   const quiet = n.newClients + n.showingsDone + n.dealsClosed.length + n.calls === 0;
   if (quiet) return plainHumanText(`Итог дня ${n.day}: тихо, ни заявок, ни показов, ни звонков в CRM. Завтра показов: ${n.showingsTomorrow}.`);
-  lines.push(`<b>Итог дня, ${n.day}</b>`);
-  lines.push(`Новых заявок ${n.newClients}, показов ${n.showingsDone}, на завтра запланировано ${n.showingsTomorrow}.`);
-  if (n.dealsClosed.length) {
-    lines.push(`Сделки: ${n.dealsClosed.map((d) => `${d.property} (${escapeHtml(d.agent)})`).join(", ")}. Это главное за день.`);
-  }
-  if (n.calls) {
-    let calls = `Звонков ${n.calls}`;
-    if (n.avgScore != null) calls += `, ИИ оценил ${n.rated}, средний балл ${n.avgScore} из 100`;
-    lines.push(`${calls}.`);
-    if (n.bestCaller) lines.push(`Лучше всех звонил(а) ${escapeHtml(n.bestCaller.name)}: ${n.bestCaller.avg} в среднем за ${n.bestCaller.n} звонка.`);
-    if (n.weakestSkill) lines.push(`Слабое место команды сегодня: ${n.weakestSkill}.`);
-  }
-  if (n.staleProperties) lines.push(`Без показов ${STALE_PROPERTY_DAYS}+ дней: ${n.staleProperties} объектов. Могу назвать каждый.`);
-  if (n.adSpendTjs > 0) {
-    lines.push(n.adConversations > 0
-      ? `Реклама: ${fmtNum(n.adSpendTjs)} с., переписок ${n.adConversations}, примерно ${fmtNum(n.adSpendTjs / n.adConversations)} с. за переписку.`
-      : `Реклама потратила ${fmtNum(n.adSpendTjs)} с. и пока без переписок.`);
-  }
-  return plainHumanText(lines.join("\n"));
+  return noticeBlocks([
+    `📊 <b>Итог дня, ${n.day}</b>`,
+    noticeBlock("🤝", "Сделки", n.dealsClosed.map((d) => `${d.property}, ${escapeHtml(d.agent)}`)),
+    noticeBlock("👥", "Клиенты", [
+      `Новых заявок: ${n.newClients}`,
+      `Показов сегодня: ${n.showingsDone}`,
+      `Показов на завтра: ${n.showingsTomorrow}`,
+    ]),
+    n.calls > 0 && noticeBlock("📞", "Звонки", [
+      `Всего: ${n.calls}`,
+      n.avgScore != null && `Средний балл: ${n.avgScore} из 100, оценено ${n.rated}`,
+      n.bestCaller && `Лучше всех: ${escapeHtml(n.bestCaller.name)}, балл ${n.bestCaller.avg}, звонков ${n.bestCaller.n}`,
+      n.weakestSkill && `Слабое место: ${n.weakestSkill}`,
+    ]),
+    n.staleProperties > 0 && noticeBlock("🏠", "Объекты", [
+      `Без показов ${STALE_PROPERTY_DAYS}+ дней: ${n.staleProperties}. Спросите, назову каждый`,
+    ]),
+    n.adSpendTjs > 0 && noticeBlock("📣", "Реклама", [
+      `Потрачено: ${fmtNum(n.adSpendTjs)} с.`,
+      n.adConversations > 0 ? `Переписок: ${n.adConversations}` : "Переписок пока нет",
+      n.adConversations > 0 && `Одна переписка: примерно ${fmtNum(n.adSpendTjs / n.adConversations)} с.`,
+    ]),
+  ]);
 }
 
 export async function sendDailyRecap(now = new Date()): Promise<{ sent: number; recipients: number }> {

@@ -10,7 +10,7 @@ import { dushanbeTimeString } from "../dushanbeTime.js";
 import { buyerWantsFromCriteria, describeBuyerCriteria } from "../market/buyerMatch.js";
 import { findOverpricedPropertiesCached } from "../market/overpriced.js";
 import { hasExactTime } from "../meetingReminders.js";
-import { plainHumanText } from "./plainText.js";
+import { noticeBlocks } from "./plainText.js";
 import { isSubscribed } from "./subscriptions.js";
 import { hidePhonesCompletely } from "../phoneTextMask.js";
 
@@ -51,18 +51,18 @@ export async function runShowingBriefs(now = new Date()): Promise<number> {
     if (!client) continue;
     const wants = describeBuyerCriteria(await buyerWantsFromCriteria(currentBuyerMatchingCriteria(client))).join(", ");
     const lines = [
-      `<b>Через час показ</b>, в ${dushanbeTimeString(s.nextActionDate)}: ${formatClientCode(client.shortId, client.kind)}${property ? `, ${formatPropertyCode(property.shortId)} «${escapeHtml(hidePhonesCompletely(property.title))}»` : ""}.`,
+      `⏰ <b>Через час показ</b>, в ${dushanbeTimeString(s.nextActionDate)}: ${formatClientCode(client.shortId, client.kind)}${property ? `, ${formatPropertyCode(property.shortId)} «${escapeHtml(hidePhonesCompletely(property.title))}»` : ""}.`,
     ];
-    if (wants) lines.push(`Хотел(а): ${escapeHtml(wants)}.`);
+    if (wants) lines.push(`🔎 Хотел(а): ${escapeHtml(wants)}.`);
     const seenCodes = seen.map((x) => (x.property ? formatPropertyCode(x.property.shortId) : null)).filter(Boolean);
-    lines.push(seenCodes.length ? `Уже смотрел(а): ${seenCodes.join(", ")}.` : "Это первый показ у клиента.");
+    lines.push(seenCodes.length ? `🏠 Уже смотрел(а): ${seenCodes.join(", ")}.` : "🏠 Это первый показ у клиента.");
     const over = overpriced?.items.find((i) => i.propertyId === s.propertyId);
-    if (over) lines.push(`Цена объекта на ${over.diffPercent}% выше похожих объявлений (n = ${over.sampleSize}). Будьте готовы к торгу.`);
+    if (over) lines.push(`💰 Цена объекта на ${over.diffPercent}% выше похожих объявлений (n = ${over.sampleSize}). Будьте готовы к торгу.`);
     const obj = [...new Set(objections.flatMap((o) => o.objections))].slice(0, 3);
-    if (obj.length) lines.push(`В звонках спрашивал(а) и сомневался(ась): ${escapeHtml(obj.join("; "))}.`);
+    if (obj.length) lines.push(`💬 В звонках спрашивал(а) и сомневался(ась): ${escapeHtml(obj.join("; "))}.`);
     const red = [...new Set(flags.flatMap((f) => f.redFlags))].slice(0, 3);
-    if (red.length) lines.push(`После прошлых показов смущало: ${escapeHtml(red.join("; "))}.`);
-    const html = plainHumanText(lines.join("\n"));
+    if (red.length) lines.push(`👀 После прошлых показов смущало: ${escapeHtml(red.join("; "))}.`);
+    const html = noticeBlocks(lines);
     if ((await sendStaffNotice({ agentId: s.agentId, kind: "shabnam_showing_brief", html, dedupKey: `shabnam-showing-brief:${s.id}`, subject: "Перед показом" })) === "sent") sent++;
   }
   return sent;

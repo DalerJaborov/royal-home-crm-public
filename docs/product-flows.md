@@ -27526,8 +27526,8 @@
     - если alerts.length
       - const day = dushanbeDateString(now);
         · зовёт dushanbeDateString()
-      - const text = plainHumanText([ `<b>Цена не по рынку, ${day}</b>`, above.length ? `Дороже рынка на ${PRICE_ALER…
-        · зовёт plainHumanText()
+      - const text = noticeBlocks([ `💰 <b>Цена не по рынку, ${day}</b>`, noticeBlock("📈", `Дороже рынка на ${PRICE_…
+        · зовёт noticeBlocks()
       - const listKey = summaryListKey(alerts);
         · зовёт summaryListKey()
       - const leaders = (await subscribersOf("price_watch")).filter((r)
@@ -27616,22 +27616,22 @@
           · переходит к следующему
       - const wants = describeBuyerCriteria(await buyerWantsFromCriteria(currentBuyerMatchingCriteria(client))).join(…
         · зовёт describeBuyerCriteria()
-      - const lines = [ `<b>Через час показ</b>, в ${dushanbeTimeString(s.nextActionDate)}: ${formatClientCode(client…
+      - const lines = [ `⏰ <b>Через час показ</b>, в ${dushanbeTimeString(s.nextActionDate)}: ${formatClientCode(clie…
         · зовёт dushanbeTimeString()
       - если wants
-        - lines.push(`Хотел(а): ${escapeHtml(wants)}.`);
+        - lines.push(`🔎 Хотел(а): ${escapeHtml(wants)}.`);
           · дословно из кода
       - если over
-        - lines.push(`Цена объекта на ${over.diffPercent}% выше похожих объявлений (n = ${over.sampleSize}). Будьте гот…
+        - lines.push(`💰 Цена объекта на ${over.diffPercent}% выше похожих объявлений (n = ${over.sampleSize}). Будьте …
           · дословно из кода
       - если obj.length
-        - lines.push(`В звонках спрашивал(а) и сомневался(ась): ${escapeHtml(obj.join("; "))}.`);
+        - lines.push(`💬 В звонках спрашивал(а) и сомневался(ась): ${escapeHtml(obj.join("; "))}.`);
           · дословно из кода
       - если red.length
-        - lines.push(`После прошлых показов смущало: ${escapeHtml(red.join("; "))}.`);
+        - lines.push(`👀 После прошлых показов смущало: ${escapeHtml(red.join("; "))}.`);
           · дословно из кода
-      - const html = plainHumanText(lines.join("\n"));
-        · зовёт plainHumanText()
+      - const html = noticeBlocks(lines);
+        · зовёт noticeBlocks()
       - если (await sendStaffNotice({ agentId: s.agentId, kind: "shabnam_showing_brief", html, dedupKey: `shabnam-showing-…
         - sent++;
           · дословно из кода
@@ -30232,6 +30232,8 @@
       - return 0;
         · дословно из кода
     - пробует
+      - const week1From = adSpendLastDays(7, new Date(now)).from;
+        · зовёт adSpendLastDays()
       - const money = await loadMoneyContext();
         · зовёт loadMoneyContext()
       - const [thisWeekRows, prevWeekRows] = await Promise.all([ prisma.adSpendDaily.groupBy({ by: ["currency"], wher…
