@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  capReason,
   decideReelsAutoBoost,
   FAILED_MAX_ATTEMPTS,
   FAILED_RETRY_AFTER_MS,
@@ -18,6 +19,10 @@ const rules = (over: Partial<ReelsAutoBoostRules> = {}): ReelsAutoBoostRules => 
   maxActive: 30,
   maxAgeDays: 10,
   stopLossSpendUsd: 4,
+  maxCostPerConversationUsd: 4,
+  adSetId: "set-1",
+  capReached: null,
+  starts: 100,
   ...over,
 });
 
@@ -133,8 +138,8 @@ describe("decideReelsAutoBoost — пауза", () => {
     it("не дотянул до порога → keep", () => {
       expect(decide([fact("a")], [rec("a", { spendUsd: 3.99, conversations: 0 })])[0].kind).toBe("keep");
     });
-    it("есть хотя бы одна переписка → keep", () => {
-      expect(decide([fact("a")], [rec("a", { spendUsd: 40, conversations: 1 })])[0].kind).toBe("keep");
+    it("переписки есть и не дороже предела → keep", () => {
+      expect(decide([fact("a")], [rec("a", { spendUsd: 40, conversations: 10 })])[0].kind).toBe("keep");
     });
     it("расход неизвестен (null) → keep", () => {
       expect(decide([fact("a")], [rec("a", { spendUsd: null, conversations: 0 })])[0].kind).toBe("keep");
@@ -207,5 +212,55 @@ describe("unfitReason", () => {
   });
   it("неизвестный статус не годится", () => {
     expect(unfitReason(fact("a", { status: "EDITING" }))).toMatch(/больше не в продаже/);
+  });
+});
+
+describe("decideReelsAutoBoost — деньги (25.12.2026)", () => {
+  it("переписка дороже предела → пауза, ровно на пределе → идёт", () => {
+    const facts = [fact("a"), fact("b")];
+    const out = decide(facts, [rec("a", { spendUsd: 4.01, conversations: 1 }), rec("b", { spendUsd: 8, conversations: 2 })]);
+    expect(out.find((x) => x.mediaId === "m-a")).toMatchObject({ kind: "pause", reason: expect.stringMatching(/одна переписка стоит 4\.01/) });
+    expect(out.find((x) => x.mediaId === "m-b")).toMatchObject({ kind: "keep" });
+  });
+
+  it("за проход включается не больше starts, самые свежие; не включённый никого не вытесняет", () => {
+    const facts = [fact("old", { publishedAt: daysAgo(5) }), fact("n1", { publishedAt: daysAgo(0.1) }), fact("n2", { publishedAt: daysAgo(0.2) }), fact("n3", { publishedAt: daysAgo(0.3) })];
+    const limited = decide(facts, [rec("old")], rules({ starts: 2, maxActive: 3 }));
+    expect(limited.filter((a) => a.kind === "create").map((a) => a.mediaId)).toEqual(["m-n1", "m-n2"]);
+    expect(limited.find((a) => a.mediaId === "m-old")?.kind).toBe("keep");
+    const blocked = decide(facts, [rec("old")], rules({ starts: 0, maxActive: 1 }));
+    expect(blocked).toEqual([expect.objectContaining({ kind: "keep", mediaId: "m-old" })]);
+  });
+
+  it("другая группа → пауза; пустая группа в настройках → тоже", () => {
+    const records = [rec("a", { adSetId: "set-0" })];
+    expect(decide([fact("a")], records)[0]).toMatchObject({ kind: "pause", reason: expect.stringMatching(/группа/) });
+    expect(decide([fact("a")], [rec("a", { adSetId: "set-1" })], rules({ adSetId: null }))[0]).toMatchObject({ kind: "pause" });
+  });
+
+  it("потолок ставит на паузу всех «до завтра» и новых не создаёт; потом такой ролик снова кандидат", () => {
+    const facts = [fact("a"), fact("b")];
+    const capped = decide(facts, [rec("a", { adSetId: "set-1" })], rules({ capReached: "потолок дня" }));
+    expect(capped).toEqual([expect.objectContaining({ kind: "pause", mediaId: "m-a", byCap: true })]);
+    const paused = rec("a", { status: "PAUSED", pausedByCap: true, adSetId: "set-1", spendUsd: 3, conversations: 1 });
+    expect(decide([fact("a")], [paused])).toEqual([expect.objectContaining({ kind: "create", mediaId: "m-a" })]);
+    // Обычная пауза окончательная; проданный, дорогой и чужой группы после потолка тоже не возвращаются.
+    expect(decide([fact("a")], [{ ...paused, pausedByCap: false }])).toEqual([]);
+    expect(decide([fact("a", { status: "SOLD" })], [paused])).toEqual([]);
+    expect(decide([fact("a")], [{ ...paused, spendUsd: 9 }])).toEqual([]);
+    expect(decide([fact("a")], [{ ...paused, adSetId: "set-0" }])).toEqual([]);
+  });
+
+  it("проданный при достигнутом потолке — пауза окончательная, а не «до завтра»", () => {
+    const out = decide([fact("a", { status: "SOLD" })], [rec("a")], rules({ capReached: "потолок дня" }));
+    expect(out[0]).toMatchObject({ kind: "pause", reason: "объект продан" });
+    expect(out[0]).not.toHaveProperty("byCap");
+  });
+
+  it("capReason: месяц важнее дня, граница включительно", () => {
+    const caps = { dailyCapUsd: 10, monthlyCapUsd: 100 };
+    expect(capReason({ spentTodayUsd: 9.99, spentMonthUsd: 99.99 }, caps)).toBeNull();
+    expect(capReason({ spentTodayUsd: 10, spentMonthUsd: 50 }, caps)).toMatch(/потолок дня/);
+    expect(capReason({ spentTodayUsd: 10, spentMonthUsd: 100 }, caps)).toMatch(/потолок месяца/);
   });
 });

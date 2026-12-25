@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **831**. Развилок в самих путях: **2629**; вместе с задачами по расписанию и фоновыми заданиями — **4800**. Модулей: **93**.
+Путей: **832**. Развилок в самих путях: **2639**; вместе с задачами по расписанию и фоновыми заданиями — **4809**. Модулей: **93**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -66,13 +66,26 @@
 - если next.enabled && !next.dryRun && !next.adSetId
   - return res.status(400).json({ error: "Для боевого режима укажите номер группы объявлений постоянной кампании …
     · ответ 400 — «Для боевого режима укажите номер группы объявлений постоянной…»
-- если touchesLive && !req.agent?.permissions.has("finance.manage")
-  - return res.status(403).json({ error: "Боевой режим автопродвижения включает только директор" });
-    · ответ 403 — «Боевой режим автопродвижения включает только директор»
+- если weakensReelsAutoBoostGuard(current, patch) && !isDirector
+  - return res.status(403).json({ error: "Включить боевой режим, сменить группу или ослабить защиту трат может то…
+    · ответ 403 — «Включить боевой режим, сменить группу или ослабить защиту трат может…»
+- если Object.keys(controlPatch).length > 0
+  - await saveControl(controlPatch);
+    · зовёт saveControl()
+- если patch.adSetId !== undefined && current.adSetId && patch.adSetId !== current.adSetId
+  - await prisma.reelAutoBoostAd.updateMany({ where: { metaAdSetId: null, metaAdId: { not: null } }, data: { meta…
+    · меняет в базе: reelAutoBoostAd
 - await prisma.settings.update({ where: { id: "singleton" }, data: { ...(patch.enabled !== undefined && { reels…
   · меняет в базе: settings
 - logAudit(req, "SETTINGS_UPDATE", "Settings", "singleton", { reelsAutoBoost: patch });
   · зовёт logAudit()
+- await forgetCapPauses(next);
+  · зовёт forgetCapPauses()
+- если (await countStoppingReelAds(next)) > 0
+  - const work = stopReelAdsAfterSettingsChange().then( ()
+    · запись в журнал ошибок
+  - await answerWithin(work, STOP_ANSWER_MS, undefined);
+    · зовёт answerWithin()
 - res.json(await buildOverview(can(req, "properties.viewOwners")));
   · ответ 200
 
@@ -11789,6 +11802,11 @@
 - если property._count.deals > 0
   - return res.status(409).json({ error: "У объекта есть сделки — удалить навсегда нельзя" });
     · ответ 409 — «У объекта есть сделки — удалить навсегда нельзя»
+- const adStillLive = await stopReelAdsBeforePurge(property.id);
+  · зовёт stopReelAdsBeforePurge()
+- если adStillLive
+  - return res.status(409).json(adStillLive);
+    · ответ 409
 - const openShowings = await prisma.interaction.findMany({ where: { propertyId: property.id, nextAction: { not:…
   · читает в базе: interaction
 - если openShowings.length >= OPEN_SHOWINGS_PER_PROPERTY_CAP
@@ -11810,6 +11828,9 @@
   - если !current?.deletedAt || current._count.deals > 0
     - return null;
       · дословно из кода
+  - если (await countLiveReelAds(tx, property.id)) > 0
+    - return { liveAd: true as const };
+      · дословно из кода
   - const narration = await tx.propertyNarrationVersion.findMany({ where: { propertyId: property.id }, select: { …
     · читает в базе: propertyNarrationVersion
   - если narration.some(version => version.status === "GENERATING")
@@ -11828,6 +11849,9 @@
     · зовёт detachPropertyFromAds()
   - await tx.property.delete({ where: { id: property.id } });
     · удаляет в базе: property
+- если purge && "liveAd" in purge
+  - return res.status(409).json({ error: REEL_AD_STILL_LIVE, code: REEL_AD_LIVE_CODE });
+    · ответ 409
 - если !purge
   - return res.status(409).json({ error: "Объект изменился или озвучка ещё генерируется. Обновите карточку перед …
     · ответ 409 — «Объект изменился или озвучка ещё генерируется. Обновите карточку…»
@@ -12365,6 +12389,29 @@
     · ответ 409
 - logAudit(req, "PROPERTY_PUBLISHED_NOW", "Property", req.params.id);
   · зовёт logAudit()
+- res.json({ ok: true });
+  · ответ 200
+
+### POST /api/v1/properties/:id/reel-ad-stopped
+
+`apps/api/src/routes/properties/crud.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, есть право: properties.purge
+
+- если req.agent!.role !== "DIRECTOR" && req.agent!.role !== "ADMIN"
+  - return res.status(403).json({ error: "Подтвердить остановку рекламы может только директор" });
+    · ответ 403 — «Подтвердить остановку рекламы может только директор»
+- const property = await prisma.property.findUnique({ where: { id: req.params.id }, select: { id: true, shortId…
+  · читает в базе: property
+- если !property?.deletedAt
+  - return res.status(404).json({ error: "Объект не найден в корзине" });
+    · ответ 404 — «Объект не найден в корзине»
+- const metaAdIds = await confirmReelAdsStoppedByHand(property.id);
+  · зовёт confirmReelAdsStoppedByHand()
+- если !metaAdIds
+  - return res.status(409).json({ error: "Объявление ещё идёт, остановите его в Ads Manager", code: REEL_AD_LIVE_…
+    · ответ 409 — «Объявление ещё идёт, остановите его в Ads Manager»
+- если metaAdIds.length > 0
+  - logAudit(req, "REEL_AD_STOPPED_BY_HAND", "Property", property.id, { shortId: property.shortId, metaAdIds });
+    · зовёт logAudit()
 - res.json({ ok: true });
   · ответ 200
 
@@ -26342,15 +26389,8 @@
 - пробует
   - await runReelsAutoBoostGuarded();
     · зовёт runReelsAutoBoostGuarded()
-    - если tickRunning
-      - return null;
-        · дословно из кода
-    - пробует
-      - return await runReelsAutoBoostTick();
-        · зовёт runReelsAutoBoostTick()
-    - в любом случае
-      - tickRunning = false;
-        · дословно из кода
+    - const got = await withReelAdsLock(()
+      · зовёт withReelAdsLock()
 - если сорвалось
   - reportCronTickError("Ошибка автопродвижения роликов", err);
     · зовёт reportCronTickError()

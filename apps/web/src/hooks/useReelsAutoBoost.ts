@@ -15,6 +15,8 @@ export function useReelsAutoBoost(enabled = true) {
     queryFn: () => api<ReelsAutoBoostOverview>("/ads/reels-autoboost"),
     enabled,
     staleTime: 30_000,
+    // Пока объявления останавливаются, экран сам показывает, сколько осталось.
+    refetchInterval: (query) => ((query.state.data?.health.stopping ?? 0) > 0 ? 15_000 : false),
   });
 }
 

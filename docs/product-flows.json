@@ -1,8 +1,8 @@
 {
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
-  "endpoints": 831,
-  "forks": 4800,
+  "endpoints": 832,
+  "forks": 4809,
   "mounts": 93,
   "cron": 176,
   "jobs": 40,
@@ -52614,6 +52614,29 @@
     },
     {
      "k": "do",
+     "t": "const adStillLive = await stopReelAdsBeforePurge(property.id);",
+     "a": [
+      "зовёт stopReelAdsBeforePurge()"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "adStillLive",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(409).json(adStillLive);",
+       "a": [
+        "ответ 409"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
      "t": "const openShowings = await prisma.interaction.findMany({ where: { propertyId: property.id, nextAction: { not:…",
      "a": [
       "читает в базе: interaction"
@@ -52679,6 +52702,21 @@
         {
          "k": "do",
          "t": "return null;",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "(await countLiveReelAds(tx, property.id)) > 0",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return { liveAd: true as const };",
          "a": [
           "дословно из кода"
          ],
@@ -52761,6 +52799,21 @@
        "t": "await tx.property.delete({ where: { id: property.id } });",
        "a": [
         "удаляет в базе: property"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "if",
+     "t": "purge && \"liveAd\" in purge",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(409).json({ error: REEL_AD_STILL_LIVE, code: REEL_AD_LIVE_CODE });",
+       "a": [
+        "ответ 409"
        ],
        "c": []
       }
@@ -55201,6 +55254,110 @@
       "зовёт logAudit()"
      ],
      "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.json({ ok: true });",
+     "a": [
+      "ответ 200"
+     ],
+     "c": []
+    }
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/:id/reel-ad-stopped",
+   "mount": "/api/v1/properties",
+   "full": "/api/v1/properties/:id/reel-ad-stopped",
+   "file": "apps/api/src/routes/properties/crud.ts",
+   "router": "crudRouter",
+   "top": "apps/api/src/routes/properties/index.ts::propertiesRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен",
+    "есть право: properties.purge"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "if",
+     "t": "req.agent!.role !== \"DIRECTOR\" && req.agent!.role !== \"ADMIN\"",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(403).json({ error: \"Подтвердить остановку рекламы может только директор\" });",
+       "a": [
+        "ответ 403 — «Подтвердить остановку рекламы может только директор»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "const property = await prisma.property.findUnique({ where: { id: req.params.id }, select: { id: true, shortId…",
+     "a": [
+      "читает в базе: property"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "!property?.deletedAt",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(404).json({ error: \"Объект не найден в корзине\" });",
+       "a": [
+        "ответ 404 — «Объект не найден в корзине»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "const metaAdIds = await confirmReelAdsStoppedByHand(property.id);",
+     "a": [
+      "зовёт confirmReelAdsStoppedByHand()"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "!metaAdIds",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(409).json({ error: \"Объявление ещё идёт, остановите его в Ads Manager\", code: REEL_AD_LIVE_…",
+       "a": [
+        "ответ 409 — «Объявление ещё идёт, остановите его в Ads Manager»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "if",
+     "t": "metaAdIds.length > 0",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "logAudit(req, \"REEL_AD_STOPPED_BY_HAND\", \"Property\", property.id, { shortId: property.shortId, metaAdIds });",
+       "a": [
+        "зовёт logAudit()"
+       ],
+       "c": []
+      }
+     ]
     },
     {
      "k": "do",
@@ -91943,14 +92100,44 @@
     },
     {
      "k": "if",
-     "t": "touchesLive && !req.agent?.permissions.has(\"finance.manage\")",
+     "t": "weakensReelsAutoBoostGuard(current, patch) && !isDirector",
      "a": [],
      "c": [
       {
        "k": "do",
-       "t": "return res.status(403).json({ error: \"Боевой режим автопродвижения включает только директор\" });",
+       "t": "return res.status(403).json({ error: \"Включить боевой режим, сменить группу или ослабить защиту трат может то…",
        "a": [
-        "ответ 403 — «Боевой режим автопродвижения включает только директор»"
+        "ответ 403 — «Включить боевой режим, сменить группу или ослабить защиту трат может…»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "if",
+     "t": "Object.keys(controlPatch).length > 0",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "await saveControl(controlPatch);",
+       "a": [
+        "зовёт saveControl()"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "if",
+     "t": "patch.adSetId !== undefined && current.adSetId && patch.adSetId !== current.adSetId",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "await prisma.reelAutoBoostAd.updateMany({ where: { metaAdSetId: null, metaAdId: { not: null } }, data: { meta…",
+       "a": [
+        "меняет в базе: reelAutoBoostAd"
        ],
        "c": []
       }
@@ -91971,6 +92158,37 @@
       "зовёт logAudit()"
      ],
      "c": []
+    },
+    {
+     "k": "do",
+     "t": "await forgetCapPauses(next);",
+     "a": [
+      "зовёт forgetCapPauses()"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "(await countStoppingReelAds(next)) > 0",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "const work = stopReelAdsAfterSettingsChange().then( ()",
+       "a": [
+        "запись в журнал ошибок"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "await answerWithin(work, STOP_ANSWER_MS, undefined);",
+       "a": [
+        "зовёт answerWithin()"
+       ],
+       "c": []
+      }
+     ]
     },
     {
      "k": "do",
@@ -118763,49 +118981,12 @@
        ],
        "c": [
         {
-         "k": "if",
-         "t": "tickRunning",
-         "a": [],
-         "c": [
-          {
-           "k": "do",
-           "t": "return null;",
-           "a": [
-            "дословно из кода"
-           ],
-           "c": []
-          }
-         ]
-        },
-        {
-         "k": "try",
-         "t": "пробует",
-         "a": [],
-         "c": [
-          {
-           "k": "do",
-           "t": "return await runReelsAutoBoostTick();",
-           "a": [
-            "зовёт runReelsAutoBoostTick()"
-           ],
-           "c": []
-          }
-         ]
-        },
-        {
-         "k": "finally",
-         "t": "в любом случае",
-         "a": [],
-         "c": [
-          {
-           "k": "do",
-           "t": "tickRunning = false;",
-           "a": [
-            "дословно из кода"
-           ],
-           "c": []
-          }
-         ]
+         "k": "do",
+         "t": "const got = await withReelAdsLock(()",
+         "a": [
+          "зовёт withReelAdsLock()"
+         ],
+         "c": []
         }
        ],
        "from": "runReelsAutoBoostGuarded() — apps/api/src/lib/ads/reelsAutoBoost.ts"

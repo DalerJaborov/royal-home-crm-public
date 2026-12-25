@@ -14,12 +14,22 @@ import type { ReelsAutoBoostStatus } from "@royal-home/shared";
  *             maxAgeDays, записи об этом ролике ещё нет (один media id — одно
  *             объявление, даже если прежнее поставили на паузу);
  *  пауза    — объект стал SOLD/RESERVED/снят/ушёл с сайта/в корзину; ролик старше
- *             maxAgeDays; стоп-лосс (потратил ≥ порога и ни одной переписки);
+ *             maxAgeDays; стоп-лосс (потратил ≥ порога и ни одной переписки, или
+ *             переписка дороже maxCostPerConversationUsd); объявление живёт в другой
+ *             группе (номер группы сменили); достигнут потолок трат дня или месяца;
  *             вышли за maxActive (первыми уходят самые старые);
  *  оставить — всё остальное, что уже продвигается.
  * Из активных и кандидатов на создание составляется один список «сначала свежие»,
  * в лимит maxActive входят первые: новый ролик вытесняет самый старый, а не стоит
- * в очереди за ним.
+ * в очереди за ним. За проход включается не больше `starts` роликов (0 — новых нельзя:
+ * не прочитаны траты, нет Instagram у кабинета и т. п.); кого не включаем, тот никого и
+ * не вытесняет.
+ *
+ * ПОТОЛОК ТРАТ (25.12.2026) ставит на паузу всех, но это пауза «до завтра»: такой ролик
+ * (pausedByCap) остаётся кандидатом и включится снова, когда потолок позволит. Так же
+ * временно встают идущие, когда траты не читаются два часа подряд. Любая другая пауза
+ * окончательная; временная становится окончательной, если объект продан, в брони, снят или
+ * в Корзине (capPauseOver) либо автопродвижение выключили или сменили группу.
  *
  * ПРОБНЫЙ РЕЖИМ (dryRun). Объявлений в Meta нет, поэтому «активными» считаются
  * записи PLANNED — это то, что CRM создала бы. В боевом режиме PLANNED — ролик,
@@ -55,6 +65,19 @@ export interface ReelRecord {
   attempts: number;
   spendUsd: number | null;
   conversations: number | null;
+  /** Группа, в которой живёт объявление; null — объявления ещё нет или группа не записана. */
+  adSetId?: string | null;
+  pausedByCap?: boolean;
+}
+
+/** Потолки и прочитанные у Meta траты всего автопродвижения. */
+export interface ReelsAutoBoostSpend {
+  spentTodayUsd: number;
+  spentMonthUsd: number;
+}
+export interface ReelsAutoBoostCaps {
+  dailyCapUsd: number;
+  monthlyCapUsd: number;
 }
 
 export interface ReelsAutoBoostRules {
@@ -62,11 +85,29 @@ export interface ReelsAutoBoostRules {
   maxActive: number;
   maxAgeDays: number;
   stopLossSpendUsd: number;
+  maxCostPerConversationUsd: number;
+  /** Действующая группа объявлений; null — не указана. */
+  adSetId: string | null;
+  /** Причина «потолок достигнут» (capReason); null — запас есть или траты не прочитаны. */
+  capReached: string | null;
+  /** Сколько роликов можно включить за этот проход. */
+  starts: number;
+}
+
+/** Достигнут ли потолок трат. Одно правило для паузы и для запрета включать. */
+export function capReason(spend: ReelsAutoBoostSpend, caps: ReelsAutoBoostCaps): string | null {
+  if (spend.spentMonthUsd >= caps.monthlyCapUsd) {
+    return `потолок месяца: потрачено ${spend.spentMonthUsd.toFixed(2)} $ из ${caps.monthlyCapUsd.toFixed(2)} $`;
+  }
+  if (spend.spentTodayUsd >= caps.dailyCapUsd) {
+    return `потолок дня: потрачено ${spend.spentTodayUsd.toFixed(2)} $ из ${caps.dailyCapUsd.toFixed(2)} $`;
+  }
+  return null;
 }
 
 export type ReelsAutoBoostAction =
   | { kind: "create"; propertyId: string; mediaId: string; reason: string }
-  | { kind: "pause"; propertyId: string; mediaId: string; reason: string }
+  | { kind: "pause"; propertyId: string; mediaId: string; reason: string; byCap?: boolean }
   | { kind: "keep"; propertyId: string; mediaId: string; reason: string };
 
 /** Повтор неудавшегося создания: не чаще раза в 6 часов и не больше трёх попыток. */
@@ -89,6 +130,30 @@ export function unfitReason(fact: ReelFact): string | null {
   return null;
 }
 
+/**
+ * Кончилась ли «пауза до завтра»: объект больше нельзя продвигать. Пауза становится окончательной, и возврат
+ * объекта в продажу рекламу сам не возобновляет.
+ */
+export const capPauseOver = (fact: ReelFact | undefined): boolean => !fact || unfitReason(fact) !== null;
+
+/** Стоп-лосс: переписок нет вовсе или одна переписка слишком дорогая (null — в норме или цифр нет). */
+export function stopLossReason(
+  rec: Pick<ReelRecord, "spendUsd" | "conversations">,
+  rules: Pick<ReelsAutoBoostRules, "stopLossSpendUsd" | "maxCostPerConversationUsd">
+): string | null {
+  if (rec.spendUsd === null) return null;
+  const talks = rec.conversations ?? 0;
+  if (talks === 0) {
+    return rules.stopLossSpendUsd > 0 && rec.spendUsd >= rules.stopLossSpendUsd
+      ? `стоп-лосс: потрачено ${rec.spendUsd.toFixed(2)} при пороге ${rules.stopLossSpendUsd.toFixed(2)}, переписок нет`
+      : null;
+  }
+  const cost = rec.spendUsd / talks;
+  return cost > rules.maxCostPerConversationUsd
+    ? `стоп-лосс: одна переписка стоит ${cost.toFixed(2)} при пределе ${rules.maxCostPerConversationUsd.toFixed(2)}`
+    : null;
+}
+
 function ageDays(from: Date, now: Date): number {
   return (now.getTime() - from.getTime()) / DAY_MS;
 }
@@ -102,13 +167,15 @@ export function decideReelsAutoBoost(
   now: Date,
   rules: ReelsAutoBoostRules
 ): ReelsAutoBoostAction[] {
-  const { dryRun, maxActive, maxAgeDays, stopLossSpendUsd } = rules;
+  const { dryRun, maxActive, maxAgeDays } = rules;
   const factByMedia = new Map(state.facts.map((f) => [f.mediaId, f]));
   const recordByMedia = new Map(state.records.map((r) => [r.mediaId, r]));
   const actions: ReelsAutoBoostAction[] = [];
 
   /** Пул отбора: кто претендует на место среди maxActive, и когда вышел ролик. */
   const pool: Array<{ propertyId: string; mediaId: string; at: number; isNew: boolean; reason: string }> = [];
+  /** Кого можно включить: в пул войдут только первые `starts`, самые свежие. */
+  const candidates: typeof pool = [];
 
   // 1. Уже принятые решения: оставить или поставить на паузу.
   for (const rec of state.records) {
@@ -128,22 +195,20 @@ export function decideReelsAutoBoost(
       if (!pauseReason && ageDays(publishedAt, now) > maxAgeDays) {
         pauseReason = `ролику ${fmtAge(ageDays(publishedAt, now))} дн. — старше ${maxAgeDays} дн., продвижение закончено`;
       }
-      if (
-        !pauseReason &&
-        rec.status === "ACTIVE" &&
-        rec.spendUsd !== null &&
-        stopLossSpendUsd > 0 &&
-        rec.spendUsd >= stopLossSpendUsd &&
-        (rec.conversations ?? 0) === 0
-      ) {
-        pauseReason = `стоп-лосс: потрачено ${rec.spendUsd.toFixed(2)} при пороге ${stopLossSpendUsd.toFixed(2)}, переписок нет`;
+    }
+    if (!pauseReason && rec.status === "ACTIVE") {
+      pauseReason = stopLossReason(rec, rules);
+      if (!pauseReason && rec.adSetId && rec.adSetId !== rules.adSetId) pauseReason = "сменилась группа объявлений";
+      if (!pauseReason && rules.capReached) {
+        actions.push({ kind: "pause", propertyId: rec.propertyId, mediaId: rec.mediaId, reason: rules.capReached, byCap: true });
+        continue;
       }
     }
     if (pauseReason) {
       actions.push({ kind: "pause", propertyId: rec.propertyId, mediaId: rec.mediaId, reason: pauseReason });
       continue;
     }
-    pool.push({
+    (pendingCreate ? candidates : pool).push({
       propertyId: rec.propertyId,
       mediaId: rec.mediaId,
       at: publishedAt.getTime(),
@@ -160,12 +225,15 @@ export function decideReelsAutoBoost(
         rec.status === "FAILED" &&
         rec.attempts < FAILED_MAX_ATTEMPTS &&
         now.getTime() - rec.updatedAt.getTime() >= FAILED_RETRY_AFTER_MS;
-      if (!retry) continue;
+      const afterCap =
+        rec.status === "PAUSED" && rec.pausedByCap === true && !dryRun && !!rec.adSetId && rec.adSetId === rules.adSetId;
+      if (!retry && !afterCap) continue;
+      if (stopLossReason(rec, rules)) continue;
     }
     if (unfitReason(fact)) continue;
     if (!fact.publishedAt) continue; // дата публикации неизвестна — не гадаем
     if (ageDays(fact.publishedAt, now) > maxAgeDays) continue;
-    pool.push({
+    candidates.push({
       propertyId: fact.propertyId,
       mediaId: fact.mediaId,
       at: fact.publishedAt.getTime(),
@@ -175,7 +243,10 @@ export function decideReelsAutoBoost(
   }
 
   // 3. Сначала свежие; в лимит входят первые maxActive.
-  pool.sort((a, b) => b.at - a.at || a.mediaId.localeCompare(b.mediaId));
+  const freshFirst = (a: (typeof pool)[number], b: (typeof pool)[number]) => b.at - a.at || a.mediaId.localeCompare(b.mediaId);
+  candidates.sort(freshFirst);
+  pool.push(...candidates.slice(0, rules.capReached ? 0 : rules.starts));
+  pool.sort(freshFirst);
   pool.forEach((p, i) => {
     if (i < maxActive) {
       actions.push({ kind: p.isNew ? "create" : "keep", propertyId: p.propertyId, mediaId: p.mediaId, reason: p.reason });
