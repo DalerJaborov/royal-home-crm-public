@@ -1180,6 +1180,19 @@ describe("Конвейер переживает рестарт процесса"
     expect(row.transcriptionStage).toBe("TRANSCRIBING");
   });
 
+  it("поиск уже сдался (GIVEN_UP, ключ снят очередью): четвёртый круг не начинаем (25.12.2026)", async () => {
+    const spent = await prisma.interaction.create({
+      data: { clientId, agentId, type: "CALL", notes: "Звонок через CRM, разговор 2:00", callAttempt: "TALKED", transcriptionStage: "SEARCHING" },
+    });
+    await prisma.backgroundJob.create({
+      data: { type: "recording-search-retry", payload: { interactionId: spent.id }, status: "GIVEN_UP", dedupeKey: null, maxAttempts: 3 },
+    });
+    const { cleared, requeued } = await recoverInterruptedTranscriptionStages();
+    expect(cleared).toBeGreaterThanOrEqual(1);
+    expect(requeued).toBe(0);
+    expect(await pendingSearchRetries()).toBe(0);
+  });
+
   it("недозвон без записи не гоняет станцию заново — догонять нечего", async () => {
     const missed = await prisma.interaction.create({
       data: {

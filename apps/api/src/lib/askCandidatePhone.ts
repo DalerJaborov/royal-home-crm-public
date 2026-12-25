@@ -50,6 +50,7 @@
  * прод-образе каталога scripts/ нет и tsx из него вырезан.
  */
 import { pathToFileURL } from "node:url";
+import { cronSkipped } from "./cronTickContext.js";
 import { prisma } from "../db.js";
 import { shortAgentReply } from "../ai/shortAgentReply.js";
 import type { ChatMessage } from "../ai/client.js";
@@ -240,12 +241,12 @@ export async function askCandidatePhone(options: { apply: boolean; limit?: numbe
   const capabilities = await loadBotCapabilities();
   if (!capabilities.vacancies) {
     result.skipped.push({ who: "—", reason: "рубильник Настройки → Бот → «Вакансии» выключен: бот молчит" });
-    return result;
+    return cronSkipped("off", "выключатель", result);
   }
   const toggles = await loadBotChannelToggles();
   if (!toggles.botEnabled) {
     result.skipped.push({ who: "—", reason: "бот выключен целиком (Настройки → Бот)" });
-    return result;
+    return cronSkipped("off", "выключатель", result);
   }
 
   const rows = await selectAskableRows(toggles, options.limit ?? 200);

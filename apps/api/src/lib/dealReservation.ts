@@ -259,7 +259,7 @@ export async function releaseExpiredReservations(now: Date = new Date()): Promis
       );
     } catch (err) {
       // Сбой одной записи не обрывает тик для остальных (№173 ночной проверки 24.09).
-      reportCronRowError("Истёкший резерв объекта", property.shortId, err);
+      reportCronRowError("Истёкший резерв объекта", property.shortId, err, expired.length);
     }
   }
   return released;

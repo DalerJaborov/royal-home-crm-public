@@ -15,6 +15,7 @@ import { r2Download } from "../r2Client.js";
 import { mapWithConcurrency } from "../concurrency.js";
 import { findAgentsWithPermission } from "../recipients.js";
 import { enqueueBackgroundJob } from "../../jobs/enqueue.js";
+import { latestJobsBySubject } from "../../jobs/jobHistory.js";
 import { sendPushToAgents } from "../../push.js";
 import { shouldAlert } from "../notifications.js";
 import { scrubMentionedPhones } from "./callPhoneMasking.js";
@@ -1987,21 +1988,19 @@ export async function recoverInterruptedTranscriptionStages(): Promise<{ cleared
   });
   if (hung.length === 0) return { cleared: 0, requeued: 0 };
 
-  const keys = hung.flatMap((call) => [recordingSearchRetryKey(call.id), transcriptionRetryKey(call.id)]);
-  const jobs = await prisma.backgroundJob.findMany({
-    where: { dedupeKey: { in: keys }, status: { in: ["PENDING", "RUNNING", "GIVEN_UP"] } },
-    select: { dedupeKey: true, status: true },
-  });
-  // Живое задание — разговором занимаются, стадия честная, не трогаем.
-  const busy = new Set(jobs.filter((j) => j.status !== "GIVEN_UP").map((j) => j.dedupeKey));
-  // Исчерпанное задание — станцию об этом разговоре уже спрашивали трижды и
-  // сдались. Плашку снять надо, а гонять поиск по четвёртому кругу незачем.
-  const spent = new Set(jobs.filter((j) => j.status === "GIVEN_UP").map((j) => j.dedupeKey));
+  // Итог по предмету задания, а не по ключу: у сдавшегося (GIVEN_UP) ключ снят, и четвёртый круг поиска шёл всегда.
+  const ids = hung.map((call) => call.id);
+  const [searches, retries] = await Promise.all([
+    latestJobsBySubject("recording-search-retry", "interactionId", ids),
+    latestJobsBySubject("transcription-retry", "interactionId", ids),
+  ]);
+  const live = (status: string | undefined) => status === "PENDING" || status === "RUNNING";
 
   let cleared = 0;
   let requeued = 0;
   for (const call of hung) {
-    if (busy.has(recordingSearchRetryKey(call.id)) || busy.has(transcriptionRetryKey(call.id))) continue;
+    // Живое задание — разговором занимаются, стадия честная, не трогаем.
+    if (live(searches.get(call.id)?.status) || live(retries.get(call.id)?.status)) continue;
     await setStage(call.id, null);
     cleared++;
 
@@ -2029,7 +2028,9 @@ export async function recoverInterruptedTranscriptionStages(): Promise<{ cleared
     // условием, что и на основном пути: "TALKED" ставит сама станция (см.
     // callTracker.ts и incomingCalls.ts), догадок по тексту заметки здесь нет.
     if (call.callAttempt !== "TALKED" || !call.client.phone) continue;
-    if (spent.has(recordingSearchRetryKey(call.id))) continue;
+    // Исчерпанное задание — станцию об этом разговоре уже спрашивали трижды и
+    // сдались. Плашку сняли, а гонять поиск по четвёртому кругу незачем.
+    if (searches.get(call.id)?.status === "GIVEN_UP") continue;
 
     /**
      * ВХОДЯЩЕМУ ДОБАВОЧНЫЙ НЕ ПЕРЕДАЁМ. В имени файла очереди его нет вовсе

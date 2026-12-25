@@ -23,6 +23,7 @@
  */
 
 import { prisma } from "../db.js";
+import { cronSkipped } from "./cronTickContext.js";
 import { Prisma } from "../generated/prisma/client.js";
 import { proposeContactLink } from "./contactProfiles.js";
 import { loadStaffPhoneChecker } from "./staffPhoneGuard.js";
@@ -247,7 +248,7 @@ export async function runContactLinkSweepTick(): Promise<ContactLinkSweepStats> 
     });
     if (!settings?.contactLinkSweepEnabled) {
       stats.skipped = true;
-      return stats;
+      return cronSkipped("off", "выключатель", stats);
     }
 
     const [byName, byUsername] = await Promise.all([pairsByNameAndDigits(), pairsByUsername()]);

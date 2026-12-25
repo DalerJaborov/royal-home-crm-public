@@ -271,7 +271,7 @@
       "reason": "учтено при вводе сторожа: служебная библиотека"
     },
     "apps/api/src/lib/botSilenceWatch.ts": {
-      "count": 3,
+      "count": 2,
       "danger": 1,
       "reason": "учтено при вводе сторожа: служебная библиотека"
     },
@@ -374,6 +374,14 @@
       "count": 1,
       "reason": "учтено при вводе сторожа: служебная библиотека"
     },
+    "apps/api/src/lib/cronHeartbeat.ts": {
+      "count": 9,
+      "reason": "Название фоновой задачи из cronPlainText.ts, не объект"
+    },
+    "apps/api/src/lib/cronPlainText.ts": {
+      "count": 1,
+      "reason": "Название функции из реестра functionRegistry, не объект"
+    },
     "apps/api/src/lib/customerActionJournal.ts": {
       "danger": 1,
       "reason": "учтено при вводе сторожа: служебная библиотека"
@@ -455,8 +463,8 @@
       "reason": "учтено при вводе сторожа: служебная библиотека"
     },
     "apps/api/src/lib/directorAlertQueue.ts": {
-      "count": 3,
-      "reason": "учтено при вводе сторожа: служебная библиотека"
+      "count": 5,
+      "reason": "Заголовок тревоги руководству из очереди, не объект; в Telegram его маскирует дверь сотрудников"
     },
     "apps/api/src/lib/exchangeRateWatch.ts": {
       "danger": 3,
@@ -1387,6 +1395,10 @@
     "apps/api/src/services/leads/intake.ts": {
       "danger": 1,
       "reason": "учтено при вводе сторожа: сервис"
+    },
+    "apps/api/src/telegram/alarmTelegram.ts": {
+      "count": 2,
+      "reason": "Заголовок тревоги руководству, не объект; текст проходит mask() двери sendStaffNotice"
     },
     "apps/api/src/telegram/api.ts": {
       "count": 2,

@@ -1,4 +1,5 @@
 import { isNumberBlocked } from "./telephony/stationBlacklist.js";
+import { cronSkipped } from "./cronTickContext.js";
 import { ownerVerificationSourceBlock, newOwnerProbeMode } from "./ownerVerificationSources.js";
 import { isAgentCreatedClientSource, isDialableTajikNumber } from "@royal-home/shared";
 import { prisma } from "../db.js";
@@ -132,18 +133,18 @@ export async function runSellerProbeCallTick(now: Date = new Date()): Promise<nu
   // продолжение, а не самостоятельная функция. Включать её отдельно от опроса
   // бессмысленно (звонить будет не по чему) и опасно (звонки собственникам
   // пошли бы без понимания, откуда они взялись).
-  if (!settings?.postShowingCallEnabled || !settings.liveVoiceEnabled) return 0;
+  if (!settings?.postShowingCallEnabled || !settings.liveVoiceEnabled) return cronSkipped("off", "выключатель", 0);
   // Свой выключатель владельца поверх общих (14.11.2026, lib/sellerSwitches.ts):
   // выключено — ни новых проверок, ни звонков. Уже начатый разговор доводит
   // finishSellerProbeCall: итог звонка, который состоялся, теряться не должен.
-  if (!(await sellerSwitchOn("sellerProbeCallEnabled"))) return 0;
+  if (!(await sellerSwitchOn("sellerProbeCallEnabled"))) return cronSkipped("off", "выключатель", 0);
 
   // Снимок общих выходных для часов звонков (postShowingCall.ts, 11.10.2026).
   await loadCompanyDaysOff();
   await scheduleSellerProbeCalls(now);
   await releaseStuckSellerProbeCalls(now);
 
-  if (!isWithinPostShowingCallHours(now)) return 0;
+  if (!isWithinPostShowingCallHours(now)) return cronSkipped("hours", "не часы звонков", 0);
 
   const due = await prisma.sellerProbeCall.findMany({
     where: { sourceKind: "POST_SHOWING", previewOnly: false, status: { in: ["PENDING", "NO_ANSWER"] }, scheduledFor: { lte: now } },
@@ -692,14 +693,14 @@ function firstName(fullName: string | null): string | null {
 
 /** Explicit internal executor. PREVIEW rows never drain, even after an environment change. */
 export async function runNewOwnerVerificationTick(now = new Date(), options: { allowLive?: boolean } = {}): Promise<number> {
-  if (!options.allowLive || newOwnerProbeMode() !== 'LIVE') return 0;
+  if (!options.allowLive || newOwnerProbeMode() !== 'LIVE') return cronSkipped("off", "обзвон не включён", 0);
   const settings = await prisma.settings.findUnique({ where: { id: 'singleton' }, select: { liveVoiceEnabled: true, postShowingCallEnabled: true } });
-  if (!settings?.liveVoiceEnabled || !settings.postShowingCallEnabled) return 0;
+  if (!settings?.liveVoiceEnabled || !settings.postShowingCallEnabled) return cronSkipped("off", "выключатель", 0);
   // Тот же выключатель, что у runSellerProbeCallTick: это тоже звонок собственнику.
-  if (!(await sellerSwitchOn("sellerProbeCallEnabled"))) return 0;
+  if (!(await sellerSwitchOn("sellerProbeCallEnabled"))) return cronSkipped("off", "выключатель", 0);
   await loadCompanyDaysOff();
   await releaseStuckSellerProbeCalls(now);
-  if (!isWithinPostShowingCallHours(now)) return 0;
+  if (!isWithinPostShowingCallHours(now)) return cronSkipped("hours", "не часы звонков", 0);
   const rows = await prisma.sellerProbeCall.findMany({ where: { sourceKind: { in: ['EXPOSURE_PAIR', 'MANUAL_OWNER'] },
     previewOnly: false, status: { in: ['PENDING', 'NO_ANSWER'] }, scheduledFor: { lte: now } },
     orderBy: { scheduledFor: 'asc' }, take: BATCH, select: { id: true } });

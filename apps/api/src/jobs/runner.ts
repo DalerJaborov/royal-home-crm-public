@@ -3,8 +3,9 @@ import { isPrivateBackgroundJob } from "../lib/backgroundJobPrivacy.js";
 import { withInvestigationPrivacy } from "../lib/investigationOperations.js";
 import { Prisma, type BackgroundJob } from "../generated/prisma/client.js";
 import { prisma } from "../db.js";
+import { reportCronRowError } from "../lib/cronHeartbeat.js";
 import { logSystemError } from "../lib/systemError.js";
-import { jobHandlerOf, PermanentJobError } from "./registry.js";
+import { jobHandlerOf, jobHandlerTypes, PermanentJobError } from "./registry.js";
 import { signalBackgroundJobsStop } from "./stopSignal.js";
 import { pultModuleOfJob } from "./jobModules.js";
 import { isPultModuleEnabled } from "../lib/pultModules.js";
@@ -91,6 +92,17 @@ const HEAVY_JOB_TIMEOUT_MS = 8 * 60_000;
 /** Срок одной попытки задания: свой у обработчика, иначе по тяжести типа. */
 export function effectiveJobTimeoutMs(type: string): number {
   return jobHandlerOf(type)?.timeoutMs ?? (HEAVY_TYPES.includes(type) ? HEAVY_JOB_TIMEOUT_MS : LIGHT_JOB_TIMEOUT_MS);
+}
+
+/** Самое долгое одно задание общей очереди: дольше этого без движения партия живой не бывает. */
+export function longestBackgroundJobMs(): number {
+  const own = jobHandlerTypes().filter((type) => !(CUSTOMER_JOB_TYPES as string[]).includes(type));
+  return Math.max(...own.map(effectiveJobTimeoutMs));
+}
+/** Когда партия в последний раз двигалась: десять заданий подряд законно идут дольше любого общего предела. */
+let batchProgressAt = 0;
+export function backgroundJobsProgressAt(): number {
+  return batchProgressAt;
 }
 
 /** RUNNING старше этого срока — воркер умер между run и DONE; подбираем. */
@@ -201,7 +213,85 @@ async function writeJobOutcome(
   return false;
 }
 
+/**
+ * СДЕЛАНО И ЗАПИСАНО: ДВА РАЗНЫХ СБОЯ (25.12.2026, аудит CRM часть 5, №18).
+ *
+ * Раньше запись «готово» стояла в том же `try`, что и сама работа: моргнула база, и выполненное задание считалось
+ * упавшим, уходило в повтор и второй раз делало своё дело (сообщение клиенту, публикация). А сбой записи отказа
+ * вылетал наружу и обрывал всю партию: остальные задания ждали 15 минут и теряли попытку.
+ *
+ * Теперь запись повторяется трижды, а если база так и не ответила, итог «готово» помнит процесс: задание не
+ * исполняется снова, запись догоняет следующий тик. Перезапуск процесса в эти минуты память теряет: тогда задание
+ * подберут как зависшее (STUCK_RUNNING_MIN), это прежнее поведение.
+ */
+const OUTCOME_RETRY_DELAYS_MS = [200, 1_000];
+/** Задание в том виде, в каком его исполнили: пришло новое содержимое, значит, сделано не оно. */
+const doneUnrecorded = new Map<string, BackgroundJob>();
+
+async function recordOutcome(
+  job: BackgroundJob,
+  data: Prisma.BackgroundJobUpdateManyMutationInput,
+  coalesceLatest?: boolean,
+): Promise<boolean> {
+  for (let i = 0; ; i++) {
+    try {
+      return await writeJobOutcome(job, data, coalesceLatest);
+    } catch (err) {
+      // Строки уже нет: записывать некуда, и это не сбой базы.
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2025") return true;
+      if (i >= OUTCOME_RETRY_DELAYS_MS.length) throw err;
+      await new Promise((resolve) => setTimeout(resolve, OUTCOME_RETRY_DELAYS_MS[i]));
+    }
+  }
+}
+
+const doneData = { status: "DONE", lastError: null, lockedAt: null, lockedBy: null, dedupeKey: null } as const;
+
+/**
+ * Закрыть можно только то, что исполняли (25.12.2026, ревью). Пока запись «готово» ждала базу, производитель мог
+ * положить в ту же строку новое содержимое (coalesceLatest): оно ещё не исполнено и возвращается в очередь.
+ */
+async function closeDoneUnrecorded(done: BackgroundJob): Promise<void> {
+  const closed = await prisma.backgroundJob.updateMany({
+    where: { id: done.id, status: "RUNNING", payload: { equals: done.payload as Prisma.InputJsonValue } },
+    data: doneData,
+  });
+  if (closed.count === 0) {
+    await prisma.backgroundJob.updateMany({
+      where: { id: done.id, status: "RUNNING" },
+      data: { status: "PENDING", attempts: 0, lastError: null, lockedAt: null, lockedBy: null },
+    });
+  }
+  doneUnrecorded.delete(done.id);
+}
+
+/** Дописать итог заданиям, которые сделаны, но не записаны (см. выше). */
+async function flushDoneUnrecorded(): Promise<void> {
+  for (const done of [...doneUnrecorded.values()]) {
+    try {
+      await closeDoneUnrecorded(done);
+    } catch {
+      return; // база ещё лежит: в следующий тик
+    }
+  }
+}
+
+/** Одно задание партии: его сбой (в том числе сбой записи итога) не трогает соседей и виден в пульсе тика. */
+async function runOneGuarded(job: BackgroundJob, total: number): Promise<void> {
+  try {
+    await runOne(job);
+  } catch (err) {
+    reportCronRowError("задание очереди не дошло до записи итога", `${job.type} ${job.id}`, err, total);
+  }
+}
+
 async function runOne(job: BackgroundJob): Promise<void> {
+  const done = doneUnrecorded.get(job.id);
+  if (done) {
+    // Уже сделано, не записан только итог: второй раз не исполняем (новое содержимое возьмёт следующий тик).
+    await closeDoneUnrecorded(done);
+    return;
+  }
   if (jobHandlerOf(job.type)?.coalesceLatest) {
     // Re-read the desired payload before starting, and never refresh a replaced lease.
     const [refreshed] = await prisma.backgroundJob.updateManyAndReturn({
@@ -226,7 +316,7 @@ async function runOneInContext(job: BackgroundJob): Promise<void> {
   // задание убивало процесс, не доживая до catch. Не запускаем в N+1-й раз.
   if (job.attempts >= job.maxAttempts) {
     const givenUpLastError = job.lastError ?? "процесс умирал на этом задании, не доходя до ошибки";
-    const recorded = await writeJobOutcome(job, {
+    const recorded = await recordOutcome(job, {
       status: "GIVEN_UP", lastError: givenUpLastError, lockedAt: null, lockedBy: null, dedupeKey: null,
     }, handler.coalesceLatest);
     if (!recorded) return;
@@ -246,7 +336,7 @@ async function runOneInContext(job: BackgroundJob): Promise<void> {
   // это не ошибка и не «сделано», onGiveUp не зовём, журнал ошибок не трогаем.
   const module = pultModuleOfJob(job.type);
   if (module && !(await isPultModuleEnabled(module))) {
-    await writeJobOutcome(job, {
+    await recordOutcome(job, {
       status: "SKIPPED", lastError: `module:${module}:off`, lockedAt: null, lockedBy: null, dedupeKey: null,
     }, handler.coalesceLatest);
     return;
@@ -257,6 +347,7 @@ async function runOneInContext(job: BackgroundJob): Promise<void> {
   if (!handler.coalesceLatest) {
     await prisma.backgroundJob.update({ where: { id: job.id }, data: { lockedAt: new Date() } }).catch(() => {});
   }
+  let done = false;
   try {
     const payload = handler.schema.parse(job.payload);
     const timeoutMs = effectiveJobTimeoutMs(job.type);
@@ -268,9 +359,7 @@ async function runOneInContext(job: BackgroundJob): Promise<void> {
     if (result === timedOut) {
       throw new JobTimedOut(timeoutMs);
     }
-    await writeJobOutcome(job, {
-      status: "DONE", lastError: null, lockedAt: null, lockedBy: null, dedupeKey: null,
-    }, handler.coalesceLatest);
+    done = true;
   } catch (err) {
     const attempts = job.attempts + 1;
     const message = (err instanceof Error ? err.message : String(err)).slice(0, 500);
@@ -278,7 +367,7 @@ async function runOneInContext(job: BackgroundJob): Promise<void> {
     if (permanent || attempts >= job.maxAttempts) {
       // Молчаливых смертей не бывает: сдаёмся громко — обработчику слово
       // (уведомить персонал), затем след в журнале ошибок.
-      const recorded = await writeJobOutcome(job, {
+      const recorded = await recordOutcome(job, {
         status: "GIVEN_UP", attempts, lastError: message, lockedAt: null, lockedBy: null, dedupeKey: null,
       }, handler.coalesceLatest);
       if (!recorded) return;
@@ -293,7 +382,7 @@ async function runOneInContext(job: BackgroundJob): Promise<void> {
       // здесь, один раз на окончательную сдачу, а не на каждую попытку.
       await notifyStuckWorkGivenUp({ ...job, attempts, lastError: message });
     } else {
-      await writeJobOutcome(job, {
+      await recordOutcome(job, {
         status: "PENDING",
         attempts,
         lastError: message,
@@ -302,6 +391,13 @@ async function runOneInContext(job: BackgroundJob): Promise<void> {
         lockedBy: null,
       }, handler.coalesceLatest);
     }
+  }
+  if (!done) return;
+  try {
+    await recordOutcome(job, doneData, handler.coalesceLatest);
+  } catch (err) {
+    doneUnrecorded.set(job.id, job);
+    throw err;
   }
 }
 
@@ -349,7 +445,7 @@ export async function runCustomerJobsTick(lane: CustomerJobLane): Promise<number
         data: { status: "PENDING", lockedAt: null, lockedBy: null } });
       return 0;
     }
-    await runOne(job);
+    await runOneGuarded(job, 1);
     return 1;
   } finally { customerBusy[lane] = false; }
 }
@@ -357,6 +453,8 @@ export async function runCustomerJobsTick(lane: CustomerJobLane): Promise<number
 /** Один тик воркера: захватить партию, исполнить по одному, подчистить старые DONE. */
 export async function runBackgroundJobsTick(): Promise<number> {
   if (stopping) return 0;
+  batchProgressAt = Date.now();
+  if (doneUnrecorded.size > 0) await flushDoneUnrecorded();
   const claimed = await claimBatch();
   // Сначала клиентские задания, тяжёлый ffmpeg — в конце и не больше одного за
   // тик (см. HEAVY_TYPES): иначе монтаж задерживал ответ клиенту на десятки минут.
@@ -401,7 +499,8 @@ export async function runBackgroundJobsTick(): Promise<number> {
           );
         break;
       }
-      await runOne(job);
+      batchProgressAt = Date.now();
+      await runOneGuarded(job, batch.length);
     }
   } finally {
     busy = false;

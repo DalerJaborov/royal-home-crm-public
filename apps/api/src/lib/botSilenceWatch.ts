@@ -1,4 +1,5 @@
 import { pluralizeRu } from "@royal-home/shared";
+import { cronSkipped } from "./cronTickContext.js";
 import { Prisma } from "../generated/prisma/client.js";
 import { prisma } from "../db.js";
 import { customerSpamMuteActive, customerSpamMuteFrom } from "../ai/customerSpamMute.js";
@@ -12,8 +13,8 @@ import { dushanbeDateString, dushanbeTimeString } from "./dushanbeTime.js";
 import { isQuietHour, quietDecision, quietHoursDisabledByEnv } from "./pushQuietHours.js";
 import { logSystemError } from "./systemError.js";
 import { isWithinWorkingHours } from "./workingHours.js";
-import { isTelegramEnabled, sendMessage as sendTelegramMessage } from "../telegram/api.js";
-import { sendStaffNotice } from "../telegram/staffNotice.js";
+import { sendAlarmTelegram } from "../telegram/alarmTelegram.js";
+import { isTelegramEnabled } from "../telegram/api.js";
 
 /**
  * СТОРОЖ «БОТ ЗАМОЛЧАЛ» (владелец 27.11.2026).
@@ -447,8 +448,6 @@ export interface BotSilenceTickResult {
   alerted: boolean;
 }
 
-const TELEGRAM_TIMEOUT_MS = 20_000;
-
 /**
  * Тот же текст директору и администратору в Telegram. Зовётся только после коммита эпизода; ничего не бросает:
  * сбой одного получателя пишется в журнал ошибок и не мешает остальным и самому сторожу. Возвращает, скольким ушло.
@@ -458,36 +457,22 @@ export async function sendSilenceTelegram(text: { title: string; body: string; l
     if (!isTelegramEnabled() || !(await automationSwitchOn("botSilenceTelegramEnabled"))) return 0;
     const recipients = await prisma.agent.findMany({
       where: { role: { in: [...ALERT_ROLES] }, isActive: true, telegramChatId: { not: null } },
-      select: { id: true, telegramChatId: true }, take: 50,
+      select: { id: true }, take: 50,
     });
     if (!recipients.length) return 0;
     // Тишина — то же правило, что у пушей: ночью (вне рабочего дня) без звука.
     const workdayOpen = !quietHoursDisabledByEnv() && isQuietHour(now) ? await isWithinWorkingHours(now) : false;
     // «Бот молчит для всех» (loud, владелец 10.12.2026) звучит и ночью — как и пуш (`realtime`).
     const silent = text.loud ? false : quietDecision({}, now, workdayOpen) !== "send";
-    const message = `${text.title}
-
-${text.body}`;
-    let sent = 0;
-    for (const agent of recipients) {
-      let timer: NodeJS.Timeout | undefined;
-      try {
-        // Через общую дверь сообщений сотрудникам (telegram/staffNotice.ts): уважает «Не присылать такое» (вид
-        // «Контроль руководителя») и пишет журнал StaffNotice; доставка своя — без звука ночью и с таймаутом.
-        const status = await sendStaffNotice({ agentId: agent.id, kind: "oversight", subject: text.title,
-          deliver: (chatId, _rows, mask) => Promise.race([
-            sendTelegramMessage(chatId, mask(message), undefined, undefined, { origin: "staff", singleAttempt: true, silent }),
-            new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("Telegram не ответил за 20 секунд")), TELEGRAM_TIMEOUT_MS); }),
-          ]) });
-        if (status === "sent") sent++;
-        // Дверь сама глотает сбой доставки и пишет общую строку; здесь — понятная причина для журнала руководства.
-        else if (status === "failed") throw new Error("Telegram не принял сообщение");
-      } catch (err) {
-        await logSystemError("telegram", `Сторож «бот замолчал»: не удалось отправить в Telegram (сотрудник ${agent.id}): ${err instanceof Error ? err.message : String(err)}`,
-          { dedupKey: `bot-silence-telegram:${agent.id}` }).catch(() => undefined);
-      } finally {
-        if (timer) clearTimeout(timer);
-      }
+    // Отправка общая с очередью срочных тревог (telegram/alarmTelegram.ts): дверь сотрудников, журнал, таймаут.
+    const { sent, failed, unknown } = await sendAlarmTelegram({ agentIds: recipients.map((a) => a.id), title: text.title, body: text.body, silent });
+    for (const f of failed) {
+      await logSystemError("telegram", `Сторож «бот замолчал»: не удалось отправить в Telegram (сотрудник ${f.agentId}): ${f.reason}`,
+        { dedupKey: `bot-silence-telegram:${f.agentId}` }).catch(() => undefined);
+    }
+    for (const agentId of unknown) {
+      await logSystemError("telegram", `Сторож «бот замолчал»: Telegram не ответил вовремя, дошло ли сообщение, неизвестно (сотрудник ${agentId})`,
+        { dedupKey: `bot-silence-telegram:${agentId}` }).catch(() => undefined);
     }
     return sent;
   } catch (err) {
@@ -498,7 +483,7 @@ ${text.body}`;
 }
 
 export async function runBotSilenceWatchTick(now: Date = new Date()): Promise<BotSilenceTickResult> {
-  if (!(await automationSwitchOn("botSilenceWatchEnabled"))) return { action: "off", alerted: false };
+  if (!(await automationSwitchOn("botSilenceWatchEnabled"))) return cronSkipped("off", "выключатель", { action: "off", alerted: false });
   const snapshot = await loadSilenceSnapshot(now);
   // Что сказали руководству в этом тике: уходит в Telegram только после коммита (при откате транзакции — ничего).
   const said: Array<{ title: string; body: string; loud?: boolean }> = [];

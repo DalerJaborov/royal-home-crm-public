@@ -9,6 +9,7 @@ import { evaluatePropertyAgainstMarket, PROPERTY_MARKET_SELECT } from "../lib/ma
 import { loadMoneyContext } from "../lib/money.js";
 import { findOverpricedPropertiesCached } from "../lib/market/overpriced.js";
 import { findSegmentsCached } from "../lib/market/segments.js";
+import { loadStaleSources } from "../lib/market/sourceFreshness.js";
 import {
   marketHistoryQuerySchema,
   marketHistorySegmentsQuerySchema,
@@ -16,6 +17,7 @@ import {
   marketSegmentsQuerySchema,
   type MarketHistoryResponse,
   type MarketHistorySegmentsResponse,
+  type MarketSegmentsResponse,
 } from "@royal-home/shared";
 import { logAudit } from "../lib/audit.js";
 import { requestPriceReview } from "../lib/market/priceReview.js";
@@ -81,7 +83,9 @@ marketRouter.get("/segments", requireAuth, async (req, res) => {
   const parsed = marketSegmentsQuerySchema.safeParse(req.query);
   if (!parsed.success) return res.status(400).json({ error: "Неверные параметры", details: parsed.error.flatten() });
   // Кэш на 10 минут на процесс (lib/market/segments.ts): каталог обновляется раз в 15 минут.
-  res.json(await findSegmentsCached(parsed.data));
+  // Сбор площадки стоит: цифры прежние, но экран говорит, от какого они числа (lib/market/sourceFreshness.ts).
+  const [segments, staleSources] = await Promise.all([findSegmentsCached(parsed.data), loadStaleSources().catch(() => [])]);
+  res.json({ ...segments, staleSources } satisfies MarketSegmentsResponse);
 });
 
 /**

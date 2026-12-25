@@ -57,6 +57,15 @@ describe("страница «Цены рынка»", () => {
     expect(html).not.toMatch(/<details[^>]*\sopen/);
   });
 
+  it("сбор площадки стоит: над ценами честная дата; всё свежее — строки нет", () => {
+    segmentsState.data = data([seg({})], { staleSources: [{ source: "somon.tj", lastSeenAt: "2026-11-13T20:00:00.000Z" }] });
+    expect(renderPage()).toContain("Данные Somon от 14.11.2026: новых объявлений с тех пор нет, цены могли измениться.");
+    segmentsState.data = data([seg({})], { staleSources: [] });
+    expect(renderPage()).not.toContain("market-stale");
+    segmentsState.data = data([seg({})]);
+    expect(renderPage()).not.toContain("market-stale");
+  });
+
   it("фильтры: кнопки на ПК (район, комнаты, дом, ремонт) и выборы из списка на телефоне; Худжанд в районах не нужен", () => {
     segmentsState.data = data([seg({})]);
     const html = renderPage();

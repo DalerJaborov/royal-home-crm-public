@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { cronSkipped } from "./cronTickContext.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
@@ -825,7 +826,7 @@ export async function schedulePhotoPostsTick(): Promise<{ scheduled: number }> {
     where: { id: "singleton" },
     select: { photoPostsEnabled: true, photoPostAfterHours: true },
   });
-  if (!settings?.photoPostsEnabled) return { scheduled: 0 };
+  if (!settings?.photoPostsEnabled) return cronSkipped("off", "выключатель", { scheduled: 0 });
 
   const cutoff = new Date(Date.now() - settings.photoPostAfterHours * 3_600_000);
   const candidates = await prisma.property.findMany({

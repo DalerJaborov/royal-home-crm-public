@@ -1,4 +1,5 @@
 import type { Prisma } from "../../generated/prisma/client.js";
+import { cronSkipped } from "../cronTickContext.js";
 import { prisma } from "../../db.js";
 import { scheduleSellerFactsRefresh } from "../sellerFacts.js";
 import { transcribeAudio } from "../../ai/transcribe.js";
@@ -224,7 +225,7 @@ async function fetchVoicemail(config: RecordingFetchConfig, name: string): Promi
  */
 export async function ingestVoicemails(): Promise<number> {
   const config = recordingFetchConfig();
-  if (!config) return 0;
+  if (!config) return cronSkipped("off", "телефония не подключена", 0);
 
   let names: string[];
   try {

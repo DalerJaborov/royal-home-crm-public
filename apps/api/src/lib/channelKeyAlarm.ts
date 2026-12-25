@@ -168,6 +168,21 @@ export async function raiseCriticalAlarm(input: CriticalAlarmInput): Promise<{ a
   }
 }
 
+/**
+ * ПОЛОМКА ПРОШЛА САМА: тревогу закрываем молча (25.12.2026, аудит CRM часть 5, №4). Ещё не ушедшая строка снимается с
+ * очереди (звонить о починенном не нужно), колокольчик гаснет. «Всё снова работает» отдельным сообщением не шлём.
+ * Никогда не бросает.
+ */
+export async function resolveCriticalAlarm(rawTag: string, now: Date = new Date()): Promise<void> {
+  const tag = rawTag.slice(0, 160);
+  try {
+    await prisma.pendingDirectorAlert.updateMany({ where: { tag, sentAt: null }, data: { sentAt: now, deliveredVia: "resolved" } });
+    await prisma.notification.updateMany({ where: { tag, read: false }, data: { read: true, retiredAt: now, retiredReason: "Снова работает" } });
+  } catch (err) {
+    console.error("[criticalAlarm] тревога не закрыта:", err instanceof Error ? err.message : String(err));
+  }
+}
+
 export async function raiseChannelKeyAlarm(input: ChannelKeyAlarmInput): Promise<{ alerted: boolean }> {
   try {
     const tag = `${CHANNEL_KEY_ALERT_TAG_PREFIX}${input.key}`.slice(0, 160);

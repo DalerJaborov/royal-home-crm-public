@@ -596,6 +596,8 @@
 :root[data-ui-look="royal"] .rh2.screens[data-ry-section="marketing"] .ry-mk-spark-empty { font-size: var(--rh-fs-sm); color: var(--rh-ui-hint); }
 
 /* «Как считаем»: свёрнуто, пока не открыли. */
+/* Сбор площадки стоит: строка над карточками цен (25.12.2026). */
+:root[data-ui-look="royal"] .rh2.screens[data-ry-section="marketing"] .ry-mk-stale { margin: 0 0 12px; padding: 12px 16px; border-radius: var(--rh-r-lg); background: var(--rh-ui-card); box-shadow: 0 0 0 1px var(--rh-ui-sep); font-size: var(--rh-fs-sm); line-height: 1.4; color: var(--rh-ui-text); }
 :root[data-ui-look="royal"] .rh2.screens[data-ry-section="marketing"] .ry-mk-how { margin: 8px 0 24px; border-radius: var(--rh-r-lg); background: var(--rh-ui-card); box-shadow: 0 0 0 1px var(--rh-ui-sep); }
 :root[data-ui-look="royal"] .rh2.screens[data-ry-section="marketing"] .ry-mk-how > summary { padding: 0 20px; font-size: var(--rh-fs-md); font-weight: 600; color: var(--rh-ui-text); cursor: pointer; }
 :root[data-ui-look="royal"] .rh2.screens[data-ry-section="marketing"] .ry-mk-how-b { padding: 0 20px 16px; }

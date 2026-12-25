@@ -1,4 +1,5 @@
 import { amiQueuePause, amiQueueStatus, loadAmiCredentials, type AmiCredentials } from "./amiClient.js";
+import { cronSkipped } from "../cronTickContext.js";
 import { prisma } from "../../db.js";
 import { logTelephonyFailure } from "./stationTimeoutLog.js";
 
@@ -226,7 +227,7 @@ export async function syncAgentQueuePresence(agentId: string): Promise<void> {
  */
 export async function reconcileOperatorQueuePresence(): Promise<void> {
   const creds = await loadAmiCredentials();
-  if (!creds) return;
+  if (!creds) return cronSkipped("off", "телефония не подключена", undefined);
   // Только те, кому звонить сейчас нельзя по статусу CRM — активных сюда не
   // берём вовсе, им обход ничего не делает ни в одну сторону.
   // Любой роли — см. applyQueuePause (№224). Предел выборки: обход опрашивает

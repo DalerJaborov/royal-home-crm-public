@@ -19,6 +19,7 @@
  */
 
 import { prisma } from "../db.js";
+import { cronSkipped } from "./cronTickContext.js";
 import { reportCronRowError } from "./cronHeartbeat.js";
 import { sendPushToAgent, sendPushToAgents, closeLeadPushNotifications } from "../push.js";
 import { notifyFeedOnly } from "./notifications.js";
@@ -367,7 +368,7 @@ export async function sendHourBeforeReminders(now: Date = new Date()): Promise<n
       sent++;
     } catch (err) {
       // Сбой одной записи не обрывает тик для остальных (№173 ночной проверки 24.09).
-      reportCronRowError("Напоминание за час до встречи", task.id, err);
+      reportCronRowError("Напоминание за час до встречи", task.id, err, tasks.length);
     }
   }
   return sent;
@@ -591,7 +592,7 @@ export async function sendShowingConfirmationRequests(now: Date = new Date()): P
   // Второй фильтр: ночью клиенту не пишем вообще. Даже если показ
   // ранний и «пора» — такие уже перенесены на вчерашний вечер (confirmationDueAt),
   // а всё, что сюда всё-таки дотянулось, подождёт до 09:00.
-  if (!isWithinDushanbeWindow(CLIENT_DAY_START, CLIENT_DAY_END, now)) return 0;
+  if (!isWithinDushanbeWindow(CLIENT_DAY_START, CLIENT_DAY_END, now)) return cronSkipped("hours", "не часы сообщений клиентам", 0);
 
   const showings = await prisma.interaction.findMany({
     where: {
@@ -672,7 +673,7 @@ export async function sendShowingConfirmationRequests(now: Date = new Date()): P
       sent++;
     } catch (err) {
       // Сбой одной записи не обрывает тик для остальных (№173 ночной проверки 24.09).
-      reportCronRowError("Просьба подтвердить показ", showing.id, err);
+      reportCronRowError("Просьба подтвердить показ", showing.id, err, showings.length);
     }
   }
   return sent;
@@ -689,7 +690,7 @@ export async function sendShowingConfirmationRequests(now: Date = new Date()): P
  * назначенном впритык, просьба и сигнал ушли бы на одном тике.
  */
 export async function notifyUnconfirmedShowings(now: Date = new Date()): Promise<number> {
-  if (!isWithinDushanbeWindow(AGENT_DAY_START, AGENT_DAY_END, now)) return 0;
+  if (!isWithinDushanbeWindow(AGENT_DAY_START, AGENT_DAY_END, now)) return cronSkipped("hours", "не часы сообщений агентам", 0);
 
   const showings = await prisma.interaction.findMany({
     where: {
@@ -743,7 +744,7 @@ export async function notifyUnconfirmedShowings(now: Date = new Date()): Promise
       notified++;
     } catch (err) {
       // Сбой одной записи не обрывает тик для остальных (№173 ночной проверки 24.09).
-      reportCronRowError("Неподтверждённый показ — агенту", showing.id, err);
+      reportCronRowError("Неподтверждённый показ — агенту", showing.id, err, showings.length);
     }
   }
   return notified;
@@ -776,7 +777,7 @@ const NO_SHOW_AFTER_MS = 2 * 60 * 60 * 1000;
  * Окно выборки [now-24ч; now-NO_SHOW_AFTER_MS].
  */
 export async function notifySupervisorsOfOverdue(now: Date = new Date()): Promise<number> {
-  if (!(await isWithinAlarmHours(now))) return 0;
+  if (!(await isWithinAlarmHours(now))) return cronSkipped("hours", "не часы тревог", 0);
   const to = new Date(now.getTime() - NO_SHOW_AFTER_MS);
   const from = new Date(now.getTime() - 24 * 60 * 60 * 1000);
 

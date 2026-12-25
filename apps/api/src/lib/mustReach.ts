@@ -5,6 +5,7 @@ import {
   type MustReachCloseReason,
   type MustReachStatsRow,
 } from "@royal-home/shared";
+import { cronSkipped } from "./cronTickContext.js";
 import { Prisma } from "../generated/prisma/client.js";
 import { prisma, type TxClient } from "../db.js";
 import { COUNTED_SHOWING_WHERE } from "./tasks.js";
@@ -383,7 +384,7 @@ export async function runMustReachTick(now: Date = new Date(), opts: { settleBat
   const result: MustReachTickResult = { opened: 0, closed: 0, rolled: 0, proposed: 0, summary: false };
   let settings = await loadMustReachSettings();
   settings = await syncSwitchMoment(settings, now);
-  if (!settings.enabled || !settings.since) return result;
+  if (!settings.enabled || !settings.since) return cronSkipped("off", "выключатель", result);
   result.closed = await settleLiveDuties(now, opts.settleBatch ?? SETTLE_BATCH);
   result.opened = await openDueDuties(settings.since, now);
   const eod = await rollOverdueDuties(settings, now);

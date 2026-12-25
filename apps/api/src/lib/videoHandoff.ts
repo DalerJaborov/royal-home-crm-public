@@ -2866,36 +2866,41 @@ export async function receiveEditedVideoFromFile(
  * завершается — это правильно, пока новый файл в пути. Но если замена не
  * удалась или брошена, прежний ролик так и остаётся неопубликованным: сторож
  * недоехавших публикаций пропускает объект, у которого есть строка задания.
- * Здесь такое задание ставится снова — на прежний слот, если он ещё впереди,
- * иначе сейчас. Признак пропуска — задание завершилось ПОСЛЕ открытия ожидания.
+ * Здесь такое задание ставится снова: на прежний слот, если он ещё впереди,
+ * иначе на ближайший свободный слот расписания, а не «сейчас»: замену снимает
+ * и ночной сторож, а ночью ролики не выходят (25.12.2026, ревью).
+ *
+ * Признак пропуска — отметка самого задания (videoHandoffPublishSkippedAt), а не
+ * «есть законченная строка». Законченным бывает и вышедшее задание, а до 25.12.2026
+ * пропуск никто не отмечал: такие старые ролики сами в сети не уходят, их видно в
+ * «Застряли до продажи» (lib/stuckBeforeSale.ts), решает человек.
  */
 export async function rearmPublishSkippedDuringManualWait(propertyId: string, manualSince: Date): Promise<boolean> {
-  const [property, job] = await Promise.all([
-    prisma.property.findUnique({
-      where: { id: propertyId },
-      select: { deletedAt: true, videoHandoffStatus: true, videoHandoffFinalPath: true, scheduledPublishAt: true, clipReviewStatus: true },
-    }),
-    prisma.backgroundJob.findUnique({
-      where: { dedupeKey: videoHandoffPublishDedupeKey(propertyId) },
-      select: { status: true, updatedAt: true },
-    }),
-  ]);
+  const property = await prisma.property.findUnique({
+    where: { id: propertyId },
+    select: { deletedAt: true, videoHandoffStatus: true, videoHandoffFinalPath: true, videoHandoffPublishSkippedAt: true, clipReviewStatus: true },
+  });
   if (!property || property.deletedAt || property.videoHandoffStatus !== "RECEIVED" || !property.videoHandoffFinalPath) return false;
   // Ролик ждёт проверки модератора (25.09.2026) — публикацию поставит только «Одобрить».
   if (property.clipReviewStatus === "PENDING") return false;
-  if (!job || job.status !== "DONE" || job.updatedAt < manualSince) return false;
-  const now = new Date();
-  const runAt = property.scheduledPublishAt && property.scheduledPublishAt > now ? property.scheduledPublishAt : now;
+  if (!property.videoHandoffPublishSkippedAt || property.videoHandoffPublishSkippedAt < manualSince) return false;
+  return resumePublishInSlot(propertyId);
+}
+
+/** Публикация принятого ролика заново: прежний слот, если он впереди, иначе следующий по расписанию. */
+async function resumePublishInSlot(propertyId: string): Promise<boolean> {
+  const property = await prisma.property.findUnique({ where: { id: propertyId }, select: { scheduledPublishAt: true } });
+  if (!property) return false;
+  if (!property.scheduledPublishAt || property.scheduledPublishAt <= new Date()) {
+    return (await schedulePublishAfterAccept(propertyId)).scheduledPublishAt !== null;
+  }
   const enqueued = await enqueueBackgroundJob({
     type: VIDEO_HANDOFF_PUBLISH_JOB_TYPE,
     payload: { propertyId },
     maxAttempts: VIDEO_HANDOFF_PUBLISH_MAX_ATTEMPTS,
     dedupeKey: videoHandoffPublishDedupeKey(propertyId),
-    runAt,
+    runAt: property.scheduledPublishAt,
   });
-  if (enqueued.enqueued && runAt === now) {
-    await prisma.property.update({ where: { id: propertyId }, data: { scheduledPublishAt: now } });
-  }
   return enqueued.enqueued;
 }
 
@@ -2932,25 +2937,13 @@ export async function rearmPublishAfterRestore(propertyId: string): Promise<bool
       videoHandoffStatus: true,
       videoHandoffFinalPath: true,
       publishedChannels: true,
-      scheduledPublishAt: true,
     },
   });
   if (!property || property.deletedAt) return false;
   if (property.videoHandoffStatus !== "RECEIVED" || !property.videoHandoffFinalPath) return false;
   if ((property.publishedChannels ?? []).length > 0) return false;
-  const now = new Date();
-  const runAt = property.scheduledPublishAt && property.scheduledPublishAt > now ? property.scheduledPublishAt : now;
-  const enqueued = await enqueueBackgroundJob({
-    type: VIDEO_HANDOFF_PUBLISH_JOB_TYPE,
-    payload: { propertyId },
-    maxAttempts: VIDEO_HANDOFF_PUBLISH_MAX_ATTEMPTS,
-    dedupeKey: videoHandoffPublishDedupeKey(propertyId),
-    runAt,
-  });
-  if (enqueued.enqueued && runAt === now) {
-    await prisma.property.update({ where: { id: propertyId }, data: { scheduledPublishAt: now } });
-  }
-  return enqueued.enqueued;
+  // Слот прошёл, пока объект лежал в Корзине: следующий по расписанию, не «сейчас» (восстановить могут и ночью).
+  return resumePublishInSlot(propertyId);
 }
 
 /**

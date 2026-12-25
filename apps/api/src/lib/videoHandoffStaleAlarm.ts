@@ -1,4 +1,5 @@
 import { prisma } from "../db.js";
+import { cronSkipped } from "./cronTickContext.js";
 import { sendPushToAgents } from "../push.js";
 import { createNotifications, shouldAlert } from "./notifications.js";
 import { isWithinAlarmHours } from "./workingHours.js";
@@ -86,7 +87,7 @@ export async function alertMontageStuck(input: {
 }
 
 export async function runVideoHandoffStaleAlarmTick(now: Date = new Date()): Promise<{ alerted: number }> {
-  if (!(await isWithinAlarmHours(now))) return { alerted: 0 };
+  if (!(await isWithinAlarmHours(now))) return cronSkipped("hours", "не часы тревог", { alerted: 0 });
 
   const cutoff = new Date(now.getTime() - STALE_MS);
   const stuck = await prisma.property.findMany({

@@ -27,6 +27,7 @@ import { clientAskedForOperator } from "../ai/operatorHandoff.js";
 import { sendPushToAgent } from "../push.js";
 import {
   AUTO_CONNECT_MAX_AGE_MS,
+  CALLBACK_CALL_NOTE_PREFIX,
   connectCallbackToOperator,
   isOperatorCallbackChannel,
 } from "./telephony/callbackConnect.js";
@@ -235,7 +236,8 @@ export function callbackRepeatRule(input: { channel: string; byClientRequest: bo
 /**
  * ЗВОНОК АГЕНТА, КОТОРЫЙ ЗАКРЫВАЕТ ПРОСЬБУ, — ОДНО УСЛОВИЕ НА ДВА МЕСТА (ревью #447, п.1): тик closeSettledCallbackRequests
  * и повтор просьбы в recordCallbackRequest. Звонок живого агента строго после просьбы; несостоявшийся (агент не снял трубку,
- * отбой до ответа) не в счёт, NO_ANSWER — попытка, в счёт.
+ * отбой до ответа) не в счёт, NO_ANSWER — попытка, в счёт. Набор самой просьбы (CALLBACK_CALL_NOTE_PREFIX) без итога —
+ * это «станция звонит», а не разговор: ждём итога (25.12.2026, аудит часть 5, №8).
  */
 export function agentCallAfterWhere(clientIds: string[], after: Date) {
   return {
@@ -244,7 +246,7 @@ export function agentCallAfterWhere(clientIds: string[], after: Date) {
     clientId: { in: clientIds },
     createdAt: { gt: after },
     agentId: { not: null },
-    OR: [{ callAttempt: null }, { callAttempt: { notIn: ["AGENT_NO_PICKUP", "CANCELLED"] } }],
+    OR: [{ callAttempt: null, NOT: { notes: { startsWith: CALLBACK_CALL_NOTE_PREFIX } } }, { callAttempt: { notIn: ["AGENT_NO_PICKUP", "CANCELLED"] } }],
   } satisfies Prisma.InteractionWhereInput;
 }
 /** Повтор без звонка агента — напоминание агенту не чаще раза в полчаса и не раньше, чем через полчаса после просьбы. */

@@ -1,4 +1,5 @@
 import { prisma } from "../db.js";
+import { cronSkipped } from "./cronTickContext.js";
 import { logSystemError } from "./systemError.js";
 import { dushanbeWallClock, dushanbeStartOfToday, dushanbeDateTimeString } from "./dushanbeTime.js";
 import { loadPublishScheduleRules } from "./publishScheduleRules.js";
@@ -436,11 +437,11 @@ export async function runSocialDigestsTick(now: Date = new Date(), options?: { f
   }
 
   if (!options?.force) {
-    if (!settings?.digestsEnabled) return { ran: false, reason: "выключено" };
+    if (!settings?.digestsEnabled) return cronSkipped("off", "выключатель", { ran: false, reason: "выключено" });
 
     const wall = dushanbeWallClock(now);
-    if (wall.getUTCDay() !== settings.digestWeekday) return { ran: false, reason: "не тот день недели" };
-    if (wall.getUTCHours() !== settings.digestHourDushanbe) return { ran: false, reason: "не тот час" };
+    if (wall.getUTCDay() !== settings.digestWeekday) return cronSkipped("hours", "не тот день", { ran: false, reason: "не тот день недели" });
+    if (wall.getUTCHours() !== settings.digestHourDushanbe) return cronSkipped("hours", "не тот час", { ran: false, reason: "не тот час" });
 
     const todayStart = dushanbeStartOfToday(now);
     if (settings.digestLastRunAt && settings.digestLastRunAt >= todayStart) {

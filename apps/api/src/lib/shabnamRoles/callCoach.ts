@@ -1,4 +1,5 @@
 import { formatClientCode } from "@royal-home/shared";
+import { cronSkipped } from "../cronTickContext.js";
 import { prisma } from "../../db.js";
 import { dushanbeDateString, dushanbeWallClock } from "../dushanbeTime.js";
 import { escapeHtml } from "../../telegram/assistantReply.js";
@@ -67,10 +68,10 @@ export function coachText(calls: CoachCall[]): string {
 }
 
 export async function runCallCoach(now = new Date()): Promise<{ agents: number; sent: number }> {
-  if (!(await automationSwitchOn("shabnamCallCoachEnabled"))) return { agents: 0, sent: 0 };
+  if (!(await automationSwitchOn("shabnamCallCoachEnabled"))) return cronSkipped("off", "выключатель", { agents: 0, sent: 0 });
   const settings = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { shabnamCallCoachMode: true } });
   const daily = settings?.shabnamCallCoachMode !== "instant";
-  if (daily && dushanbeWallClock(now).getUTCHours() !== DIGEST_HOUR) return { agents: 0, sent: 0 };
+  if (daily && dushanbeWallClock(now).getUTCHours() !== DIGEST_HOUR) return cronSkipped("hours", "не тот час", { agents: 0, sent: 0 });
   const lookback = daily ? DAILY_LOOKBACK_MS : LOOKBACK_MS;
   const rows = await prisma.callAnalysis.findMany({
     where: { createdAt: { gte: new Date(now.getTime() - lookback) }, score: { lt: WEAK_CALL_SCORE }, coaching: { not: null } },

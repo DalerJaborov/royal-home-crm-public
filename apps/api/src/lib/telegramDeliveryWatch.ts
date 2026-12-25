@@ -14,6 +14,7 @@
 // Тревога руководству в «Здоровье системы» (не пуш сотрудникам: кому отвечать, неизвестно),
 // не чаще раза в 6 часов на причину. Рубильник Settings.telegramDeliveryWatchEnabled.
 import { prisma } from "../db.js";
+import { cronSkipped } from "./cronTickContext.js";
 import { getWebhookInfo, isTelegramEnabled, type TelegramWebhookInfo } from "../telegram/api.js";
 import { telegramUpdatesMode } from "../telegram/updatesMode.js";
 import { logSystemError } from "./systemError.js";
@@ -59,8 +60,8 @@ export interface TelegramDeliveryWatchResult {
 export async function runTelegramDeliveryWatch(now: Date = new Date(),
   read: () => Promise<TelegramWebhookInfo> = getWebhookInfo): Promise<TelegramDeliveryWatchResult> {
   const s = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { telegramDeliveryWatchEnabled: true } });
-  if (!(s?.telegramDeliveryWatchEnabled ?? true)) return { skipped: "off", alarmed: false };
-  if (!isTelegramEnabled()) return { skipped: "not_configured", alarmed: false };
+  if (!(s?.telegramDeliveryWatchEnabled ?? true)) return cronSkipped("off", "выключатель", { skipped: "off", alarmed: false });
+  if (!isTelegramEnabled()) return cronSkipped("off", "Telegram не подключён", { skipped: "not_configured", alarmed: false });
   let info: TelegramWebhookInfo;
   try {
     info = await read();

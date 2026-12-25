@@ -171,6 +171,17 @@ describe("listStuckBeforeSale: причина по каждому виду за�
     expect(limited.items).toHaveLength(2);
     expect(limited.total).toBe(6);
   });
+
+  it("публикация сдалась: очередь сняла ключ задания, но причина названа (25.12.2026)", async () => {
+    await seed("publishFailed", { status: "EDITING", stageEnteredAt: ago(7), videoHandoffStatus: "RECEIVED",
+      videoHandoffReceivedAt: ago(4), videoHandoffFinalPath: "/private/stk-failed.mp4", clipReviewStatus: "APPROVED" });
+    // Ровно так строку оставляет jobs/runner.ts: GIVEN_UP и dedupeKey: null.
+    const job = await prisma.backgroundJob.create({ data: { type: "video-handoff-publish", payload: { propertyId: ids.publishFailed }, status: "GIVEN_UP", maxAttempts: 3, dedupeKey: null } });
+    expect((await itemFor("publishFailed"))!.kind).toBe("PUBLISH_FAILED");
+    await prisma.backgroundJob.delete({ where: { id: job.id } });
+    await prisma.propertyPhoto.deleteMany({ where: { propertyId: ids.publishFailed } });
+    await prisma.property.delete({ where: { id: ids.publishFailed } });
+  });
 });
 
 describe("сутки и даты — по Душанбе", () => {

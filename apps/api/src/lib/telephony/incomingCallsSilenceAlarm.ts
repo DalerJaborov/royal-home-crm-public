@@ -1,4 +1,5 @@
 import { prisma } from "../../db.js";
+import { cronSkipped } from "../cronTickContext.js";
 import { deliverPushToAgents, handledByQuietHours } from "../../push.js";
 import { createNotifications, shouldAlert } from "../notifications.js";
 import { publishNotificationNew } from "../livePublish.js";
@@ -103,13 +104,13 @@ export interface IncomingSilenceResult {
  */
 export async function runIncomingCallsSilenceTick(now: Date = new Date()): Promise<IncomingSilenceResult> {
   const empty: IncomingSilenceResult = { alerted: 0, symptoms: [] };
-  if (!(await isWithinAlarmHours(now))) return empty;
+  if (!(await isWithinAlarmHours(now))) return cronSkipped("hours", "не часы тревог", empty);
 
   const settings = await prisma.settings.findUnique({
     where: { id: "singleton" },
     select: { asteriskAriUrl: true },
   });
-  if (!settings?.asteriskAriUrl?.trim()) return empty;
+  if (!settings?.asteriskAriUrl?.trim()) return cronSkipped("off", "телефония не подключена", empty);
 
   const directorIds = (
     await prisma.agent.findMany({

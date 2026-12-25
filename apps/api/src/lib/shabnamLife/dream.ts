@@ -1,4 +1,5 @@
 import { prisma } from "../../db.js";
+import { cronSkipped } from "../cronTickContext.js";
 import { assistantBotTelegramId } from "../../telegram/assistantGroupContext.js";
 import { callGemini } from "../../ai/geminiClient.js";
 import { neutralizeFence } from "../../ai/untrustedContent.js";
@@ -81,7 +82,7 @@ async function peopleOfDay(chatId: string, now: Date): Promise<{ legend: string;
 
 export async function runDream(now = new Date()): Promise<{ saved: number; pruned: number } | null> {
   try {
-    if (!(await automationSwitchOn("shabnamLifeEnabled")) || !(await automationSwitchOn("shabnamLifeMemoryEnabled"))) return null;
+    if (!(await automationSwitchOn("shabnamLifeEnabled")) || !(await automationSwitchOn("shabnamLifeMemoryEnabled"))) return cronSkipped("off", "выключатель", null);
     const pruned = await pruneExpiredMemories(now);
     // Журнал порывов и реакции не растут бесконечно: 60 дней (ревью 29.11.2026).
     const old = new Date(now.getTime() - 60 * 86_400_000);

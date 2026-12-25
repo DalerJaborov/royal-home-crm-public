@@ -49,6 +49,11 @@ const BUILDING_CHOICES: readonly RhChoice<BuildingFilter>[] = [
   { id: "secondary", label: "Вторичка" },
 ];
 
+/** «14.11.2026» по Душанбе. */
+function staleDate(iso: string): string {
+  return new Date(iso).toLocaleDateString("ru-RU", { timeZone: "Asia/Dushanbe", day: "2-digit", month: "2-digit", year: "numeric" });
+}
+
 export function MarketSegmentsView({
   data,
   shown,
@@ -65,6 +70,8 @@ export function MarketSegmentsView({
   onReset?: () => void;
 }) {
   const visible = data.segments.slice(0, shown);
+  // Сбор площадки стоит: цены прежние, и экран честно говорит, от какого они числа (25.12.2026).
+  const stale = (data.staleSources ?? []).map((x) => `данные ${marketSourceName(x.source)} от ${staleDate(x.lastSeenAt)}`).join(", ");
   const sourcesLine = data.sources.map((x) => `${marketSourceName(x.source)} ${x.count}`).join(" · ");
   return (
     <>
@@ -72,6 +79,11 @@ export function MarketSegmentsView({
         <div className="ry-mk-sec-h">
           <h2>Сегменты</h2>
         </div>
+        {stale && (
+          <p className="ry-mk-stale" role="note" data-testid="market-stale">
+            {stale[0].toUpperCase()}{stale.slice(1)}: новых объявлений с тех пор нет, цены могли измениться.
+          </p>
+        )}
         {data.segments.length === 0 ? (
           <Rh2EmptyState
             icon={TrendingUp}
