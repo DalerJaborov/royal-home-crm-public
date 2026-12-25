@@ -20,7 +20,7 @@ vi.mock("../src/telegram/api.js", async (importOriginal) => ({
 }));
 
 const { prisma } = await import("../src/db.js");
-const { runPaymentReminders, handlePaymentReminderCallback, addDays, amountLines } = await import("../src/lib/paymentReminders.js");
+const { runPaymentReminders, handlePaymentReminderCallback, addDays, amountLines, BILLING_RE } = await import("../src/lib/paymentReminders.js");
 const { dushanbeDateString } = await import("../src/lib/dushanbeTime.js");
 const { waitForCount, waitForSettled } = await import("./helpers/waitFor.js");
 
@@ -58,7 +58,12 @@ const press = (key: string, data: string) => handlePaymentReminderCallback({
 const run = (at = new Date()) => runPaymentReminders(at, { ignoreWorkHours: true });
 const bell = (key: string, title: string) => prisma.notification.count({ where: { agentId: ag[key].id, kind: "payment", body: { contains: title } } });
 
+/** Ошибки «кончились деньги», оставленные в общей базе соседними файлами: на время этого файла они не в счёт (25.12.2026). */
+let foreignErrors: string[] = [];
 beforeAll(async () => {
+  const errors = await prisma.errorLog.findMany({ where: { resolvedAt: null, createdAt: { gte: new Date(Date.now() - 86_400_000) } }, select: { id: true, message: true } });
+  foreignErrors = errors.filter((e) => BILLING_RE.test(e.message)).map((e) => e.id);
+  await prisma.errorLog.updateMany({ where: { id: { in: foreignErrors } }, data: { resolvedAt: new Date() } });
   await mkAgent("boss", 1, "DIRECTOR");
   await mkAgent("agent", 2, "AGENT");
   // Бухгалтер: видит финансы, но не ведёт их — «Оплатил» ему не положено.
@@ -73,6 +78,7 @@ afterAll(async () => {
   await prisma.expense.deleteMany({ where: { recurringId: { in: templates } } });
   await prisma.recurringExpense.deleteMany({ where: { id: { in: templates } } });
   await prisma.errorLog.deleteMany({ where: { message: { contains: runId } } });
+  await prisma.errorLog.updateMany({ where: { id: { in: foreignErrors } }, data: { resolvedAt: null } });
   await waitForSettled(() => prisma.auditLog.count({ where: { entityId: { in: templates } } }));
   await prisma.auditLog.deleteMany({ where: { entityId: { in: templates } } });
   await prisma.notification.deleteMany({ where: { agentId: { in: ids } } });

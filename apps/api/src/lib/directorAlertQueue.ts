@@ -132,7 +132,7 @@ const FALLBACK_CACHE_KEY = "fallback:director-admin";
  *
  * Раньше пуш уходил без ожидания итога (`void … .catch`), а строка тут же закрывалась `sentAt`: ноль доставленных
  * устройств (сервис пушей лёг, подписки умерли, ключ не настроен) выглядел как «отправлено», и тревогу никто не
- * получал. Теперь строку закрывает только доставка: хотя бы одно устройство хотя бы одного получателя. Ноль = повтор
+ * получал. Теперь строку закрывает только доставка (директору, если он среди получателей; иначе любому). Ноль = повтор
  * с растущей паузой; после трёх неудач тот же текст идёт в Telegram дверью сотрудников (telegram/alarmTelegram.ts).
  * Не вышло и там: запись в журнал ошибок и строка в «Состоянии функций», а повторы идут ещё сутки.
  *
@@ -171,60 +171,86 @@ async function supersededByNewer(item: QueueRow): Promise<boolean> {
  * Запасной канал приходит снаружи (cron.ts передаёт telegram/alarmTelegram.ts::sendAlarmTelegram): сама очередь его не
  * импортирует, потому что дверь Telegram пишет тревоги в эту же очередь, и вышел бы круг импортов.
  */
-export type AlarmTelegramSender = (input: { agentIds: string[]; title: string; body: string; silent: boolean; dedupKey?: string }) => Promise<{ sent: number; already: number }>;
+export type AlarmTelegramSender = (input: { agentIds: string[]; title: string; body: string; silent: boolean; dedupKey?: string }) => Promise<{ delivered: string[] }>;
 
-/** Telegram по тревоге, которую пуш не доставил. true: у кого-то из получателей она теперь есть. */
-async function deliverByTelegram(item: QueueRow, recipients: string[], sendTelegram: AlarmTelegramSender): Promise<boolean> {
+/** Telegram по тревоге, которую пуш не доставил. Возвращает тех, у кого она теперь точно есть. */
+async function deliverByTelegram(item: QueueRow, recipients: string[], sendTelegram: AlarmTelegramSender): Promise<string[]> {
   try {
     // Сторож «бот замолчал» шлёт в Telegram сам, тем же заголовком и без ключа повода: второй раз тот же текст не нужен.
     // Записи с ключом сюда не годятся: у тревог о разных задачах заголовок один, и вторая сочла бы себя доставленной.
-    const own = await prisma.staffNotice.findFirst({
+    const own = await prisma.staffNotice.findMany({
       where: { agentId: { in: recipients }, kind: "oversight", dedupKey: null, subject: item.title, messageId: { not: null }, createdAt: { gte: new Date(item.createdAt.getTime() - 60_000) } },
-      select: { id: true },
+      select: { agentId: true, messageId: true },
     });
-    if (own) return true;
-    const result = await sendTelegram({ agentIds: recipients, title: item.title, body: item.body, silent: false, dedupKey: `director-alert:${item.id}` });
-    return result.sent + result.already > 0;
+    // Номер 0: Telegram тогда не ответил. Второй раз не шлём, но и доставкой не считаем.
+    const had = own.filter((n) => n.messageId).map((n) => n.agentId);
+    const rest = recipients.filter((id) => !own.some((n) => n.agentId === id));
+    if (rest.length === 0) return had;
+    const result = await sendTelegram({ agentIds: rest, title: item.title, body: item.body, silent: false, dedupKey: `director-alert:${item.id}` });
+    return [...had, ...result.delivered];
   } catch (err) {
     console.error("[directorAlertQueue] telegram:", err);
-    return false;
+    return [];
   }
 }
 
 /** Срочная строка: дойти до человека или честно остаться в очереди. true: дошла. */
-async function deliverUrgent(item: QueueRow, recipients: string[], push: () => Promise<number>, now: Date, sendTelegram: AlarmTelegramSender | null): Promise<boolean> {
+async function deliverUrgent(item: QueueRow, recipients: string[], push: (agentId: string) => Promise<number>, now: Date, sendTelegram: AlarmTelegramSender | null): Promise<boolean> {
   // Захват: пока эта отправка идёт, второй проход (или второй процесс) строку не возьмёт.
   const claimed = await prisma.pendingDirectorAlert.updateMany({
     where: { id: item.id, sentAt: null, nextPushAt: item.nextPushAt },
     data: { nextPushAt: new Date(now.getTime() + DELIVERY_CLAIM_MS), feedAt: item.feedAt ?? now },
   });
   if (claimed.count === 0) return false;
-  const close = (deliveredVia: string) => prisma.pendingDirectorAlert.update({ where: { id: item.id }, data: { sentAt: now, deliveredVia } });
+  /**
+   * КОМУ ДОШЛО (25.12.2026, ревью). Раньше хватало любого устройства: пуш принял телефон администратора, и тревога
+   * закрывалась, а директор её не видел. Есть среди получателей действующий директор: ждём доставки ему. Кому уже
+   * дошло, тех повтор не трогает.
+   */
+  const delivered = new Set(item.deliveredAgentIds);
+  const waiting = () => recipients.filter((id) => !delivered.has(id));
+  const directors = (await prisma.agent.findMany({ where: { id: { in: recipients }, role: "DIRECTOR", isActive: true }, select: { id: true } })).map((a) => a.id);
+  const done = () => (directors.length > 0 ? directors : recipients).some((id) => delivered.has(id));
+  const close = (deliveredVia: string) =>
+    prisma.pendingDirectorAlert.update({ where: { id: item.id }, data: { sentAt: now, deliveredVia, deliveredAgentIds: [...delivered] } });
 
-  const devices = await push().catch((err) => {
-    console.error("[directorAlertQueue] push:", err);
-    return 0;
-  });
-  if (devices > 0) {
+  await Promise.all(
+    waiting().map(async (id) => {
+      const devices = await push(id).catch((err) => {
+        console.error("[directorAlertQueue] push:", err);
+        return 0;
+      });
+      if (devices > 0) delivered.add(id);
+    })
+  );
+  if (done()) {
     await close("push");
     return true;
   }
   const attempts = item.pushAttempts + 1;
-  if (attempts >= TELEGRAM_AFTER_ATTEMPTS && sendTelegram && (await deliverByTelegram(item, recipients, sendTelegram))) {
-    await close("telegram");
-    return true;
+  if (attempts >= TELEGRAM_AFTER_ATTEMPTS && sendTelegram) {
+    for (const id of await deliverByTelegram(item, waiting(), sendTelegram)) delivered.add(id);
+    if (done()) {
+      await close("telegram");
+      return true;
+    }
   }
   if (attempts >= TELEGRAM_AFTER_ATTEMPTS) {
     await logSystemError(
       "api",
-      `Срочная тревога «${item.title}» не дошла: пуш не принят ни одним устройством (${attempts} раз), Telegram у получателей не привязан или не ответил. Откройте CRM на телефоне и включите уведомления или привяжите Telegram.`,
+      `Срочная тревога «${item.title}» не дошла${directors.length > 0 && delivered.size > 0 ? " до директора" : ""}: пуш не принят ни одним устройством (${attempts} раз), Telegram не привязан или не ответил. Откройте CRM на телефоне и включите уведомления или привяжите Telegram.`,
       { dedupKey: "director-alert-undelivered" }
     );
   }
   const giveUp = now.getTime() - item.createdAt.getTime() > FAILED_ROW_GIVE_UP_MS;
   await prisma.pendingDirectorAlert.update({
     where: { id: item.id },
-    data: { pushAttempts: attempts, nextPushAt: new Date(now.getTime() + alertRetryDelayMs(attempts)), ...(giveUp ? { sentAt: now, deliveredVia: "none" } : {}) },
+    data: {
+      pushAttempts: attempts,
+      deliveredAgentIds: [...delivered],
+      nextPushAt: new Date(now.getTime() + alertRetryDelayMs(attempts)),
+      ...(giveUp ? { sentAt: now, deliveredVia: "none" } : {}),
+    },
   });
   return false;
 }
@@ -397,10 +423,10 @@ export async function flushDirectorAlertQueue(now: Date = new Date(), sendTelegr
           // Колокольчик записан в ЭТОТ проход — прежний путь (лента + пуш одним вызовом).
           // Записан раньше, вне окна, — только звонок: иначе прочитанная вечером строка
           // утром снова стала бы непрочитанной с «повтором» (см. sendDevicePushToAgents).
-          const push = () => (item.feedAt ? sendDevicePushToAgents(recipients, payload) : sendPushToAgents(recipients, payload));
+          const push = (to: string[]) => (item.feedAt ? sendDevicePushToAgents(to, payload) : sendPushToAgents(to, payload));
           const quiet = item.urgent ? quietDecision(payload, now, workdayOpen) : "send";
           if (item.urgent && quiet === "send") {
-            if (await deliverUrgent(item, recipients, push, now, sendTelegram)) sent++;
+            if (await deliverUrgent(item, recipients, (id) => push([id]), now, sendTelegram)) sent++;
             continue; // строку уже закрыл или отложил deliverUrgent
           }
           if (quiet === "drop") {
@@ -416,7 +442,7 @@ export async function flushDirectorAlertQueue(now: Date = new Date(), sendTelegr
             // зависший (overlapSafe в cron.ts), второй раз её не пошлёт.
             const own = await prisma.pendingDirectorAlert.updateMany({ where: { id: item.id, sentAt: null }, data: { feedAt: item.feedAt ?? now, sentAt: now } });
             if (own.count > 0) {
-              void push().catch((err) => console.error("[directorAlertQueue] push:", err));
+              void push(recipients).catch((err) => console.error("[directorAlertQueue] push:", err));
               sent++;
             }
             continue;

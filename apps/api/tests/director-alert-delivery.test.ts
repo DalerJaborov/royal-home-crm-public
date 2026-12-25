@@ -4,9 +4,12 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 const RUN = Date.now();
 /** Сколько устройств приняло пуш в очередной попытке (последнее значение повторяется). */
 let devices: number[] = [1];
+/** Своё число устройств у отдельных людей; остальные берут из `devices`. */
+const own = new Map<string, number>();
 const push = vi.fn(async (_ids: string[], payload: { tag?: string }) => {
   // Чужие строки очереди (следы соседних файлов) попытки не расходуют.
   if (!payload.tag?.startsWith("delivery-")) return 1;
+  if (_ids.length === 1 && own.has(_ids[0])) return own.get(_ids[0])!;
   return devices.length > 1 ? devices.shift()! : devices[0];
 });
 vi.mock("../src/push.js", async (importOriginal) => ({
@@ -15,8 +18,10 @@ vi.mock("../src/push.js", async (importOriginal) => ({
   sendDevicePushToAgents: push,
 }));
 let telegramOk = true;
+let telegramSilent = false;
 const telegram = vi.fn(async (_chatId: string, _text: string) => {
   if (!telegramOk) throw new Error("Telegram 502");
+  if (telegramSilent) throw Object.assign(new Error("The operation was aborted due to timeout"), { name: "TimeoutError" });
   return { message_id: 7 };
 });
 vi.mock("../src/telegram/api.js", async (importOriginal) => ({
@@ -58,7 +63,7 @@ const toDirector = () => telegram.mock.calls.filter(([chat]) => chat === `9${RUN
 beforeAll(async () => {
   directorId = (await prisma.agent.create({ data: { fullName: `Директор доставки ${RUN}`, phone: `+992947${String(RUN).slice(-6)}`, role: "DIRECTOR", passwordHash: "x", telegramChatId: `9${RUN}` } })).id;
 });
-beforeEach(() => { devices = [1]; telegramOk = true; push.mockClear(); telegram.mockClear(); });
+beforeEach(() => { devices = [1]; own.clear(); telegramOk = true; telegramSilent = false; push.mockClear(); telegram.mockClear(); });
 afterEach(async () => { process.env.PUSH_QUIET_HOURS = "off"; await prisma.pendingDirectorAlert.deleteMany({ where: { tag: { startsWith: TAG } } }); });
 afterAll(async () => {
   await prisma.staffNotice.deleteMany({ where: { agentId: directorId } });
@@ -161,6 +166,57 @@ describe("Строку срочной тревоги закрывает толь
     expect((push.mock.calls.find(([, p]) => p.tag === old.tag)![1] as { title?: string }).title).toContain("Новый текст");
     expect((await row(old.id)).deliveredVia).toBe("superseded");
     expect((await row(fresh.id)).deliveredVia).toBe("push");
+  });
+});
+
+describe("Кому дошло", () => {
+  let adminId = "";
+  beforeAll(async () => {
+    adminId = (await prisma.agent.create({ data: { fullName: `Администратор доставки ${RUN}`, phone: `+992948${String(RUN).slice(-6)}`, role: "ADMIN", passwordHash: "x", telegramChatId: `8${RUN}` } })).id;
+  });
+  afterAll(async () => {
+    await prisma.staffNotice.deleteMany({ where: { agentId: adminId } });
+    await prisma.notification.deleteMany({ where: { agentId: adminId } });
+    await prisma.agent.delete({ where: { id: adminId } });
+  });
+  const both = () => ({ recipientAgentIds: [directorId, adminId], recipientRoles: ["DIRECTOR", "ADMIN"] as never });
+  const to = (tag: string | null, id: string) => push.mock.calls.filter(([ids, p]) => p.tag === tag && ids.includes(id)).length;
+
+  it("принял только телефон администратора: тревога открыта, повтор и Telegram идут одному директору", async () => {
+    own.set(adminId, 1); own.set(directorId, 0);
+    const a = await alarm(both());
+    await flushDirectorAlertQueue(at(0));
+    expect(await row(a.id)).toMatchObject({ sentAt: null, deliveredAgentIds: [adminId] });
+    for (const m of [1, 3]) await flushDirectorAlertQueue(at(m));
+    expect([to(a.tag, adminId), to(a.tag, directorId)]).toEqual([1, 3]);
+    expect(telegram.mock.calls.filter(([chat]) => chat === `8${RUN}`)).toHaveLength(0);
+    expect(toDirector()).toBe(1);
+    expect(await row(a.id)).toMatchObject({ deliveredVia: "telegram" });
+  });
+
+  it("дошло директору: закрыта, хотя у администратора устройств нет; директора среди получателей нет: хватает администратора", async () => {
+    own.set(adminId, 0); own.set(directorId, 1);
+    const a = await alarm(both());
+    await flushDirectorAlertQueue(at(0));
+    expect(await row(a.id)).toMatchObject({ deliveredVia: "push" });
+    own.set(adminId, 1);
+    const b = await alarm({ recipientAgentIds: [adminId], recipientRoles: ["ADMIN"] as never });
+    await flushDirectorAlertQueue(at(0));
+    expect(await row(b.id)).toMatchObject({ deliveredVia: "push", deliveredAgentIds: [adminId] });
+  });
+
+  it("Telegram не ответил вовремя: сообщение могло уйти, второй раз не шлём, но доставленным не считаем", async () => {
+    devices = [0]; telegramSilent = true;
+    const a = await alarm();
+    for (const m of [0, 1, 3]) await flushDirectorAlertQueue(at(m));
+    expect(toDirector()).toBe(1);
+    expect(await row(a.id)).toMatchObject({ sentAt: null, pushAttempts: 3 });
+    telegramSilent = false;
+    for (const m of [7, 15]) await flushDirectorAlertQueue(at(m));
+    expect(toDirector()).toBe(1);
+    devices = [1];
+    await flushDirectorAlertQueue(at(60));
+    expect(await row(a.id)).toMatchObject({ deliveredVia: "push" });
   });
 });
 

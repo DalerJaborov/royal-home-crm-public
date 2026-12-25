@@ -1,4 +1,5 @@
 import { prisma } from "../db.js";
+import { cronSkipped } from "./cronTickContext.js";
 import { logSystemError } from "./systemError.js";
 import { shouldAlert } from "./notifications.js";
 import {
@@ -94,7 +95,7 @@ export async function runVideoHandoffRedeliveryTick(
     select: { videoHandoffEnabled: true, videoMontajerAgentId: true },
   });
   if (!settings?.videoHandoffEnabled) {
-    return { redelivered: 0, gaveUp: 0, released: false, alerted: 0, manualExpired: 0 };
+    return cronSkipped("off", "выключатель", { redelivered: 0, gaveUp: 0, released: false, alerted: 0, manualExpired: 0 });
   }
   // Монтажёра нет или он отключён (11.11.2026): слать некому — тревога, если
   // что-то ждёт, а не тишина. Досылать отключённому бессмысленно (G4).

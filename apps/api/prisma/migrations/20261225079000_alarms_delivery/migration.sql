@@ -9,3 +9,12 @@ ALTER TABLE "CallbackRequest" ADD COLUMN "dialAttempts" INTEGER NOT NULL DEFAULT
 ALTER TABLE "SomonMonitor" ADD COLUMN "sourceStoppedAt" TIMESTAMP(3);
 ALTER TABLE "SomonMonitor" ADD COLUMN "sourceStopReason" TEXT;
 ALTER TABLE "Client" ADD COLUMN "reactivationAttemptAt" TIMESTAMP(3);
+ALTER TABLE "PendingDirectorAlert" ADD COLUMN "deliveredAgentIds" TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[];
+ALTER TABLE "CronHeartbeat" ADD COLUMN "lastFailedAt" TIMESTAMP(3);
+ALTER TABLE "CronHeartbeat" ADD COLUMN "lastPartialAt" TIMESTAMP(3);
+ALTER TABLE "CronHeartbeat" ADD COLUMN "hungAt" TIMESTAMP(3);
+ALTER TABLE "CronHeartbeat" ADD COLUMN "alarmClosedAt" TIMESTAMP(3);
+ALTER TABLE "CronHeartbeat" ADD COLUMN "partialAlertedAt" TIMESTAMP(3);
+ALTER TABLE "SomonMonitor" ADD COLUMN "sourceResumedAt" TIMESTAMP(3);
+ALTER TABLE "CallbackRequest" ADD COLUMN "autoEndedAt" TIMESTAMP(3);
+ALTER TABLE "Property" ADD COLUMN "videoHandoffPublishSkippedAt" TIMESTAMP(3);

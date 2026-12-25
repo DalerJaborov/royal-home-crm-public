@@ -401,7 +401,7 @@ export async function calculateDailyKpiForAllAgents(day: Date): Promise<number> 
       ]);
       done++;
     } catch (err) {
-      reportCronRowError("Ночной пересчёт KPI агента", agent.id, err);
+      reportCronRowError("Ночной пересчёт KPI агента", agent.id, err, agents.length);
     }
   }
   return done;

@@ -1,4 +1,5 @@
 import { pluralizeRu } from "@royal-home/shared";
+import { cronSkipped } from "./cronTickContext.js";
 import { Prisma } from "../generated/prisma/client.js";
 import { prisma } from "../db.js";
 import { customerSpamMuteActive, customerSpamMuteFrom } from "../ai/customerSpamMute.js";
@@ -464,10 +465,14 @@ export async function sendSilenceTelegram(text: { title: string; body: string; l
     // «Бот молчит для всех» (loud, владелец 10.12.2026) звучит и ночью — как и пуш (`realtime`).
     const silent = text.loud ? false : quietDecision({}, now, workdayOpen) !== "send";
     // Отправка общая с очередью срочных тревог (telegram/alarmTelegram.ts): дверь сотрудников, журнал, таймаут.
-    const { sent, failed } = await sendAlarmTelegram({ agentIds: recipients.map((a) => a.id), title: text.title, body: text.body, silent });
+    const { sent, failed, unknown } = await sendAlarmTelegram({ agentIds: recipients.map((a) => a.id), title: text.title, body: text.body, silent });
     for (const f of failed) {
       await logSystemError("telegram", `Сторож «бот замолчал»: не удалось отправить в Telegram (сотрудник ${f.agentId}): ${f.reason}`,
         { dedupKey: `bot-silence-telegram:${f.agentId}` }).catch(() => undefined);
+    }
+    for (const agentId of unknown) {
+      await logSystemError("telegram", `Сторож «бот замолчал»: Telegram не ответил вовремя, дошло ли сообщение, неизвестно (сотрудник ${agentId})`,
+        { dedupKey: `bot-silence-telegram:${agentId}` }).catch(() => undefined);
     }
     return sent;
   } catch (err) {
@@ -478,7 +483,7 @@ export async function sendSilenceTelegram(text: { title: string; body: string; l
 }
 
 export async function runBotSilenceWatchTick(now: Date = new Date()): Promise<BotSilenceTickResult> {
-  if (!(await automationSwitchOn("botSilenceWatchEnabled"))) return { action: "off", alerted: false };
+  if (!(await automationSwitchOn("botSilenceWatchEnabled"))) return cronSkipped("off", "выключатель", { action: "off", alerted: false });
   const snapshot = await loadSilenceSnapshot(now);
   // Что сказали руководству в этом тике: уходит в Telegram только после коммита (при откате транзакции — ничего).
   const said: Array<{ title: string; body: string; loud?: boolean }> = [];

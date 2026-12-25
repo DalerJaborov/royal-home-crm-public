@@ -1,4 +1,5 @@
 import { narrationConfigSchema } from "@royal-home/shared";
+import { cronSkipped } from "../cronTickContext.js";
 import { prisma } from "../../db.js";
 import { prepareOwnerReportDelivery, executeQueuedOwnerReports } from "./delivery.js";
 import { logSystemError } from "../systemError.js";
@@ -7,7 +8,7 @@ import { logSystemError } from "../systemError.js";
 export async function prepareMonthlyOwnerReportPreviews(now = new Date()): Promise<{ prepared: number }> {
   const settings = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { propertyNarrationConfig: true } });
   const config = narrationConfigSchema.safeParse(settings?.propertyNarrationConfig ?? {});
-  if (!config.success || !config.data.ownerReportPreviewEnabled) return { prepared: 0 };
+  if (!config.success || !config.data.ownerReportPreviewEnabled) return cronSkipped("off", "выключатель", { prepared: 0 });
   const optIns = await prisma.ownerReportSubscription.findMany({ where: { active: true, revokedAt: null }, select: { propertyId: true } });
   let prepared = 0;
   for (const optIn of optIns) {

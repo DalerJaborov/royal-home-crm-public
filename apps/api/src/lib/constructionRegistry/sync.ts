@@ -11,6 +11,7 @@
  * Первый забор — «нулевая точка»: смену цвета и уведомления не создаём (сравнивать не с чем).
  */
 import { normalizeDeveloperName, REGISTRY_COLOR_LABEL } from "@royal-home/shared";
+import { cronSkipped } from "../cronTickContext.js";
 import type { RegistryColor } from "@royal-home/shared";
 import { prisma } from "../../db.js";
 import { logSystemError } from "../systemError.js";
@@ -121,8 +122,8 @@ export async function runConstructionRegistrySync(
   const now = opts.now ?? new Date();
   const settings = await loadRegistrySettings();
   // Выключенный рубильник останавливает и ночной забор, и ручной.
-  if (!settings.enabled) return empty({ ok: true, skipped: "disabled" });
-  if (running) return empty({ ok: true, skipped: "already-running" });
+  if (!settings.enabled) return cronSkipped("off", "выключатель", empty({ ok: true, skipped: "disabled" }));
+  if (running) return cronSkipped("hours", "идёт другой проход", empty({ ok: true, skipped: "already-running" }));
   running = true;
   const result = empty();
   let runIdForCatch: string | null = null;

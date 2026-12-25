@@ -92,7 +92,7 @@ settingsSomonRouter.post("/source/recover", requireElevation, async (req, res, n
       const state = await tx.somonMonitor.findUnique({ where: { id: "singleton" } });
       if (!state?.sourceStopped || (state.requestLeaseUntil && state.requestLeaseUntil > new Date())) return null;
       const blockedUntil = new Date(Math.max(state.blockedUntil?.getTime() ?? 0, Date.now() + 120000));
-      await tx.somonMonitor.update({ where: { id: "singleton" }, data: { sourceStopped: false, sourceStoppedAt: null, sourceStopReason: null, sourceFailures: 0, sourceLastFailureAt: null, requestLeaseToken: null, requestLeaseUntil: null, blockedUntil } });
+      await tx.somonMonitor.update({ where: { id: "singleton" }, data: { sourceStopped: false, sourceResumedAt: new Date(), sourceStoppedAt: null, sourceStopReason: null, sourceFailures: 0, sourceLastFailureAt: null, requestLeaseToken: null, requestLeaseUntil: null, blockedUntil } });
       return { stoppedAt: state.sourceStoppedAt };
     });
     if (!recovered) return res.status(409).json({ error: "Источник не остановлен или запрос ещё выполняется" });

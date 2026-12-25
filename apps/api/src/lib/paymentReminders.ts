@@ -1,4 +1,5 @@
 import type { ExpenseUpcomingItem } from "@royal-home/shared";
+import { cronSkipped } from "./cronTickContext.js";
 import { Prisma } from "../generated/prisma/client.js";
 import { prisma } from "../db.js";
 import { isOpenAiEnabled } from "../ai/openaiClient.js";
@@ -194,7 +195,7 @@ export interface ReminderTickResult { recipients: number; sent: number; skipped:
 export async function runPaymentReminders(now: Date = new Date(), opts: { ignoreWorkHours?: boolean } = {}): Promise<ReminderTickResult> {
   if (!opts.ignoreWorkHours) {
     const window = await loadWorkWindow();
-    if (!isWithinDushanbeWindow(window.start, window.end, now)) return { recipients: 0, sent: 0, skipped: "outside-work-hours" };
+    if (!isWithinDushanbeWindow(window.start, window.end, now)) return cronSkipped("hours", "нерабочее время", { recipients: 0, sent: 0, skipped: "outside-work-hours" });
   }
   const today = dushanbeDateString(now);
   const recipients = await findAgentsWithPermission("finance.view");

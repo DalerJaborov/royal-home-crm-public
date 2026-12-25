@@ -24,7 +24,7 @@ afterAll(async () => {
   // Тик, снятый по таймауту, ставит срочную тревогу директору (14.11.2026): не оставляем её
   // в общей базе, иначе очередь тревог следующего файла доставит чужую строку.
   await prisma.pendingDirectorAlert.deleteMany({ where: { tag: { startsWith: "cron-silent:test-" } } });
-  await prisma.cronHeartbeat.deleteMany({ where: { name: { in: [NAME, "test-active-tick", "test-stopped-tick", "test-long-tick", "test-overlap-tick"] } } });
+  await prisma.cronHeartbeat.deleteMany({ where: { name: { in: [NAME, "test-active-tick", "test-stopped-tick", "test-long-tick", "test-overlap-tick", "test-progress-tick"] } } });
   await prisma.errorLog.deleteMany({ where: { source: "cron", message: { contains: NAME } } });
   await prisma.$disconnect();
 });
@@ -60,7 +60,10 @@ describe("scheduleTracked — таймаут зависшего тика", () =>
       await task.execute();
       expect(calls).toBe(1);
 
-      // Висит дольше срока: до директора доходит одна срочная тревога, словами.
+      // Висит дольше срока: таймер ставит отметку, а звонит сторож (общий счёт и сводная, 25.12.2026).
+      await waitFor(() => prisma.cronHeartbeat.findFirst({ where: { name: NAME, hungAt: { not: null } } }), { timeoutMs: 8000 });
+      expect(await prisma.pendingDirectorAlert.count({ where: { tag: `cron-silent:${NAME}` } })).toBe(0);
+      await heartbeat.checkCronHeartbeats();
       const door = await waitFor(() => prisma.pendingDirectorAlert.findFirst({ where: { tag: `cron-silent:${NAME}` } }), { timeoutMs: 8000 });
       expect(door).toMatchObject({ level: "CRITICAL", urgent: true, title: "Фоновая задача зависла" });
 
@@ -74,6 +77,26 @@ describe("scheduleTracked — таймаут зависшего тика", () =>
       release();
       // destroy, а не stop: в node-cron 4 задача остаётся в глобальном реестре
       // и держит таймер, из-за чего vitest не завершает процесс.
+      await task.destroy();
+    }
+  });
+
+  it("партия двигается: пока идёт работа, зависшей не считается; встала: считается", async () => {
+    let release: () => void = () => {};
+    let progress = 0;
+    const task = scheduleTracked("test-progress-tick", "*/30 * * * *", () => new Promise<void>((r) => { release = r; }), undefined, undefined, { timeoutMs: 100, hangAlarmMs: 600, progressAt: () => progress });
+    const hungAt = async () => (await prisma.cronHeartbeat.findUnique({ where: { name: "test-progress-tick" } }))?.hungAt ?? null;
+    const moving = setInterval(() => { progress = Date.now(); }, 50);
+    try {
+      progress = Date.now();
+      void task.execute();
+      await new Promise((r) => setTimeout(r, 1_500));
+      expect(await hungAt()).toBeNull();
+      clearInterval(moving);
+      expect(await waitFor(hungAt, { timeoutMs: 8000 })).not.toBeNull();
+    } finally {
+      clearInterval(moving);
+      release();
       await task.destroy();
     }
   });

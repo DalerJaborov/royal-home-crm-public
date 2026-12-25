@@ -1,4 +1,5 @@
 import { prisma } from "../db.js";
+import { cronSkipped } from "./cronTickContext.js";
 import { sendHtmlMessage } from "../telegram/api.js";
 import { escapeHtml } from "../telegram/assistantReply.js";
 import { sendPushToAgents } from "../push.js";
@@ -435,7 +436,7 @@ export async function nudgeNewcomers(now: Date = new Date()): Promise<{ sms: num
 
 /** Раз в день руководству: кто из новичков не подключился (только если такие есть). */
 export async function newcomerDailySummary(now: Date = new Date()): Promise<number> {
-  if (!(await automationSwitchOn("welcomeChainEnabled"))) return 0;
+  if (!(await automationSwitchOn("welcomeChainEnabled"))) return cronSkipped("off", "выключатель", 0);
   const cutoff = new Date(now.getTime() - NEWCOMER_NUDGE_AFTER_MS);
   const rows = (await listNewcomers({ take: 50 })).filter((r) => r.since < cutoff);
   if (rows.length === 0) return 0;

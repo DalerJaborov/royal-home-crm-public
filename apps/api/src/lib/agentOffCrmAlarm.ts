@@ -1,4 +1,5 @@
 import { isBeforeHandover } from "./handoverQuiet.js";
+import { cronSkipped } from "./cronTickContext.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import { prisma } from "../db.js";
 import { sendPushToAgents } from "../push.js";
@@ -78,7 +79,7 @@ async function findFrozenAppointment(clientId: string, cutoff: Date): Promise<bo
 }
 
 export async function runAgentOffCrmAlarmTick(now: Date = new Date()): Promise<{ alerted: number; skipped: number }> {
-  if (!(await isWithinAlarmHours(now))) return { alerted: 0, skipped: 0 };
+  if (!(await isWithinAlarmHours(now))) return cronSkipped("hours", "не часы тревог", { alerted: 0, skipped: 0 });
   const silenceCutoff = new Date(now.getTime() - OFF_CRM_SILENCE_MS);
 
   const raw = await prisma.client.findMany({

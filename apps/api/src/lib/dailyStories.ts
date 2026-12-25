@@ -27,6 +27,7 @@
  * Reels: площадки хуже воспринимают пачку однотипных запросов подряд.
  */
 import { prisma } from "../db.js";
+import { cronSkipped } from "./cronTickContext.js";
 import { publishPropertyCardStory } from "./instagramStories.js";
 import { logSystemError } from "./systemError.js";
 import { describeError } from "./describeError.js";
@@ -95,10 +96,10 @@ export async function runDailyStoriesTick(now: Date = new Date()): Promise<Daily
     where: { id: "singleton" },
     select: { dailyStoriesEnabled: true, dailyStoriesCount: true, dailyStoriesHourDushanbe: true, dailyStoriesLastRunAt: true },
   });
-  if (!settings?.dailyStoriesEnabled) return { ran: false, reason: "выключено" };
+  if (!settings?.dailyStoriesEnabled) return cronSkipped("off", "выключатель", { ran: false, reason: "выключено" });
 
   const currentHour = dushanbeWallClock(now).getUTCHours();
-  if (currentHour !== settings.dailyStoriesHourDushanbe) return { ran: false, reason: "не тот час" };
+  if (currentHour !== settings.dailyStoriesHourDushanbe) return cronSkipped("hours", "не тот час", { ran: false, reason: "не тот час" });
 
   const todayStart = dushanbeStartOfToday(now);
   if (settings.dailyStoriesLastRunAt && settings.dailyStoriesLastRunAt >= todayStart) {

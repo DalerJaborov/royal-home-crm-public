@@ -1,4 +1,5 @@
 import { prisma } from "../db.js";
+import { cronSkipped } from "./cronTickContext.js";
 import { automationSwitchOn } from "./automationSwitches.js";
 import { raiseCriticalAlarm } from "./channelKeyAlarm.js";
 import { CLIENT_WAITING_LEADERSHIP } from "./clientWaitingAlert.js";
@@ -86,11 +87,11 @@ async function instagramAllAccountsLost(): Promise<boolean> {
 }
 
 export async function runChannelVolumeWatchTick(at: Date = new Date()): Promise<{ alerted: string[] }> {
-  if (!isChannelWatchHour(at) || !isChannelWatchDay(at)) return { alerted: [] };
+  if (!isChannelWatchHour(at) || !isChannelWatchDay(at)) return cronSkipped("hours", "не часы проверки", { alerted: [] });
   // Прошлый часовой запуск тоже должен был работать (иначе «второго подряд» нет): первый час дня и понедельник утром молчим.
   const previousAt = new Date(at.getTime() - HOUR_MS);
-  if (!isChannelWatchHour(previousAt) || !isChannelWatchDay(previousAt)) return { alerted: [] };
-  if (!(await automationSwitchOn("notifyClientWaitingEnabled"))) return { alerted: [] };
+  if (!isChannelWatchHour(previousAt) || !isChannelWatchDay(previousAt)) return cronSkipped("hours", "не часы проверки", { alerted: [] });
+  if (!(await automationSwitchOn("notifyClientWaitingEnabled"))) return cronSkipped("off", "выключатель", { alerted: [] });
   const windowSec = WATCH_WINDOW_HOURS * 3600;
   const spanSec = WATCH_BASELINE_DAYS * 86400 + windowSec;
   // elapsed — сколько секунд назад создан диалог. Сейчас: elapsed < окна. Окно прошлого запуска:

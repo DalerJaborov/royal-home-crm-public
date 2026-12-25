@@ -1,4 +1,5 @@
 import { showingMomentOf } from "./showingMoment.js";
+import { cronSkipped } from "./cronTickContext.js";
 export { showingMomentOf } from "./showingMoment.js";
 import { createHash } from "node:crypto";
 import { prisma } from "../db.js";
@@ -414,7 +415,7 @@ export async function runPostShowingCallTick(now: Date = new Date()): Promise<nu
   });
   // Рубильник проверяется ДО всего остального: выключенная функция не должна ни
   // заводить записей, ни ходить в базу за показами.
-  if (!settings?.postShowingCallEnabled || !settings.liveVoiceEnabled) return 0;
+  if (!settings?.postShowingCallEnabled || !settings.liveVoiceEnabled) return cronSkipped("off", "выключатель", 0);
 
   await schedulePostShowingCalls(now); // обновляет и снимок выходных
   await releaseStuckCalls(now);
@@ -422,7 +423,7 @@ export async function runPostShowingCallTick(now: Date = new Date()): Promise<nu
   // Ночью и после 19:00 не набираем вовсе. Записи при этом остаются ждать: их
   // час уже перенесён на утро, но между тиками бывает и «час настал, а пока
   // дошли до набора, уже 19:01».
-  if (!isWithinPostShowingCallHours(now)) return 0;
+  if (!isWithinPostShowingCallHours(now)) return cronSkipped("hours", "не часы звонков", 0);
 
   const due = await duePostShowingCalls(now, BATCH);
   /**

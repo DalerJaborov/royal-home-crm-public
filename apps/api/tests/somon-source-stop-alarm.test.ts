@@ -29,7 +29,7 @@ const alarms = () => prisma.pendingDirectorAlert.findMany({ where: { tag: { star
 const reset = (over: object = {}) => prisma.somonMonitor.upsert({
   where: { id: "singleton" },
   create: { id: "singleton", ...over },
-  update: { enabled: false, sourceStopped: false, sourceStoppedAt: null, sourceStopReason: null, sourceFailures: 0, sourceLastFailureAt: null, blockedUntil: null, requestLeaseToken: null, requestLeaseUntil: null, ...over },
+  update: { enabled: false, sourceStopped: false, sourceResumedAt: null, sourceStoppedAt: null, sourceStopReason: null, sourceFailures: 0, sourceLastFailureAt: null, blockedUntil: null, requestLeaseToken: null, requestLeaseUntil: null, ...over },
 });
 const DAY_START = new Date("2026-12-19T00:00:10Z");
 
@@ -117,12 +117,17 @@ describe("Остановка общего источника = одна сроч
     const task = scheduleTracked("market-weekly-crawl", "45 2 * * 0", () => {});
     try {
       await reset({ sourceStopped: true, sourceStoppedAt: DAY_START });
-      const pulse = { lastRunAt: new Date(Date.now() - 3_600_000), lastOkAt: new Date(Date.now() - 40 * 86_400_000), lastError: "source_stopped", alertedAt: null };
+      const pulse = { lastRunAt: new Date(Date.now() - 3_600_000), lastOkAt: new Date(Date.now() - 40 * 86_400_000), lastError: "source_stopped", lastFailedAt: new Date(Date.now() - 3_600_000), alertedAt: null };
       await prisma.cronHeartbeat.upsert({ where: { name: "market-weekly-crawl" }, update: pulse, create: { name: "market-weekly-crawl", expr: "45 2 * * 0", ...pulse } });
       const own = () => prisma.pendingDirectorAlert.findMany({ where: { tag: cronAlarmTag("market-weekly-crawl") } });
       await checkCronHeartbeats();
       expect(await own()).toHaveLength(0);
-      await reset();
+      // Человек снял остановку: падение до этой минуты уже история (25.12.2026, ревью), следующее звонит само.
+      grantElevation(adminId);
+      expect((await request(app).post("/settings/somon/source/recover").set("Authorization", `Bearer ${token}`).send({ checked: true })).status).toBe(200);
+      await checkCronHeartbeats();
+      expect(await own()).toHaveLength(0);
+      await prisma.cronHeartbeat.update({ where: { name: "market-weekly-crawl" }, data: { lastFailedAt: new Date(Date.now() + 1000) } });
       await checkCronHeartbeats();
       const [row] = await own();
       expect(row.body).toContain("полный сбор объявлений Somon");
@@ -151,7 +156,7 @@ describe("Сбор не удался: пульс не говорит «ок»", 
     const src = readFileSync(new URL("../src/cron.ts", import.meta.url), "utf8");
     const tick = (name: string) => { const from = src.indexOf(`"${name}"`); return src.slice(from, src.indexOf("scheduleTracked(", from)); };
     expect(tick("market-somon-incremental")).toMatch(/somonIncrementalFailure\(stats, stopped\)[\s\S]*markCronTickFailed[\s\S]*alarmSomonStopped/);
-    expect(tick("market-paydo-incremental")).toMatch(/paydoIncrementalFailure\(await runPaydoIncremental\(\)\)[\s\S]*markCronTickFailed/);
+    expect(tick("market-paydo-incremental")).toMatch(/cronSkipped\("off"[\s\S]*cronSkipped\("hours"[\s\S]*await runPaydoIncremental\(\)[\s\S]*if \(!stats\) return cronSkipped\("hours"[\s\S]*paydoIncrementalFailure\(stats\)[\s\S]*markCronTickFailed/);
     for (const name of ["market-weekly-crawl", "market-paydo-daily"]) expect(tick(name), name).toMatch(/if \(!result\) markCronTickFailed/);
   });
 });

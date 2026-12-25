@@ -41,7 +41,7 @@ vi.mock("../src/db.js", async (importOriginal) => {
 
 const { prisma } = await import("../src/db.js");
 const { registerJobHandler } = await import("../src/jobs/registry.js");
-const { runBackgroundJobsTick } = await import("../src/jobs/runner.js");
+const { backgroundJobsProgressAt, effectiveJobTimeoutMs, longestBackgroundJobMs, runBackgroundJobsTick } = await import("../src/jobs/runner.js");
 const { headOfQueueRunAt } = await import("./helpers/queueHead.js");
 
 const TYPE = "test-outcome-write";
@@ -54,7 +54,7 @@ registerJobHandler({
   async onGiveUp() {},
 });
 const add = async (n: number, boom = false) =>
-  (await prisma.backgroundJob.create({ data: { type: TYPE, payload: { n, boom }, maxAttempts: 5, dedupeKey: `${TYPE}:${n}`, runAt: new Date(headOfQueueRunAt().getTime() + n * 1_000) } })).id;
+  (await prisma.backgroundJob.create({ data: { type: TYPE, payload: { n, boom }, maxAttempts: 5, dedupeKey: `${TYPE}:${n}`, runAt: new Date(headOfQueueRunAt().getTime() - 86_400_000 + n * 1_000) } })).id;
 const row = (id: string) => prisma.backgroundJob.findUniqueOrThrow({ where: { id } });
 
 beforeEach(() => { runs.length = 0; hoisted.fail.clear(); hoisted.tried.clear(); });
@@ -86,6 +86,18 @@ describe("Сбой записи итога не обрывает партию и
     expect(await row(first)).toMatchObject({ status: "DONE", dedupeKey: null });
   });
 
+  it("пока итог ждал записи, содержимое задания сменилось: новое не закрывается невыполненным, а исполняется", async () => {
+    const id = await add(1);
+    hoisted.fail.set(id, 3);
+    await runBackgroundJobsTick();
+    expect(runs).toEqual([1]);
+    await prisma.backgroundJob.updateMany({ where: { id }, data: { payload: { n: 7, boom: false } } });
+    await runBackgroundJobsTick();
+    await runBackgroundJobsTick();
+    expect(runs).toEqual([1, 7]);
+    expect((await row(id)).status).toBe("DONE");
+  });
+
   it("не записался отказ: партия продолжается, задание подберут как зависшее", async () => {
     const bad = await add(1, true);
     const good = await add(2);
@@ -94,5 +106,18 @@ describe("Сбой записи итога не обрывает партию и
     expect(runs).toEqual([1, 2]);
     expect((await row(good)).status).toBe("DONE");
     expect((await row(bad)).status).toBe("RUNNING");
+  });
+});
+
+describe("Когда очередь заданий считается зависшей", () => {
+  it("предел не меньше самого долгого своего задания, и каждое взятое задание двигает отметку", async () => {
+    await import("../src/jobs/handlers.js"); // как в worker: полный список своих заданий
+    expect(longestBackgroundJobMs()).toBeGreaterThanOrEqual(effectiveJobTimeoutMs(TYPE));
+    const before = Date.now();
+    await add(1);
+    await runBackgroundJobsTick();
+    expect(backgroundJobsProgressAt()).toBeGreaterThanOrEqual(before);
+    const { readFileSync } = await import("node:fs");
+    expect(readFileSync(new URL("../src/cron.ts", import.meta.url), "utf8")).toMatch(/hangAlarmMs: longestBackgroundJobMs\(\) \+ 5 \* 60_000, progressAt: backgroundJobsProgressAt/);
   });
 });

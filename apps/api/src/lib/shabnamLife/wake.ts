@@ -1,4 +1,5 @@
 import { dushanbeDayKey } from "@royal-home/shared";
+import { cronSkipped } from "../cronTickContext.js";
 import { Prisma } from "../../generated/prisma/client.js";
 import { prisma } from "../../db.js";
 import { callGemini } from "../../ai/geminiClient.js";
@@ -266,7 +267,7 @@ async function decide(chatId: string, feed: LifeFeed, now: Date, forms: LifeForm
 /** Один тик «жизни». rand — для тестов. Ничего не бросает наружу. */
 export async function runLifeTick(now = new Date(), rand: () => number = Math.random): Promise<LifeOutcome> {
   try {
-    if (!(await automationSwitchOn("shabnamLifeEnabled"))) return { kind: "off" };
+    if (!(await automationSwitchOn("shabnamLifeEnabled"))) return cronSkipped("off", "выключатель", { kind: "off" });
     if (rand() > wakeChance(now)) return { kind: "asleep" };
     const chatId = await resolveTeamGroupChatId();
     if (!chatId) return { kind: "no-group" };

@@ -1,4 +1,5 @@
 import { classifyShortCode, formatClientCode, formatPropertyCode, isReadOnlyRole, SHOWING_NEXT_STEP_LABELS, type ShowingNextStep, type ShowingQuestionAnswer } from "@royal-home/shared";
+import { cronSkipped } from "../lib/cronTickContext.js";
 import { loadAgentAccess } from "../auth/middleware.js";
 import { prisma } from "../db.js";
 import { automationSwitchOn } from "../lib/automationSwitches.js";
@@ -226,7 +227,7 @@ async function deliver(q: ShowingQuestionRow, now: Date): Promise<void> {
  */
 export async function runShowingQuestionsTick(now: Date = new Date()): Promise<{ planned: number; sent: number; pushed: number }> {
   const planned = await planShowingOutcomeQuestions(now);
-  if (!isWithinDushanbeWindow(AGENT_ASK_START, AGENT_ASK_END, now)) return { planned, sent: 0, pushed: 0 };
+  if (!isWithinDushanbeWindow(AGENT_ASK_START, AGENT_ASK_END, now)) return cronSkipped("hours", "не часы сообщений агентам", { planned, sent: 0, pushed: 0 });
   const [agreementOn, outcomeOn] = await Promise.all([
     automationSwitchOn("showingAgreementAskEnabled"),
     automationSwitchOn("showingOutcomeAskEnabled"),

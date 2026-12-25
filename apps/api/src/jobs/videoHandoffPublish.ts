@@ -86,6 +86,12 @@ export const videoHandoffPublishJob: JobHandler<Payload> = {
       // поставил СВОЁ задание с тем же dedupeKey — публиковать по устаревшему
       // payload означало бы рисковать задвоить пост. Это ожидаемая гонка, не
       // поломка — logSystemError не пишем.
+      // Объект открыт под замену ролика: отметка, что прежний свой час пропустил. Замену отменят — по ней
+      // публикацию поставят снова (lib/videoHandoff.ts::rearmPublishSkippedDuringManualWait).
+      await prisma.property.updateMany({
+        where: { id: property.id, videoHandoffStatus: "SENT_TO_EDITOR", videoHandoffManualSince: { not: null }, videoHandoffFinalPath: { not: null } },
+        data: { videoHandoffPublishSkippedAt: new Date() },
+      });
       return;
     }
     if (!PUBLISHABLE_STATUSES.includes(property.status)) {

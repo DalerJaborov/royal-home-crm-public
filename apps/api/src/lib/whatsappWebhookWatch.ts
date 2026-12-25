@@ -19,6 +19,7 @@
 // при живом первом (поток считается по каналу целиком). Людям пушей не шлёт:
 // кому отвечать — неизвестно, сообщений-то нет.
 import { prisma } from "../db.js";
+import { cronSkipped } from "./cronTickContext.js";
 import { GRAPH_VERSION, isMetaChannelEnabled, loadCredentials } from "../messengers/meta.js";
 import { resolveIncomingAccount } from "../messengers/accounts.js";
 import { DUSHANBE_OFFSET_MS, dushanbeWallClock, isWithinDushanbeWindow } from "./dushanbeTime.js";
@@ -132,14 +133,14 @@ export async function runWhatsappWebhookWatch(now: Date = new Date(), get: Graph
   const result: WhatsappWatchResult = { skipped: null, silenceMs: 0, thresholdMs: 0, alarmed: false };
   const s = await prisma.settings.findUnique({ where: { id: "singleton" },
     select: { whatsappWebhookWatchEnabled: true, workHoursStart: true, workHoursEnd: true, metaWaBusinessAccountId: true } });
-  if (!(s?.whatsappWebhookWatchEnabled ?? true)) return { ...result, skipped: "off" };
-  if (!(await isMetaChannelEnabled("WHATSAPP"))) return { ...result, skipped: "channel_off" };
+  if (!(s?.whatsappWebhookWatchEnabled ?? true)) return cronSkipped("off", "выключатель", { ...result, skipped: "off" });
+  if (!(await isMetaChannelEnabled("WHATSAPP"))) return cronSkipped("off", "WhatsApp выключен", { ...result, skipped: "channel_off" });
   const creds = await loadCredentials();
   // Маркер номера — из «Каналов» (MessengerAccount), запасной — из Настроек; как у шаблонов WhatsApp.
   const token = creds.waPhoneId ? (await resolveIncomingAccount("WHATSAPP", creds.waPhoneId)).token || creds.waToken : undefined;
-  if (!creds.waPhoneId || !token) return { ...result, skipped: "not_configured" };
+  if (!creds.waPhoneId || !token) return cronSkipped("off", "WhatsApp не подключён", { ...result, skipped: "not_configured" });
   const window: WorkWindow = { start: s?.workHoursStart ?? "09:30", end: s?.workHoursEnd ?? "18:00" };
-  if (!isWithinDushanbeWindow(window.start, window.end, now)) return { ...result, skipped: "off_hours" };
+  if (!isWithinDushanbeWindow(window.start, window.end, now)) return cronSkipped("hours", "не часы проверки", { ...result, skipped: "off_hours" });
 
   const times = await inboundTimes(now);
   if (times.length < WA_MIN_HISTORY_MESSAGES) return { ...result, skipped: "little_history" };

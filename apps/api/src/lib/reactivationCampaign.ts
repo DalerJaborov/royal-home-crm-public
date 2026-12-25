@@ -1,4 +1,5 @@
 import { prisma } from "../db.js";
+import { cronSkipped } from "./cronTickContext.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import { dushanbeWallClock } from "./dushanbeTime.js";
 import { noContactSinceWhere } from "./noContact.js";
@@ -73,7 +74,7 @@ export async function runReactivationCampaignTick(now: Date = new Date()): Promi
     where: { id: "singleton" },
     select: { reactivationEnabled: true, reactivationAfterDays: true, reactivationBatchSize: true },
   });
-  if (!settings?.reactivationEnabled) return { enqueued: 0, skipped: "disabled" };
+  if (!settings?.reactivationEnabled) return cronSkipped("off", "выключатель", { enqueued: 0, skipped: "disabled" });
 
   const batchSize = Math.max(1, Math.min(MAX_BATCH_SIZE, settings.reactivationBatchSize ?? 20));
   const cutoff = reactivationCutoff(settings.reactivationAfterDays, now);

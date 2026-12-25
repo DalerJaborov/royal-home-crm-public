@@ -3,6 +3,7 @@ import bcrypt from "bcrypt";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
+import { waitFor } from "./helpers/waitFor.js";
 
 /**
  * «ПРОСЛУШАТЬ ПРЯМО ТУТ» И «СОХРАНИЛ = ОДОБРИЛ» (21.11.2026, владелец: «разве недостаточно, что выбрали озвучку уже?»;
@@ -93,7 +94,9 @@ async function withLive<T>(fn: () => Promise<T>): Promise<T> {
   process.env.CRM_NARRATION_EXECUTION_MODE = "LIVE";
   try { return await fn(); } finally { process.env.CRM_NARRATION_EXECUTION_MODE = "PREVIEW"; }
 }
+const dropQuotaLog = () => prisma.errorLog.deleteMany({ where: { dedupKey: { in: ["narration-listen:PROVIDER_QUOTA_EXCEEDED", "narration-quota-exceeded"] } } });
 afterAll(async () => {
+  await dropQuotaLog();
   process.env.CRM_NARRATION_EXECUTION_MODE = modeBefore;
   const files = [
     ...(await prisma.propertyNarrationVersion.findMany({ where: { propertyId: { in: propertyIds } }, select: { storageKey: true } })),
@@ -368,6 +371,10 @@ describe("ревью 21.11", () => {
       expect((await latestOf(p.id)).approvedAt).toBeNull();
     } finally {
       tts.audio.mockResolvedValue({ status: "READY", audio: Buffer.from("synthetic-mp3"), requestId: "req-1" });
+      // Запись «кончились кредиты» уходит в журнал без ожидания. Оставленная в базе, она читается сторожем платных
+      // сервисов как настоящая и роняет payment-reminders.test.ts, идущий следом.
+      await waitFor(() => prisma.errorLog.findFirst({ where: { dedupKey: "narration-listen:PROVIDER_QUOTA_EXCEEDED" } }), { timeoutMs: 8000 });
+      await dropQuotaLog();
     }
   });
 

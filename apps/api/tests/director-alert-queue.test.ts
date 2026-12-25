@@ -62,9 +62,10 @@ describe("enqueueDirectorAlert / flushDirectorAlertQueue", () => {
       recipientRoles: ["DIRECTOR"],
       tag: `queue-test-${runId}-b`,
     });
-    const sent = await flushDirectorAlertQueue(NIGHT_NOW);
-    expect(sent).toBe(0);
-    expect(sendPushToAgents).not.toHaveBeenCalled();
+    await flushDirectorAlertQueue(NIGHT_NOW);
+    // Только своя строка: срочные тревоги соседних файлов в общей базе уходят и вне окна (25.12.2026).
+    expect(sendPushToAgents.mock.calls.filter(([, p]) => (p as Record<string, string>).tag === `queue-test-${runId}-b`)).toHaveLength(0);
+    expect((await prisma.pendingDirectorAlert.findFirstOrThrow({ where: { tag: `queue-test-${runId}-b` } })).sentAt).toBeNull();
   });
 
   it("в часы алармов flush доставляет по ролям (DIRECTOR)", async () => {

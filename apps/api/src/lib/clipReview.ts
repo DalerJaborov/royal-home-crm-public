@@ -32,6 +32,7 @@
  * Руководство (clipReviewTelegram, право модерации) может решить в любой момент.
  */
 import type { VideoRemakeReason } from "@royal-home/shared";
+import { cronSkipped } from "./cronTickContext.js";
 import { VIDEO_REMAKE_REASON_LABELS, parsePermissionOverrides, resolvePermissions, type Role } from "@royal-home/shared";
 import { prisma } from "../db.js";
 import { logAgentAudit, logSystemAudit } from "./audit.js";
@@ -426,7 +427,7 @@ export async function runClipReviewStaleTick(
   remind: (propertyId: string, shortId: number, hours: number, onlyAgentId?: string) => Promise<void>,
   now: Date = new Date()
 ): Promise<{ reminded: number }> {
-  if (!(await isWithinAlarmHours(now))) return { reminded: 0 };
+  if (!(await isWithinAlarmHours(now))) return cronSkipped("hours", "не часы тревог", { reminded: 0 });
   // Хозяин подтверждает сам, а молчание закрывает автопубликация — напоминать
   // руководству нечего («не руководству а автоматически поститься»).
   // Ролик, который ждал решения ещё до включения (срока у него нет), напоминанием
@@ -506,7 +507,7 @@ export async function runClipReviewStaleTick(
  * нажатием безопасны — переход PENDING → APPROVED в approveClip атомарный.
  */
 export async function runClipOwnerAutoPublishTick(now: Date = new Date()): Promise<{ published: number }> {
-  if (isClipOwnerNight(now)) return { published: 0 };
+  if (isClipOwnerNight(now)) return cronSkipped("hours", "ночь", { published: 0 });
   const s = await prisma.settings.findUnique({
     where: { id: "singleton" },
     select: { clipOwnerApproveEnabled: true, clipReviewEnabled: true },
@@ -514,7 +515,7 @@ export async function runClipOwnerAutoPublishTick(now: Date = new Date()): Promi
   // Рубильник выключили, пока ролики ждали: решают модераторы, если проверка
   // ими включена; если выключена и она — решать некому, срок у объекта в силе
   // (ревью 11.11.2026: иначе ролик повис бы навсегда).
-  if (!s?.clipOwnerApproveEnabled && s?.clipReviewEnabled) return { published: 0 };
+  if (!s?.clipOwnerApproveEnabled && s?.clipReviewEnabled) return cronSkipped("off", "выключатель", { published: 0 });
   const candidates = await prisma.property.findMany({
     where: { ...CLIP_REVIEW_PENDING_WHERE, clipOwnerDueAt: { lte: now } },
     select: { id: true, shortId: true },

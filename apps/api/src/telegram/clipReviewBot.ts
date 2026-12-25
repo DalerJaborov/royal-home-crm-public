@@ -17,6 +17,7 @@
  * квитанция — через telegram/montajerReceive.ts.
  */
 import { stat } from "node:fs/promises";
+import { cronSkipped } from "../lib/cronTickContext.js";
 import {
   VIDEO_REMAKE_REASONS,
   VIDEO_REMAKE_REASON_LABELS,
@@ -256,7 +257,7 @@ export async function notifyClipReview(propertyId: string): Promise<void> {
  * шлём заново. Каждые 5 минут, не дольше трёх суток, не больше 20 объектов за тик.
  */
 export async function runClipReviewResendTick(now: Date = new Date()): Promise<{ resent: number }> {
-  if (!isTelegramEnabled()) return { resent: 0 };
+  if (!isTelegramEnabled()) return cronSkipped("off", "Telegram не подключён", { resent: 0 });
   const pending = await prisma.property.findMany({
     where: {
       deletedAt: null,

@@ -43,6 +43,7 @@
 // и Settings.instagramInboxReconcileEnabled, оба по умолчанию включены (прод: пушей единицы
 // в день — Arvan Messenger ~4 человека в сутки, Instagram доставляет всё).
 import { randomUUID } from "node:crypto";
+import { cronSkipped } from "./cronTickContext.js";
 import { reconcileEditedTexts, sweepPendingMessageEdits } from "./messageEdits.js";
 import { automationSwitchOn } from "./automationSwitches.js";
 import { prisma } from "../db.js";
@@ -475,9 +476,9 @@ export async function runMetaInboxReconcile(now: Date = new Date(), fetchImpl: G
   let pages: PageInbox[];
   try {
     // Канал Meta выключен в Настройках — вебхук отвечает 503 намеренно, звать людей не о чем (ревью 192-9).
-    if (!(await isMetaEnabled())) return { ...result, skipped: "meta_disabled" };
+    if (!(await isMetaEnabled())) return cronSkipped("off", "Meta выключена", { ...result, skipped: "meta_disabled" });
     const switches = await inboxReconcileSwitches();
-    if (!switches.FACEBOOK && !switches.INSTAGRAM) return { ...result, skipped: "switched_off" };
+    if (!switches.FACEBOOK && !switches.INSTAGRAM) return cronSkipped("off", "выключатель", { ...result, skipped: "switched_off" });
     pages = [
       ...(switches.FACEBOOK ? await listFacebookPageInboxes() : []),
       // Канал Instagram выключен в Настройках — вебхук его не ждёт, звать людей не о чем (как 192-9).

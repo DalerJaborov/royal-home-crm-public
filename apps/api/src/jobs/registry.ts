@@ -54,6 +54,10 @@ export function registerJobHandler(handler: JobHandler<any>): void {
   handlers.set(handler.type, handler);
 }
 
+export function jobHandlerTypes(): string[] {
+  return [...handlers.keys()];
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function jobHandlerOf(type: string): JobHandler<any> | undefined {
   return handlers.get(type);

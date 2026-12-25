@@ -2,7 +2,7 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 835,
-  "forks": 4877,
+  "forks": 4871,
   "mounts": 93,
   "cron": 176,
   "jobs": 40,
@@ -79161,7 +79161,7 @@
         },
         {
          "k": "do",
-         "t": "await tx.somonMonitor.update({ where: { id: \"singleton\" }, data: { sourceStopped: false, sourceStoppedAt: nul…",
+         "t": "await tx.somonMonitor.update({ where: { id: \"singleton\" }, data: { sourceStopped: false, sourceResumedAt: new…",
          "a": [
           "меняет в базе: somonMonitor"
          ],
@@ -93673,9 +93673,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return { alerted: 0, skipped: 0 };",
+           "t": "return cronSkipped(\"hours\", \"не часы тревог\", { alerted: 0, skipped: 0 });",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -93936,9 +93936,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return { alerted: 0 };",
+           "t": "return cronSkipped(\"hours\", \"не часы тревог\", { alerted: 0 });",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -93993,7 +93993,7 @@
            "c": [
             {
              "k": "do",
-             "t": "reportCronRowError(\"Клиент пишет, агент не отвечает\", item.shortId, err);",
+             "t": "reportCronRowError(\"Клиент пишет, агент не отвечает\", item.shortId, err, items.length);",
              "a": [
               "зовёт reportCronRowError()"
              ],
@@ -94077,9 +94077,9 @@
        "c": [
         {
          "k": "do",
-         "t": "return 0;",
+         "t": "return cronSkipped(\"off\", \"обзвон не включён\", 0);",
          "a": [
-          "дословно из кода"
+          "зовёт cronSkipped()"
          ],
          "c": []
         }
@@ -94100,9 +94100,9 @@
        "c": [
         {
          "k": "do",
-         "t": "return 0;",
+         "t": "return cronSkipped(\"off\", \"выключатель\", 0);",
          "a": [
-          "дословно из кода"
+          "зовёт cronSkipped()"
          ],
          "c": []
         }
@@ -94115,9 +94115,9 @@
        "c": [
         {
          "k": "do",
-         "t": "return 0;",
+         "t": "return cronSkipped(\"off\", \"выключатель\", 0);",
          "a": [
-          "дословно из кода"
+          "зовёт cronSkipped()"
          ],
          "c": []
         }
@@ -94138,9 +94138,9 @@
        "c": [
         {
          "k": "do",
-         "t": "return 0;",
+         "t": "return cronSkipped(\"hours\", \"не часы звонков\", 0);",
          "a": [
-          "дословно из кода"
+          "зовёт cronSkipped()"
          ],
          "c": []
         }
@@ -95595,9 +95595,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return { alerted: 0, escalated: 0 };",
+           "t": "return cronSkipped(\"off\", \"выключатель\", { alerted: 0, escalated: 0 });",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -95787,9 +95787,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return { action: \"off\", alerted: false };",
+           "t": "return cronSkipped(\"off\", \"выключатель\", { action: \"off\", alerted: false });",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -96407,11 +96407,21 @@
      "c": [
       {
        "k": "do",
-       "t": "return;",
+       "t": "return cronSkipped(\"off\", \"дежурного оператора нет\", undefined);",
        "a": [
-        "дальше не идёт, ничего не меняя"
+        "зовёт cronSkipped()"
        ],
-       "c": []
+       "c": [
+        {
+         "k": "do",
+         "t": "markCronTickSkipped(kind, reason);",
+         "a": [
+          "зовёт markCronTickSkipped()"
+         ],
+         "c": []
+        }
+       ],
+       "from": "cronSkipped() — apps/api/src/lib/cronTickContext.ts"
       }
      ]
     },
@@ -96772,7 +96782,7 @@
        "c": [
         {
          "k": "do",
-         "t": "const candidates = await prisma.callbackRequest.findMany({ where: { doneAt: null, dialAttempts: { lt: REDIAL_…",
+         "t": "const candidates = await prisma.callbackRequest.findMany({ where: { doneAt: null, autoEndedAt: null, dialAtte…",
          "a": [
           "читает в базе: callbackRequest"
          ],
@@ -96866,6 +96876,38 @@
       },
       {
        "k": "if",
+       "t": "outcome === \"off_hours\"",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "markCronTickSkipped(\"hours\", \"нерабочее время\");",
+         "a": [
+          "зовёт markCronTickSkipped()"
+         ],
+         "c": [
+          {
+           "k": "if",
+           "t": "tick",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "tick.skip = { kind, reason };",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ],
+         "from": "markCronTickSkipped() — apps/api/src/lib/cronTickContext.ts"
+        }
+       ]
+      },
+      {
+       "k": "if",
        "t": "outcome === \"connected\"",
        "a": [],
        "c": [
@@ -96892,25 +96934,52 @@
        "a": [
         "зовёт reportCronTickError()"
        ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "try",
+     "t": "пробует",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "const handed = await handOverExhaustedCallbacks();",
+       "a": [
+        "зовёт handOverExhaustedCallbacks()"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "handed > 0",
+       "a": [],
        "c": [
         {
          "k": "do",
-         "t": "const reason = markCronTickFailed(label, err);",
+         "t": "console.log(`[cron] Просьбы о звонке, по которым станция больше не набирает: ${handed}, дальше агент`);",
          "a": [
-          "зовёт markCronTickFailed()"
-         ],
-         "c": []
-        },
-        {
-         "k": "do",
-         "t": "void logSystemError(\"cron\", `${tick ? `Крон «${tick.name}»` : \"Крон\"}: ${label} — ${reason}`, { stack: err in…",
-         "a": [
-          "запись в журнал ошибок"
+          "пишет строку в журнал сервера"
          ],
          "c": []
         }
+       ]
+      }
+     ]
+    },
+    {
+     "k": "catch",
+     "t": "если сорвалось",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "reportCronTickError(\"Обратный звонок: просьба не передана агенту\", err);",
+       "a": [
+        "зовёт reportCronTickError()"
        ],
-       "from": "reportCronTickError() — apps/api/src/lib/cronHeartbeat.ts"
+       "c": []
       }
      ]
     }
@@ -96963,17 +97032,9 @@
          "c": [
           {
            "k": "do",
-           "t": "result.skipped.push({ who: \"—\", reason: \"рубильник Настройки → Бот → «Вакансии» выключен: бот молчит\" });",
+           "t": "return cronSkipped(\"off\", \"выключатель\", result);",
            "a": [
-            "дословно из кода"
-           ],
-           "c": []
-          },
-          {
-           "k": "do",
-           "t": "return result;",
-           "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -96994,17 +97055,9 @@
          "c": [
           {
            "k": "do",
-           "t": "result.skipped.push({ who: \"—\", reason: \"бот выключен целиком (Настройки → Бот)\" });",
+           "t": "return cronSkipped(\"off\", \"выключатель\", result);",
            "a": [
-            "дословно из кода"
-           ],
-           "c": []
-          },
-          {
-           "k": "do",
-           "t": "return result;",
-           "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -97483,9 +97536,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return { alerted: [] };",
+           "t": "return cronSkipped(\"hours\", \"не часы проверки\", { alerted: [] });",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -97498,9 +97551,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return { alerted: [] };",
+           "t": "return cronSkipped(\"hours\", \"не часы проверки\", { alerted: [] });",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -97513,9 +97566,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return { alerted: [] };",
+           "t": "return cronSkipped(\"off\", \"выключатель\", { alerted: [] });",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -97830,9 +97883,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return 0;",
+           "t": "return cronSkipped(\"off\", \"выключатель\", 0);",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -97845,9 +97898,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return 0;",
+           "t": "return cronSkipped(\"off\", \"выключатель\", 0);",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -97868,9 +97921,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return 0;",
+           "t": "return cronSkipped(\"off\", \"выключатель\", 0);",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -98539,9 +98592,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return { checked: 0, alerted: 0, skippedOffHours: true };",
+           "t": "return cronSkipped(\"hours\", \"нерабочее время\", { checked: 0, alerted: 0, skippedOffHours: true });",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -98554,9 +98607,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return { checked: 0, alerted: 0, skippedOffHours: false };",
+           "t": "return cronSkipped(\"off\", \"выключатель\", { checked: 0, alerted: 0, skippedOffHours: false });",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -98641,9 +98694,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return { published: 0 };",
+           "t": "return cronSkipped(\"hours\", \"ночь\", { published: 0 });",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -98664,9 +98717,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return { published: 0 };",
+           "t": "return cronSkipped(\"off\", \"выключатель\", { published: 0 });",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -98827,9 +98880,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return { resent: 0 };",
+           "t": "return cronSkipped(\"off\", \"Telegram не подключён\", { resent: 0 });",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -99326,9 +99379,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return empty({ ok: true, skipped: \"disabled\" });",
+           "t": "return cronSkipped(\"off\", \"выключатель\", empty({ ok: true, skipped: \"disabled\" }));",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -99341,9 +99394,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return empty({ ok: true, skipped: \"already-running\" });",
+           "t": "return cronSkipped(\"hours\", \"идёт другой проход\", empty({ ok: true, skipped: \"already-running\" }));",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -99950,17 +100003,9 @@
            "c": [
             {
              "k": "do",
-             "t": "stats.skipped = true;",
+             "t": "return cronSkipped(\"off\", \"выключатель\", stats);",
              "a": [
-              "дословно из кода"
-             ],
-             "c": []
-            },
-            {
-             "k": "do",
-             "t": "return stats;",
-             "a": [
-              "дословно из кода"
+              "зовёт cronSkipped()"
              ],
              "c": []
             }
@@ -100552,9 +100597,9 @@
            "c": [
             {
              "k": "do",
-             "t": "return result;",
+             "t": "return cronSkipped(\"off\", \"выключатель\", result);",
              "a": [
-              "дословно из кода"
+              "зовёт cronSkipped()"
              ],
              "c": []
             }
@@ -101068,7 +101113,7 @@
            "c": [
             {
              "k": "do",
-             "t": "reportCronRowError(\"Ночной пересчёт KPI агента\", agent.id, err);",
+             "t": "reportCronRowError(\"Ночной пересчёт KPI агента\", agent.id, err, agents.length);",
              "a": [
               "зовёт reportCronRowError()"
              ],
@@ -101158,9 +101203,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return { ran: false, reason: \"выключено\" };",
+           "t": "return cronSkipped(\"off\", \"выключатель\", { ran: false, reason: \"выключено\" });",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -101181,9 +101226,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return { ran: false, reason: \"не тот час\" };",
+           "t": "return cronSkipped(\"hours\", \"не тот час\", { ran: false, reason: \"не тот час\" });",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -101405,9 +101450,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return result;",
+           "t": "return cronSkipped(\"off\", \"выключатель\", result);",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -101587,7 +101632,7 @@
            "c": [
             {
              "k": "do",
-             "t": "reportCronRowError(\"Застой сделки продавца\", client.shortId, err);",
+             "t": "reportCronRowError(\"Застой сделки продавца\", client.shortId, err, sellers.length);",
              "a": [
               "зовёт reportCronRowError()"
              ],
@@ -101615,7 +101660,7 @@
            "c": [
             {
              "k": "do",
-             "t": "reportCronRowError(\"Застой сделки покупателя\", client.shortId, err);",
+             "t": "reportCronRowError(\"Застой сделки покупателя\", client.shortId, err, buyers.length);",
              "a": [
               "зовёт reportCronRowError()"
              ],
@@ -101842,7 +101887,7 @@
                "c": [
                 {
                  "k": "do",
-                 "t": "const push = ()",
+                 "t": "const push = (to: string[])",
                  "a": [
                   "push-уведомление"
                  ],
@@ -101863,7 +101908,7 @@
                  "c": [
                   {
                    "k": "do",
-                   "t": "if (await deliverUrgent(item, recipients, push, now, sendTelegram)) sent++;",
+                   "t": "if (await deliverUrgent(item, recipients, (id) => push([id]), now, sendTelegram)) sent++;",
                    "a": [
                     "дословно из кода"
                    ],
@@ -101940,7 +101985,7 @@
                   },
                   {
                    "k": "do",
-                   "t": "if (own.count > 0) { void push().catch((err) => console.error(\"[directorAlertQueue] push:\", err)); sent++; } …",
+                   "t": "if (own.count > 0) { void push(recipients).catch((err) => console.error(\"[directorAlertQueue] push:\", err)); …",
                    "a": [
                     "дословно из кода"
                    ],
@@ -102513,9 +102558,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return { found: 0 };",
+           "t": "return cronSkipped(\"hours\", \"нерабочее время\", { found: 0 });",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -104676,6 +104721,14 @@
          "c": [
           {
            "k": "do",
+           "t": "const off = cronSkipKind(row?.lastSkipReason) === \"off\" && skippedAt >= Math.max(okAt, failedAt, hungAt);",
+           "a": [
+            "зовёт cronSkipKind()"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
            "t": "const expectedNextRun = nextCronRun(meta.expr, new Date(lastSeen), meta.timezone);",
            "a": [
             "зовёт nextCronRun()"
@@ -104684,12 +104737,12 @@
           },
           {
            "k": "if",
-           "t": "!silent && !unfinished && row?.lastError && startedAt > okAt && !row.lastSkipReason",
+           "t": "!off && !hung && !silent && !unfinished && row?.lastError && failedAt > okAt",
            "a": [],
            "c": [
             {
              "k": "do",
-             "t": "const gap = scheduleGapMs(meta, new Date(startedAt));",
+             "t": "const gap = scheduleGapMs(meta, new Date(startedAt || failedAt));",
              "a": [
               "дословно из кода"
              ],
@@ -104707,12 +104760,50 @@
           },
           {
            "k": "if",
-           "t": "!silent && !unfinished && !failing",
+           "t": "row?.partialAlertedAt && (off || okAt > row.partialAlertedAt.getTime())",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "await resolveCriticalAlarm(cronPartialAlarmTag(name));",
+             "a": [
+              "зовёт resolveCriticalAlarm()"
+             ],
+             "c": []
+            },
+            {
+             "k": "do",
+             "t": "await prisma.cronHeartbeat.updateMany({ where: { name }, data: { partialAlertedAt: null } }).catch(()",
+             "a": [
+              "меняет в базе: cronHeartbeat"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "partly && !isPrivateCron(name)",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "partial.push({ row: row!, title: cronPlainText(name).title });",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "!hung && !silent && !unfinished && !failing",
            "a": [],
            "c": [
             {
              "k": "if",
-             "t": "alertedAt && okAt > alertedAt",
+             "t": "alertedAt && closedAt < alertedAt && works",
              "a": [],
              "c": [
               {
@@ -104725,7 +104816,7 @@
               },
               {
                "k": "do",
-               "t": "await prisma.cronHeartbeat.updateMany({ where: { name }, data: { alertedAt: null } }).catch(()",
+               "t": "await prisma.cronHeartbeat.updateMany({ where: { name }, data: { alarmClosedAt: new Date() } }).catch(()",
                "a": [
                 "меняет в базе: cronHeartbeat"
                ],
@@ -104745,7 +104836,7 @@
           },
           {
            "k": "if",
-           "t": "failing && (await coveredByOwnAlarm(name))",
+           "t": "failing && (await coveredBySomonStop(row!))",
            "a": [],
            "c": [
             {
@@ -104793,7 +104884,7 @@
              "c": [
               {
                "k": "do",
-               "t": "told = [...told, ...open];",
+               "t": "told.push(...open);",
                "a": [
                 "дословно из кода"
                ],
@@ -104808,7 +104899,7 @@
              "c": [
               {
                "k": "do",
-               "t": "told = [...told, ...urgentNew];",
+               "t": "told.push(...urgentNew);",
                "a": [
                 "дословно из кода"
                ],
@@ -104832,11 +104923,26 @@
            "c": [
             {
              "k": "do",
-             "t": "await raiseCriticalAlarm({ tag: cronAlarmTag(p.name), title: p.title, body: p.body, everyMs: REALERT_MS });",
+             "t": "const { alerted } = await raiseCriticalAlarm({ tag: cronAlarmTag(p.name), title: p.title, body: p.body, every…",
              "a": [
               "зовёт raiseCriticalAlarm()"
              ],
              "c": []
+            },
+            {
+             "k": "if",
+             "t": "alerted",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "told.push(p);",
+               "a": [
+                "дословно из кода"
+               ],
+               "c": []
+              }
+             ]
             }
            ]
           }
@@ -105137,9 +105243,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return empty;",
+           "t": "return cronSkipped(\"hours\", \"не часы тревог\", empty);",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -105160,9 +105266,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return empty;",
+           "t": "return cronSkipped(\"off\", \"телефония не подключена\", empty);",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -105325,11 +105431,21 @@
      "c": [
       {
        "k": "do",
-       "t": "return;",
+       "t": "return cronSkipped(\"off\", \"выключатель\", undefined);",
        "a": [
-        "дальше не идёт, ничего не меняя"
+        "зовёт cronSkipped()"
        ],
-       "c": []
+       "c": [
+        {
+         "k": "do",
+         "t": "markCronTickSkipped(kind, reason);",
+         "a": [
+          "зовёт markCronTickSkipped()"
+         ],
+         "c": []
+        }
+       ],
+       "from": "cronSkipped() — apps/api/src/lib/cronTickContext.ts"
       }
      ]
     },
@@ -105340,11 +105456,21 @@
      "c": [
       {
        "k": "do",
-       "t": "return;",
+       "t": "return cronSkipped(\"hours\", \"не день собрания\", undefined);",
        "a": [
-        "дальше не идёт, ничего не меняя"
+        "зовёт cronSkipped()"
        ],
-       "c": []
+       "c": [
+        {
+         "k": "do",
+         "t": "markCronTickSkipped(kind, reason);",
+         "a": [
+          "зовёт markCronTickSkipped()"
+         ],
+         "c": []
+        }
+       ],
+       "from": "cronSkipped() — apps/api/src/lib/cronTickContext.ts"
       }
      ]
     },
@@ -105997,188 +106123,7 @@
        "a": [
         "запись в журнал ошибок"
        ],
-       "c": [
-        {
-         "k": "do",
-         "t": "message = maskPhoneNumbersInText(String(message));",
-         "a": [
-          "зовёт maskPhoneNumbersInText()"
-         ],
-         "c": []
-        },
-        {
-         "k": "do",
-         "t": "message = redactSecretsInText(message);",
-         "a": [
-          "зовёт redactSecretsInText()"
-         ],
-         "c": []
-        },
-        {
-         "k": "if",
-         "t": "context && (context.url || context.stack)",
-         "a": [],
-         "c": [
-          {
-           "k": "do",
-           "t": "context = { ...context, url: redactSecretsInText(context.url), stack: redactSecretsInText(context.stack) };",
-           "a": [
-            "зовёт redactSecretsInText()"
-           ],
-           "c": []
-          }
-         ]
-        },
-        {
-         "k": "if",
-         "t": "isPrivateOperation()",
-         "a": [],
-         "c": [
-          {
-           "k": "do",
-           "t": "source = \"investigation\";",
-           "a": [
-            "дословно из кода"
-           ],
-           "c": []
-          }
-         ]
-        },
-        {
-         "k": "if",
-         "t": "source === \"investigation\"",
-         "a": [],
-         "c": [
-          {
-           "k": "do",
-           "t": "context = { ...context, silent: true };",
-           "a": [
-            "дословно из кода"
-           ],
-           "c": []
-          }
-         ]
-        },
-        {
-         "k": "if",
-         "t": "isShuttingDown()",
-         "a": [],
-         "c": [
-          {
-           "k": "do",
-           "t": "console.log(`[shutdown] запись в журнал ошибок пропущена при остановке (${source}): ${String(message).slice(0…",
-           "a": [
-            "пишет строку в журнал сервера"
-           ],
-           "c": []
-          },
-          {
-           "k": "do",
-           "t": "return;",
-           "a": [
-            "дальше не идёт, ничего не меняя"
-           ],
-           "c": []
-          }
-         ]
-        },
-        {
-         "k": "try",
-         "t": "пробует",
-         "a": [],
-         "c": [
-          {
-           "k": "do",
-           "t": "const recent = await prisma.errorLog.findFirst({ where: { source, ...sameKind, ...(scope ? { message: { conta…",
-           "a": [
-            "читает в базе: errorLog"
-           ],
-           "c": []
-          },
-          {
-           "k": "if",
-           "t": "recent",
-           "a": [],
-           "c": [
-            {
-             "k": "do",
-             "t": "return;",
-             "a": [
-              "дальше не идёт, ничего не меняя"
-             ],
-             "c": []
-            }
-           ]
-          },
-          {
-           "k": "do",
-           "t": "const everSeen = await prisma.errorLog.findFirst({ where: { source, ...sameKind }, select: { id: true }, });",
-           "a": [
-            "читает в базе: errorLog"
-           ],
-           "c": []
-          },
-          {
-           "k": "do",
-           "t": "await prisma.errorLog.create({ data: { source, message: text, dedupKey: explicitKey, url: context?.url?.slice…",
-           "a": [
-            "создаёт в базе: errorLog"
-           ],
-           "c": []
-          },
-          {
-           "k": "if",
-           "t": "!context?.quietPult",
-           "a": [],
-           "c": [
-            {
-             "k": "do",
-             "t": "requestPultSnapshot();",
-             "a": [
-              "зовёт requestPultSnapshot()"
-             ],
-             "c": []
-            }
-           ]
-          },
-          {
-           "k": "if",
-           "t": "!everSeen && !context?.silent",
-           "a": [],
-           "c": [
-            {
-             "k": "try",
-             "t": "пробует",
-             "a": [],
-             "c": []
-            },
-            {
-             "k": "catch",
-             "t": "если сорвалось",
-             "a": [],
-             "c": []
-            }
-           ]
-          }
-         ]
-        },
-        {
-         "k": "catch",
-         "t": "если сорвалось",
-         "a": [],
-         "c": [
-          {
-           "k": "do",
-           "t": "console.error(`[systemError] ${source}: ${String(message).slice(0, 1000)} (запись в журнал не удалась: ${err …",
-           "a": [
-            "пишет строку в журнал сервера"
-           ],
-           "c": []
-          }
-         ]
-        }
-       ],
-       "from": "logSystemError() — apps/api/src/lib/systemError.ts"
+       "c": []
       }
      ]
     }
@@ -106231,9 +106176,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return stats;",
+           "t": "return cronSkipped(\"off\", \"выключатель\", stats);",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -108143,11 +108088,21 @@
      "c": [
       {
        "k": "do",
-       "t": "return;",
+       "t": "return cronSkipped(\"hours\", \"нерабочее время\", undefined);",
        "a": [
-        "дальше не идёт, ничего не меняя"
+        "зовёт cronSkipped()"
        ],
-       "c": []
+       "c": [
+        {
+         "k": "do",
+         "t": "markCronTickSkipped(kind, reason);",
+         "a": [
+          "зовёт markCronTickSkipped()"
+         ],
+         "c": []
+        }
+       ],
+       "from": "cronSkipped() — apps/api/src/lib/cronTickContext.ts"
       }
      ]
     },
@@ -108476,7 +108431,7 @@
            "c": [
             {
              "k": "do",
-             "t": "reportCronRowError(\"Утренняя раздача заявки\", lead.shortId, err);",
+             "t": "reportCronRowError(\"Утренняя раздача заявки\", lead.shortId, err, pending.length);",
              "a": [
               "зовёт reportCronRowError()"
              ],
@@ -108938,25 +108893,7 @@
        "a": [
         "зовёт reportCronTickError()"
        ],
-       "c": [
-        {
-         "k": "do",
-         "t": "const reason = markCronTickFailed(label, err);",
-         "a": [
-          "зовёт markCronTickFailed()"
-         ],
-         "c": []
-        },
-        {
-         "k": "do",
-         "t": "void logSystemError(\"cron\", `${tick ? `Крон «${tick.name}»` : \"Крон\"}: ${label} — ${reason}`, { stack: err in…",
-         "a": [
-          "запись в журнал ошибок"
-         ],
-         "c": []
-        }
-       ],
-       "from": "reportCronTickError() — apps/api/src/lib/cronHeartbeat.ts"
+       "c": []
       }
      ]
     },
@@ -109666,7 +109603,7 @@
              "c": [
               {
                "k": "do",
-               "t": "reportCronRowError(\"Переназначение протухшей заявки\", lead.shortId, err);",
+               "t": "reportCronRowError(\"Переназначение протухшей заявки\", lead.shortId, err, stale.length);",
                "a": [
                 "зовёт reportCronRowError()"
                ],
@@ -109708,6 +109645,31 @@
            "c": []
           }
          ]
+        }
+       ]
+      },
+      {
+       "k": "else",
+       "t": "иначе",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "cronSkipped(\"hours\", \"нерабочее время, круг стоит\", undefined);",
+         "a": [
+          "зовёт cronSkipped()"
+         ],
+         "c": [
+          {
+           "k": "do",
+           "t": "markCronTickSkipped(kind, reason);",
+           "a": [
+            "зовёт markCronTickSkipped()"
+           ],
+           "c": []
+          }
+         ],
+         "from": "cronSkipped() — apps/api/src/lib/cronTickContext.ts"
         }
        ]
       }
@@ -110583,11 +110545,21 @@
      "c": [
       {
        "k": "do",
-       "t": "return;",
+       "t": "return cronSkipped(\"off\", \"сбор рынка выключен\", undefined);",
        "a": [
-        "дальше не идёт, ничего не меняя"
+        "зовёт cronSkipped()"
        ],
-       "c": []
+       "c": [
+        {
+         "k": "do",
+         "t": "markCronTickSkipped(kind, reason);",
+         "a": [
+          "зовёт markCronTickSkipped()"
+         ],
+         "c": []
+        }
+       ],
+       "from": "cronSkipped() — apps/api/src/lib/cronTickContext.ts"
       }
      ]
     },
@@ -111081,11 +111053,21 @@
      "c": [
       {
        "k": "do",
-       "t": "return;",
+       "t": "return cronSkipped(\"off\", \"сбор рынка выключен\", undefined);",
        "a": [
-        "дальше не идёт, ничего не меняя"
+        "зовёт cronSkipped()"
        ],
-       "c": []
+       "c": [
+        {
+         "k": "do",
+         "t": "markCronTickSkipped(kind, reason);",
+         "a": [
+          "зовёт markCronTickSkipped()"
+         ],
+         "c": []
+        }
+       ],
+       "from": "cronSkipped() — apps/api/src/lib/cronTickContext.ts"
       }
      ]
     },
@@ -111262,11 +111244,21 @@
      "c": [
       {
        "k": "do",
-       "t": "return;",
+       "t": "return cronSkipped(\"off\", \"сбор рынка выключен\", undefined);",
        "a": [
-        "дальше не идёт, ничего не меняя"
+        "зовёт cronSkipped()"
        ],
-       "c": []
+       "c": [
+        {
+         "k": "do",
+         "t": "markCronTickSkipped(kind, reason);",
+         "a": [
+          "зовёт markCronTickSkipped()"
+         ],
+         "c": []
+        }
+       ],
+       "from": "cronSkipped() — apps/api/src/lib/cronTickContext.ts"
       }
      ]
     },
@@ -111537,11 +111529,21 @@
      "c": [
       {
        "k": "do",
-       "t": "return;",
+       "t": "return cronSkipped(\"off\", \"сбор рынка выключен\", undefined);",
        "a": [
-        "дальше не идёт, ничего не меняя"
+        "зовёт cronSkipped()"
        ],
-       "c": []
+       "c": [
+        {
+         "k": "do",
+         "t": "markCronTickSkipped(kind, reason);",
+         "a": [
+          "зовёт markCronTickSkipped()"
+         ],
+         "c": []
+        }
+       ],
+       "from": "cronSkipped() — apps/api/src/lib/cronTickContext.ts"
       }
      ]
     },
@@ -111812,11 +111814,21 @@
      "c": [
       {
        "k": "do",
-       "t": "return;",
+       "t": "return cronSkipped(\"off\", \"сбор рынка выключен\", undefined);",
        "a": [
-        "дальше не идёт, ничего не меняя"
+        "зовёт cronSkipped()"
        ],
-       "c": []
+       "c": [
+        {
+         "k": "do",
+         "t": "markCronTickSkipped(kind, reason);",
+         "a": [
+          "зовёт markCronTickSkipped()"
+         ],
+         "c": []
+        }
+       ],
+       "from": "cronSkipped() — apps/api/src/lib/cronTickContext.ts"
       }
      ]
     },
@@ -112016,11 +112028,21 @@
      "c": [
       {
        "k": "do",
-       "t": "return;",
+       "t": "return cronSkipped(\"off\", \"сбор рынка выключен\", undefined);",
        "a": [
-        "дальше не идёт, ничего не меняя"
+        "зовёт cronSkipped()"
        ],
-       "c": []
+       "c": [
+        {
+         "k": "do",
+         "t": "markCronTickSkipped(kind, reason);",
+         "a": [
+          "зовёт markCronTickSkipped()"
+         ],
+         "c": []
+        }
+       ],
+       "from": "cronSkipped() — apps/api/src/lib/cronTickContext.ts"
       }
      ]
     },
@@ -112036,17 +112058,107 @@
        "c": [
         {
          "k": "do",
-         "t": "return;",
+         "t": "return cronSkipped(\"hours\", \"ночью идёт полный обход\", undefined);",
          "a": [
-          "дальше не идёт, ничего не меняя"
+          "зовёт cronSkipped()"
          ],
-         "c": []
+         "c": [
+          {
+           "k": "do",
+           "t": "markCronTickSkipped(kind, reason);",
+           "a": [
+            "зовёт markCronTickSkipped()"
+           ],
+           "c": []
+          }
+         ],
+         "from": "cronSkipped() — apps/api/src/lib/cronTickContext.ts"
         }
        ]
       },
       {
        "k": "do",
-       "t": "const failure = paydoIncrementalFailure(await runPaydoIncremental());",
+       "t": "const stats = await runPaydoIncremental();",
+       "a": [
+        "зовёт runPaydoIncremental()"
+       ],
+       "c": [
+        {
+         "k": "if",
+         "t": "running",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return null;",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "try",
+         "t": "пробует",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "const locked = await withMarketCrawlLock((lock)",
+           "a": [
+            "зовёт withMarketCrawlLock()"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "finally",
+         "t": "в любом случае",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "running = false;",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ],
+       "from": "runPaydoIncremental() — apps/api/src/lib/market/paydoIncremental.ts"
+      },
+      {
+       "k": "if",
+       "t": "!stats",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return cronSkipped(\"hours\", \"идёт другой обход рынка\", undefined);",
+         "a": [
+          "зовёт cronSkipped()"
+         ],
+         "c": [
+          {
+           "k": "do",
+           "t": "markCronTickSkipped(kind, reason);",
+           "a": [
+            "зовёт markCronTickSkipped()"
+           ],
+           "c": []
+          }
+         ],
+         "from": "cronSkipped() — apps/api/src/lib/cronTickContext.ts"
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "const failure = paydoIncrementalFailure(stats);",
        "a": [
         "зовёт paydoIncrementalFailure()"
        ],
@@ -112106,32 +112218,7 @@
        "a": [
         "зовёт markCronTickFailed()"
        ],
-       "c": [
-        {
-         "k": "do",
-         "t": "console.error(`[cron] ${label}:`, reason);",
-         "a": [
-          "пишет строку в журнал сервера"
-         ],
-         "c": []
-        },
-        {
-         "k": "if",
-         "t": "tick",
-         "a": [],
-         "c": [
-          {
-           "k": "do",
-           "t": "tick.failure = `${label}: ${reason}`.slice(0, 500);",
-           "a": [
-            "дословно из кода"
-           ],
-           "c": []
-          }
-         ]
-        }
-       ],
-       "from": "markCronTickFailed() — apps/api/src/lib/cronHeartbeat.ts"
+       "c": []
       }
      ]
     }
@@ -112149,11 +112236,21 @@
      "c": [
       {
        "k": "do",
-       "t": "return;",
+       "t": "return cronSkipped(\"off\", \"сбор рынка выключен\", undefined);",
        "a": [
-        "дальше не идёт, ничего не меняя"
+        "зовёт cronSkipped()"
        ],
-       "c": []
+       "c": [
+        {
+         "k": "do",
+         "t": "markCronTickSkipped(kind, reason);",
+         "a": [
+          "зовёт markCronTickSkipped()"
+         ],
+         "c": []
+        }
+       ],
+       "from": "cronSkipped() — apps/api/src/lib/cronTickContext.ts"
       }
      ]
     },
@@ -112169,11 +112266,21 @@
        "c": [
         {
          "k": "do",
-         "t": "return;",
+         "t": "return cronSkipped(\"hours\", \"ночью идёт полный обход\", undefined);",
          "a": [
-          "дальше не идёт, ничего не меняя"
+          "зовёт cronSkipped()"
          ],
-         "c": []
+         "c": [
+          {
+           "k": "do",
+           "t": "markCronTickSkipped(kind, reason);",
+           "a": [
+            "зовёт markCronTickSkipped()"
+           ],
+           "c": []
+          }
+         ],
+         "from": "cronSkipped() — apps/api/src/lib/cronTickContext.ts"
         }
        ]
       },
@@ -112325,6 +112432,31 @@
        "from": "isSomonSourceStopped() — apps/api/src/lib/somonLeads/sourceBudgetStore.ts"
       },
       {
+       "k": "if",
+       "t": "!stats && !stopped",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return cronSkipped(\"hours\", \"идёт другой обход рынка\", undefined);",
+         "a": [
+          "зовёт cronSkipped()"
+         ],
+         "c": [
+          {
+           "k": "do",
+           "t": "markCronTickSkipped(kind, reason);",
+           "a": [
+            "зовёт markCronTickSkipped()"
+           ],
+           "c": []
+          }
+         ],
+         "from": "cronSkipped() — apps/api/src/lib/cronTickContext.ts"
+        }
+       ]
+      },
+      {
        "k": "do",
        "t": "const failure = somonIncrementalFailure(stats, stopped);",
        "a": [
@@ -112360,32 +112492,7 @@
          "a": [
           "зовёт markCronTickFailed()"
          ],
-         "c": [
-          {
-           "k": "do",
-           "t": "console.error(`[cron] ${label}:`, reason);",
-           "a": [
-            "пишет строку в журнал сервера"
-           ],
-           "c": []
-          },
-          {
-           "k": "if",
-           "t": "tick",
-           "a": [],
-           "c": [
-            {
-             "k": "do",
-             "t": "tick.failure = `${label}: ${reason}`.slice(0, 500);",
-             "a": [
-              "дословно из кода"
-             ],
-             "c": []
-            }
-           ]
-          }
-         ],
-         "from": "markCronTickFailed() — apps/api/src/lib/cronHeartbeat.ts"
+         "c": []
         }
        ]
       },
@@ -112417,32 +112524,7 @@
        "a": [
         "зовёт markCronTickFailed()"
        ],
-       "c": [
-        {
-         "k": "do",
-         "t": "console.error(`[cron] ${label}:`, reason);",
-         "a": [
-          "пишет строку в журнал сервера"
-         ],
-         "c": []
-        },
-        {
-         "k": "if",
-         "t": "tick",
-         "a": [],
-         "c": [
-          {
-           "k": "do",
-           "t": "tick.failure = `${label}: ${reason}`.slice(0, 500);",
-           "a": [
-            "дословно из кода"
-           ],
-           "c": []
-          }
-         ]
-        }
-       ],
-       "from": "markCronTickFailed() — apps/api/src/lib/cronHeartbeat.ts"
+       "c": []
       }
      ]
     }
@@ -112459,11 +112541,21 @@
      "c": [
       {
        "k": "do",
-       "t": "return;",
+       "t": "return cronSkipped(\"off\", \"сбор рынка выключен\", undefined);",
        "a": [
-        "дальше не идёт, ничего не меняя"
+        "зовёт cronSkipped()"
        ],
-       "c": []
+       "c": [
+        {
+         "k": "do",
+         "t": "markCronTickSkipped(kind, reason);",
+         "a": [
+          "зовёт markCronTickSkipped()"
+         ],
+         "c": []
+        }
+       ],
+       "from": "cronSkipped() — apps/api/src/lib/cronTickContext.ts"
       }
      ]
     },
@@ -112798,7 +112890,7 @@
              "c": [
               {
                "k": "do",
-               "t": "reportCronRowError(\"Напоминание за час до встречи\", task.id, err);",
+               "t": "reportCronRowError(\"Напоминание за час до встречи\", task.id, err, tasks.length);",
                "a": [
                 "зовёт reportCronRowError()"
                ],
@@ -113254,9 +113346,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return null;",
+           "t": "return cronSkipped(\"off\", \"реклама Meta не подключена\", null);",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -113429,9 +113521,9 @@
            "c": [
             {
              "k": "do",
-             "t": "return { ...result, skipped: \"meta_disabled\" };",
+             "t": "return cronSkipped(\"off\", \"Meta выключена\", { ...result, skipped: \"meta_disabled\" });",
              "a": [
-              "дословно из кода"
+              "зовёт cronSkipped()"
              ],
              "c": []
             }
@@ -113452,9 +113544,9 @@
            "c": [
             {
              "k": "do",
-             "t": "return { ...result, skipped: \"switched_off\" };",
+             "t": "return cronSkipped(\"off\", \"выключатель\", { ...result, skipped: \"switched_off\" });",
              "a": [
-              "дословно из кода"
+              "зовёт cronSkipped()"
              ],
              "c": []
             }
@@ -113916,7 +114008,7 @@
      "c": [
       {
        "k": "do",
-       "t": "await runMissedCallRedialTick();",
+       "t": "missed = await runMissedCallRedialTick();",
        "a": [
         "зовёт runMissedCallRedialTick()"
        ],
@@ -114064,6 +114156,21 @@
            "t": "await closeRow(row.id, closedBy.status, closedBy.reason);",
            "a": [
             "зовёт closeRow()"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "(await callbackHoldFor(row.clientId, phoneTail(row.phone), now)) === \"wait\"",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "await prisma.missedCallRedial.update({ where: { id: row.id }, data: { nextAttemptAt: new Date(now.getTime() +…",
+           "a": [
+            "меняет в базе: missedCallRedial"
            ],
            "c": []
           }
@@ -114342,6 +114449,38 @@
         }
        ],
        "from": "runMissedCallRedialTick() — apps/api/src/lib/telephony/missedCallRedial.ts"
+      },
+      {
+       "k": "if",
+       "t": "missed === \"off_hours\"",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "markCronTickSkipped(\"hours\", \"нерабочее время\");",
+         "a": [
+          "зовёт markCronTickSkipped()"
+         ],
+         "c": [
+          {
+           "k": "if",
+           "t": "tick",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "tick.skip = { kind, reason };",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ],
+         "from": "markCronTickSkipped() — apps/api/src/lib/cronTickContext.ts"
+        }
+       ]
       }
      ]
     },
@@ -114384,320 +114523,36 @@
      "a": [],
      "c": [
       {
-       "k": "do",
-       "t": "await runOutboundRedialTick();",
-       "a": [
-        "зовёт runOutboundRedialTick()"
-       ],
+       "k": "if",
+       "t": "(await runOutboundRedialTick()) === \"disabled\" && missed === \"disabled\"",
+       "a": [],
        "c": [
         {
          "k": "do",
-         "t": "const settings = await loadOutboundRedialSettings();",
+         "t": "markCronTickSkipped(\"off\", \"выключатель\");",
          "a": [
-          "зовёт loadOutboundRedialSettings()"
+          "зовёт markCronTickSkipped()"
          ],
-         "c": []
-        },
-        {
-         "k": "if",
-         "t": "!settings.enabled",
-         "a": [],
          "c": [
           {
-           "k": "do",
-           "t": "await closePendingWithTask({}, \"switched_off\", now);",
-           "a": [
-            "дословно из кода"
-           ],
-           "c": []
-          },
-          {
-           "k": "do",
-           "t": "return \"disabled\";",
-           "a": [
-            "дословно из кода"
-           ],
-           "c": []
+           "k": "if",
+           "t": "tick",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "tick.skip = { kind, reason };",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
           }
-         ]
-        },
-        {
-         "k": "loop",
-         "t": "для каждого: const [key, until] of dialGuard",
-         "a": [],
-         "c": [
-          {
-           "k": "do",
-           "t": "if (until <= now.getTime()) dialGuard.delete(key);",
-           "a": [
-            "дословно из кода"
-           ],
-           "c": []
-          }
-         ]
-        },
-        {
-         "k": "loop",
-         "t": "для каждого: const [key, hold] of robotHold",
-         "a": [],
-         "c": [
-          {
-           "k": "do",
-           "t": "if (hold.until <= now.getTime()) robotHold.delete(key);",
-           "a": [
-            "дословно из кода"
-           ],
-           "c": []
-          }
-         ]
-        },
-        {
-         "k": "do",
-         "t": "const candidates = await prisma.outboundRedial.findMany({ where: { status: \"pending\", nextAttemptAt: { lte: n…",
-         "a": [
-          "читает в базе: outboundRedial"
          ],
-         "c": []
-        },
-        {
-         "k": "if",
-         "t": "candidates.length === 0",
-         "a": [],
-         "c": [
-          {
-           "k": "do",
-           "t": "return \"idle\";",
-           "a": [
-            "дословно из кода"
-           ],
-           "c": []
-          }
-         ]
-        },
-        {
-         "k": "do",
-         "t": "const companyCal = redialCalendar(settings);",
-         "a": [
-          "зовёт redialCalendar()"
-         ],
-         "c": []
-        },
-        {
-         "k": "loop",
-         "t": "для каждого: const row of candidates",
-         "a": [],
-         "c": [
-          {
-           "k": "do",
-           "t": "const closedBy = await closeReasonBeforeDial(row);",
-           "a": [
-            "зовёт closeReasonBeforeDial()"
-           ],
-           "c": []
-          },
-          {
-           "k": "if",
-           "t": "closedBy",
-           "a": [],
-           "c": [
-            {
-             "k": "do",
-             "t": "await closeRow(row.id, closedBy.status, closedBy.reason);",
-             "a": [
-              "зовёт closeRow()"
-             ],
-             "c": []
-            },
-            {
-             "k": "do",
-             "t": "await closeRedialPromises(row.clientId, now);",
-             "a": [
-              "зовёт closeRedialPromises()"
-             ],
-             "c": []
-            }
-           ]
-          },
-          {
-           "k": "if",
-           "t": "row.attempts + row.agentNoPickups >= REDIAL_MAX_DIALS",
-           "a": [],
-           "c": [
-            {
-             "k": "do",
-             "t": "await closeRow(row.id, \"gave_up\", \"whatsapp_exhausted\");",
-             "a": [
-              "зовёт closeRow()"
-             ],
-             "c": []
-            },
-            {
-             "k": "do",
-             "t": "await leaveAgentTask(row.clientId, redialTaskText({ kind: \"whatsapp\", why: \"exhausted\" }, now), now);",
-             "a": [
-              "зовёт leaveAgentTask()"
-             ],
-             "c": []
-            }
-           ]
-          },
-          {
-           "k": "if",
-           "t": "!isRedialWorkingTime(now, workStart, workEnd, companyCal)",
-           "a": [],
-           "c": [
-            {
-             "k": "do",
-             "t": "continue;",
-             "a": [
-              "переходит к следующему"
-             ],
-             "c": []
-            }
-           ]
-          },
-          {
-           "k": "if",
-           "t": "await missedRedialPendingFor(row.clientId, row.phone)",
-           "a": [],
-           "c": [
-            {
-             "k": "do",
-             "t": "continue;",
-             "a": [
-              "переходит к следующему"
-             ],
-             "c": []
-            }
-           ]
-          },
-          {
-           "k": "if",
-           "t": "redialDailyLimitReached(await redialCallsToday(row.clientId, now), settings.dailyMax)",
-           "a": [],
-           "c": [
-            {
-             "k": "do",
-             "t": "await closeRow(row.id, \"gave_up\", \"daily_limit\");",
-             "a": [
-              "зовёт closeRow()"
-             ],
-             "c": []
-            },
-            {
-             "k": "do",
-             "t": "await leaveAgentTask(row.clientId, redialTaskText({ kind: \"whatsapp\", why: \"exhausted\" }, now), now);",
-             "a": [
-              "зовёт leaveAgentTask()"
-             ],
-             "c": []
-            }
-           ]
-          },
-          {
-           "k": "do",
-           "t": "const agent = await resolveRedialAgent(row.clientId, row.agentId);",
-           "a": [
-            "зовёт resolveRedialAgent()"
-           ],
-           "c": []
-          },
-          {
-           "k": "if",
-           "t": "!agent",
-           "a": [],
-           "c": [
-            {
-             "k": "do",
-             "t": "await closeRow(row.id, \"gave_up\", \"no_agent\");",
-             "a": [
-              "зовёт closeRow()"
-             ],
-             "c": []
-            },
-            {
-             "k": "do",
-             "t": "await leaveAgentTask(row.clientId, \"Автодозвон не нашёл, кому звонить: позвоните клиенту сами или напишите в …",
-             "a": [
-              "зовёт leaveAgentTask()"
-             ],
-             "c": []
-            }
-           ]
-          },
-          {
-           "k": "do",
-           "t": "const agentCal = redialCalendar(settings, agent.weeklyDaysOff);",
-           "a": [
-            "зовёт redialCalendar()"
-           ],
-           "c": []
-          },
-          {
-           "k": "if",
-           "t": "!isRedialWorkingTime(now, workStart, workEnd, agentCal)",
-           "a": [],
-           "c": [
-            {
-             "k": "do",
-             "t": "continue;",
-             "a": [
-              "переходит к следующему"
-             ],
-             "c": []
-            }
-           ]
-          },
-          {
-           "k": "if",
-           "t": "hasLiveCall(agent.id) || (held && held.until > now.getTime())",
-           "a": [],
-           "c": [
-            {
-             "k": "do",
-             "t": "continue;",
-             "a": [
-              "переходит к следующему"
-             ],
-             "c": []
-            }
-           ]
-          },
-          {
-           "k": "do",
-           "t": "const order = chooseRedialOrder(orderInput);",
-           "a": [
-            "зовёт chooseRedialOrder()"
-           ],
-           "c": []
-          },
-          {
-           "k": "do",
-           "t": "const skip = settings.clientFirst && order === \"agent_first\" ? clientFirstSkipReason(orderInput) : null;",
-           "a": [
-            "зовёт clientFirstSkipReason()"
-           ],
-           "c": []
-          },
-          {
-           "k": "if",
-           "t": "result === \"postponed\"",
-           "a": [],
-           "c": [
-            {
-             "k": "do",
-             "t": "continue;",
-             "a": [
-              "переходит к следующему"
-             ],
-             "c": []
-            }
-           ]
-          }
-         ]
+         "from": "markCronTickSkipped() — apps/api/src/lib/cronTickContext.ts"
         }
-       ],
-       "from": "runOutboundRedialTick() — apps/api/src/lib/telephony/outboundRedial.ts"
+       ]
       }
      ]
     },
@@ -115281,9 +115136,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return result;",
+           "t": "return cronSkipped(\"off\", \"выключатель\", result);",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -115734,9 +115589,9 @@
        "c": [
         {
          "k": "do",
-         "t": "return;",
+         "t": "return cronSkipped(\"off\", \"отправка выключена\", undefined);",
          "a": [
-          "дальше не идёт, ничего не меняя"
+          "зовёт cronSkipped()"
          ],
          "c": []
         }
@@ -116036,9 +115891,9 @@
        "c": [
         {
          "k": "do",
-         "t": "return 0;",
+         "t": "return cronSkipped(\"off\", \"выключатель\", 0);",
          "a": [
-          "дословно из кода"
+          "зовёт cronSkipped()"
          ],
          "c": []
         }
@@ -116151,9 +116006,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return;",
+           "t": "return cronSkipped(\"off\", \"телефония не подключена\", undefined);",
            "a": [
-            "дальше не идёт, ничего не меняя"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -117031,9 +116886,9 @@
        "c": [
         {
          "k": "do",
-         "t": "return;",
+         "t": "return cronSkipped(\"off\", \"отправка выключена\", undefined);",
          "a": [
-          "дальше не идёт, ничего не меняя"
+          "зовёт cronSkipped()"
          ],
          "c": []
         }
@@ -117062,9 +116917,9 @@
        "c": [
         {
          "k": "do",
-         "t": "return;",
+         "t": "return cronSkipped(\"hours\", \"мало СМС, отчёты ждут\", undefined);",
          "a": [
-          "дальше не идёт, ничего не меняя"
+          "зовёт cronSkipped()"
          ],
          "c": []
         }
@@ -117133,9 +116988,9 @@
        "c": [
         {
          "k": "do",
-         "t": "return { prepared: 0 };",
+         "t": "return cronSkipped(\"off\", \"выключатель\", { prepared: 0 });",
          "a": [
-          "дословно из кода"
+          "зовёт cronSkipped()"
          ],
          "c": []
         }
@@ -117243,9 +117098,9 @@
            "c": [
             {
              "k": "do",
-             "t": "return { recipients: 0, sent: 0, skipped: \"outside-work-hours\" };",
+             "t": "return cronSkipped(\"hours\", \"нерабочее время\", { recipients: 0, sent: 0, skipped: \"outside-work-hours\" });",
              "a": [
-              "дословно из кода"
+              "зовёт cronSkipped()"
              ],
              "c": []
             }
@@ -118070,9 +117925,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return { scheduled: 0 };",
+           "t": "return cronSkipped(\"off\", \"выключатель\", { scheduled: 0 });",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -118337,9 +118192,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return 0;",
+           "t": "return cronSkipped(\"off\", \"выключатель\", 0);",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -118360,9 +118215,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return 0;",
+           "t": "return cronSkipped(\"hours\", \"не часы звонков\", 0);",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -119550,7 +119405,7 @@
            "c": [
             {
              "k": "do",
-             "t": "reportCronRowError(\"Просрочка этапа объекта\", property.shortId, err);",
+             "t": "reportCronRowError(\"Просрочка этапа объекта\", property.shortId, err, properties.length);",
              "a": [
               "зовёт reportCronRowError()"
              ],
@@ -119803,7 +119658,7 @@
            "c": [
             {
              "k": "do",
-             "t": "reportCronRowError(\"Материалов нет у объекта\", property.shortId, err);",
+             "t": "reportCronRowError(\"Материалов нет у объекта\", property.shortId, err, properties.length);",
              "a": [
               "зовёт reportCronRowError()"
              ],
@@ -119996,7 +119851,7 @@
            "c": [
             {
              "k": "do",
-             "t": "reportCronRowError(\"Истёкший резерв объекта\", property.shortId, err);",
+             "t": "reportCronRowError(\"Истёкший резерв объекта\", property.shortId, err, expired.length);",
              "a": [
               "зовёт reportCronRowError()"
              ],
@@ -120513,9 +120368,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return { alerted: 0 };",
+           "t": "return cronSkipped(\"hours\", \"не часы тревог\", { alerted: 0 });",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -120725,9 +120580,9 @@
        "c": [
         {
          "k": "do",
-         "t": "return { mode: \"PREVIEW\", processed: 0 };",
+         "t": "return cronSkipped(\"off\", \"только просмотр\", { mode: \"PREVIEW\", processed: 0 });",
          "a": [
-          "дословно из кода"
+          "зовёт cronSkipped()"
          ],
          "c": []
         }
@@ -120852,9 +120707,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return { alerted: 0 };",
+           "t": "return cronSkipped(\"off\", \"выключатель\", { alerted: 0 });",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -120867,9 +120722,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return { alerted: 0 };",
+           "t": "return cronSkipped(\"hours\", \"не часы тревог\", { alerted: 0 });",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -121249,9 +121104,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return 0;",
+           "t": "return cronSkipped(\"off\", \"выключатель\", 0);",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -121264,9 +121119,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return 0;",
+           "t": "return cronSkipped(\"off\", \"выключатель\", 0);",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -121295,9 +121150,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return 0;",
+           "t": "return cronSkipped(\"hours\", \"не часы звонков\", 0);",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -121427,9 +121282,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return { escalated: 0 };",
+           "t": "return cronSkipped(\"off\", \"выключатель\", { escalated: 0 });",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -121442,9 +121297,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return { escalated: 0 };",
+           "t": "return cronSkipped(\"hours\", \"не часы тревог\", { escalated: 0 });",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -121794,9 +121649,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return { agents: 0, sent: 0 };",
+           "t": "return cronSkipped(\"off\", \"выключатель\", { agents: 0, sent: 0 });",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -121817,9 +121672,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return { agents: 0, sent: 0 };",
+           "t": "return cronSkipped(\"hours\", \"не тот час\", { agents: 0, sent: 0 });",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -122026,9 +121881,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return 0;",
+           "t": "return cronSkipped(\"off\", \"выключатель\", 0);",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -122041,9 +121896,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return 0;",
+           "t": "return cronSkipped(\"hours\", \"тихие часы группы\", 0);",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -122336,9 +122191,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return { sent: 0, recipients: 0 };",
+           "t": "return cronSkipped(\"off\", \"выключатель\", { sent: 0, recipients: 0 });",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -122543,9 +122398,9 @@
            "c": [
             {
              "k": "do",
-             "t": "return { kind: \"skip\", reason: \"off\" };",
+             "t": "return cronSkipped(\"off\", \"выключатель\", { kind: \"skip\", reason: \"off\" });",
              "a": [
-              "дословно из кода"
+              "зовёт cronSkipped()"
              ],
              "c": []
             }
@@ -122558,9 +122413,9 @@
            "c": [
             {
              "k": "do",
-             "t": "return { kind: \"skip\", reason: \"window\" };",
+             "t": "return cronSkipped(\"hours\", \"не тот час\", { kind: \"skip\", reason: \"window\" });",
              "a": [
-              "дословно из кода"
+              "зовёт cronSkipped()"
              ],
              "c": []
             }
@@ -122896,9 +122751,9 @@
            "c": [
             {
              "k": "do",
-             "t": "return null;",
+             "t": "return cronSkipped(\"off\", \"выключатель\", null);",
              "a": [
-              "дословно из кода"
+              "зовёт cronSkipped()"
              ],
              "c": []
             }
@@ -123136,9 +122991,9 @@
            "c": [
             {
              "k": "do",
-             "t": "return { kind: \"off\" };",
+             "t": "return cronSkipped(\"off\", \"выключатель\", { kind: \"off\" });",
              "a": [
-              "дословно из кода"
+              "зовёт cronSkipped()"
              ],
              "c": []
             }
@@ -124121,9 +123976,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return 0;",
+           "t": "return cronSkipped(\"off\", \"выключатель\", 0);",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -124254,9 +124109,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return { alerts: 0, sent: 0 };",
+           "t": "return cronSkipped(\"off\", \"выключатель\", { alerts: 0, sent: 0 });",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -124563,9 +124418,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return 0;",
+           "t": "return cronSkipped(\"off\", \"выключатель\", 0);",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -124711,9 +124566,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return 0;",
+           "t": "return cronSkipped(\"off\", \"выключатель\", 0);",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -125140,9 +124995,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return 0;",
+           "t": "return cronSkipped(\"off\", \"выключатель\", 0);",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -125281,9 +125136,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return 0;",
+           "t": "return cronSkipped(\"hours\", \"не часы сообщений клиентам\", 0);",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -125491,7 +125346,7 @@
            "c": [
             {
              "k": "do",
-             "t": "reportCronRowError(\"Просьба подтвердить показ\", showing.id, err);",
+             "t": "reportCronRowError(\"Просьба подтвердить показ\", showing.id, err, showings.length);",
              "a": [
               "зовёт reportCronRowError()"
              ],
@@ -125573,9 +125428,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return 0;",
+           "t": "return cronSkipped(\"hours\", \"не часы сообщений агентам\", 0);",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -125669,7 +125524,7 @@
            "c": [
             {
              "k": "do",
-             "t": "reportCronRowError(\"Неподтверждённый показ — агенту\", showing.id, err);",
+             "t": "reportCronRowError(\"Неподтверждённый показ — агенту\", showing.id, err, showings.length);",
              "a": [
               "зовёт reportCronRowError()"
              ],
@@ -125781,9 +125636,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return { planned, sent: 0, pushed: 0 };",
+           "t": "return cronSkipped(\"hours\", \"не часы сообщений агентам\", { planned, sent: 0, pushed: 0 });",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -126841,9 +126696,9 @@
            "c": [
             {
              "k": "do",
-             "t": "return { ran: false, reason: \"выключено\" };",
+             "t": "return cronSkipped(\"off\", \"выключатель\", { ran: false, reason: \"выключено\" });",
              "a": [
-              "дословно из кода"
+              "зовёт cronSkipped()"
              ],
              "c": []
             }
@@ -126864,9 +126719,9 @@
            "c": [
             {
              "k": "do",
-             "t": "return { ran: false, reason: \"не тот день недели\" };",
+             "t": "return cronSkipped(\"hours\", \"не тот день\", { ran: false, reason: \"не тот день недели\" });",
              "a": [
-              "дословно из кода"
+              "зовёт cronSkipped()"
              ],
              "c": []
             }
@@ -126879,9 +126734,9 @@
            "c": [
             {
              "k": "do",
-             "t": "return { ran: false, reason: \"не тот час\" };",
+             "t": "return cronSkipped(\"hours\", \"не тот час\", { ran: false, reason: \"не тот час\" });",
              "a": [
-              "дословно из кода"
+              "зовёт cronSkipped()"
              ],
              "c": []
             }
@@ -127118,9 +126973,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return { scheduled: 0 };",
+           "t": "return cronSkipped(\"off\", \"выключатель\", { scheduled: 0 });",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -127624,14 +127479,29 @@
       },
       {
        "k": "if",
-       "t": "!state?.enabled || state.sourceStopped || (state.blockedUntil && state.blockedUntil > new Date())",
+       "t": "!state?.enabled || state.sourceStopped",
        "a": [],
        "c": [
         {
          "k": "do",
-         "t": "return;",
+         "t": "return cronSkipped(\"off\", state?.enabled ? \"источник остановлен\" : \"заявки Somon выключены\", undefined);",
          "a": [
-          "дальше не идёт, ничего не меняя"
+          "зовёт cronSkipped()"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "state.blockedUntil && state.blockedUntil > new Date()",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return cronSkipped(\"hours\", \"сайт просил паузу\", undefined);",
+         "a": [
+          "зовёт cronSkipped()"
          ],
          "c": []
         }
@@ -127644,9 +127514,9 @@
        "c": [
         {
          "k": "do",
-         "t": "return;",
+         "t": "return cronSkipped(\"off\", \"уведомления площадок на паузе\", undefined);",
          "a": [
-          "дальше не идёт, ничего не меняя"
+          "зовёт cronSkipped()"
          ],
          "c": []
         }
@@ -128282,9 +128152,9 @@
        "c": [
         {
          "k": "do",
-         "t": "return null;",
+         "t": "return cronSkipped(\"off\", \"заявки Somon выключены\", null);",
          "a": [
-          "дословно из кода"
+          "зовёт cronSkipped()"
          ],
          "c": []
         }
@@ -130221,9 +130091,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return 0;",
+           "t": "return cronSkipped(\"hours\", \"не часы тревог\", 0);",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -130487,9 +130357,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return { skipped: \"off\", alarmed: false };",
+           "t": "return cronSkipped(\"off\", \"выключатель\", { skipped: \"off\", alarmed: false });",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -130502,9 +130372,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return { skipped: \"not_configured\", alarmed: false };",
+           "t": "return cronSkipped(\"off\", \"Telegram не подключён\", { skipped: \"not_configured\", alarmed: false });",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -130728,6 +130598,14 @@
              ]
             }
            ]
+          },
+          {
+           "k": "do",
+           "t": "return cronSkipped(\"off\", \"выключатель\", stats);",
+           "a": [
+            "зовёт cronSkipped()"
+           ],
+           "c": []
           }
          ]
         },
@@ -130976,9 +130854,9 @@
        "c": [
         {
          "k": "do",
-         "t": "return { webhook: \"polling\", checked: 0, problems: 0 };",
+         "t": "return cronSkipped(\"off\", \"Telegram не подключён\", { webhook: \"polling\", checked: 0, problems: 0 });",
          "a": [
-          "дословно из кода"
+          "зовёт cronSkipped()"
          ],
          "c": []
         }
@@ -133217,9 +133095,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return { redelivered: 0, gaveUp: 0, released: false, alerted: 0, manualExpired: 0 };",
+           "t": "return cronSkipped(\"off\", \"выключатель\", { redelivered: 0, gaveUp: 0, released: false, alerted: 0, manualExpi…",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -133572,9 +133450,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return { alerted: 0 };",
+           "t": "return cronSkipped(\"hours\", \"не часы тревог\", { alerted: 0 });",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -134177,9 +134055,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return 0;",
+           "t": "return cronSkipped(\"off\", \"телефония не подключена\", 0);",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -135017,9 +134895,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return { enqueued: 0, skipped: \"disabled\" };",
+           "t": "return cronSkipped(\"off\", \"выключатель\", { enqueued: 0, skipped: \"disabled\" });",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -135432,9 +135310,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return { ...result, skipped: \"channel_off\" };",
+           "t": "return cronSkipped(\"off\", \"WhatsApp выключен\", { ...result, skipped: \"channel_off\" });",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -135463,9 +135341,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return { ...result, skipped: \"not_configured\" };",
+           "t": "return cronSkipped(\"off\", \"WhatsApp не подключён\", { ...result, skipped: \"not_configured\" });",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -135648,9 +135526,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return { ...result, skipped: \"off\" };",
+           "t": "return cronSkipped(\"off\", \"выключатель\", { ...result, skipped: \"off\" });",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -135663,9 +135541,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return { ...result, skipped: \"channel_off\" };",
+           "t": "return cronSkipped(\"off\", \"WhatsApp выключен\", { ...result, skipped: \"channel_off\" });",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -135694,9 +135572,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return { ...result, skipped: \"not_configured\" };",
+           "t": "return cronSkipped(\"off\", \"WhatsApp не подключён\", { ...result, skipped: \"not_configured\" });",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -135709,9 +135587,9 @@
          "c": [
           {
            "k": "do",
-           "t": "return { ...result, skipped: \"off_hours\" };",
+           "t": "return cronSkipped(\"hours\", \"не часы проверки\", { ...result, skipped: \"off_hours\" });",
            "a": [
-            "дословно из кода"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -137687,9 +137565,9 @@
           },
           {
            "k": "do",
-           "t": "return;",
+           "t": "return cronSkipped(\"off\", \"YouTube не подключён\", undefined);",
            "a": [
-            "дальше не идёт, ничего не меняя"
+            "зовёт cronSkipped()"
            ],
            "c": []
           }
@@ -159261,6 +159139,14 @@
      "t": "property.videoHandoffStatus !== \"RECEIVED\" || !property.videoHandoffFinalPath",
      "a": [],
      "c": [
+      {
+       "k": "do",
+       "t": "await prisma.property.updateMany({ where: { id: property.id, videoHandoffStatus: \"SENT_TO_EDITOR\", videoHando…",
+       "a": [
+        "меняет в базе: property"
+       ],
+       "c": []
+      },
       {
        "k": "do",
        "t": "return;",

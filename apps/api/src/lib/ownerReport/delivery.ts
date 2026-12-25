@@ -1,4 +1,5 @@
 import type { Prisma } from "../../generated/prisma/client.js";
+import { cronSkipped } from "../cronTickContext.js";
 import { prisma } from "../../db.js";
 import { narrationHash } from "../propertyNarration.js";
 import { mediaExecutionMode, mediaRecipientHash, ownerReportPeriod } from "../mediaExecution.js";
@@ -108,11 +109,11 @@ export async function executeOwnerReportDelivery(id: string, now = new Date()) {
   }
 }
 export async function executeQueuedOwnerReports(now = new Date()) {
-  if (mediaExecutionMode("OWNER_REPORT") !== "LIVE") return;
+  if (mediaExecutionMode("OWNER_REPORT") !== "LIVE") return cronSkipped("off", "отправка выключена", undefined);
   await prisma.ownerReportDelivery.updateMany({ where: { status: "QUEUED", executionMode: "LIVE", period: { lt: ownerReportPeriod(now) } }, data: { status: "CANCELLED", lastError: "Период завершён; отчёты прошлых месяцев не досылаются" } });
   await prisma.ownerReportDelivery.updateMany({ where: { status: "SENDING", claimStartedAt: { lt: new Date(now.getTime() - 120_000) } }, data: { status: "UNKNOWN", lastError: "Прерванная попытка; нужна сверка с провайдером" } });
   // Остаток известен и ниже запаса: не берём отчёты из очереди (иначе каждая минута — claim, отказ и возврат). Они ждут пополнения.
-  if (smsReserveKnownLow()) return;
+  if (smsReserveKnownLow()) return cronSkipped("hours", "мало СМС, отчёты ждут", undefined);
   const rows = await prisma.ownerReportDelivery.findMany({ where: { status: "QUEUED", executionMode: "LIVE", period: ownerReportPeriod(now) }, orderBy: { createdAt: "asc" }, take: 100, select: { id: true } });
   for (const row of rows) await executeOwnerReportDelivery(row.id, now);
 }

@@ -34,6 +34,12 @@ export async function loadSomonStop(): Promise<{ at: Date | null; reason: string
   return s?.sourceStopped ? { at: s.sourceStoppedAt, reason: s.sourceStopReason ?? "сайт отказал или пять раз подряд не ответил" } : null;
 }
 
+/** Остановлен ли источник и когда остановку сняли: сторож фоновых задач не звонит о падениях до этой минуты. */
+export async function loadSomonStopState(): Promise<{ stopped: boolean; resumedAt: Date | null } | null> {
+  const s = await prisma.somonMonitor.findUnique({ where: { id: "singleton" }, select: { sourceStopped: true, sourceResumedAt: true } });
+  return s ? { stopped: s.sourceStopped, resumedAt: s.sourceResumedAt } : null;
+}
+
 /** Источник остановлен и нужен: тревога стоит в очереди (или уже стояла). Никогда не бросает. */
 export async function alarmSomonStopped(now: Date = new Date()): Promise<void> {
   try {

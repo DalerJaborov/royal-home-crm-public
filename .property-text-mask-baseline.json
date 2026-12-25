@@ -375,7 +375,7 @@
       "reason": "учтено при вводе сторожа: служебная библиотека"
     },
     "apps/api/src/lib/cronHeartbeat.ts": {
-      "count": 6,
+      "count": 9,
       "reason": "Название фоновой задачи из cronPlainText.ts, не объект"
     },
     "apps/api/src/lib/cronPlainText.ts": {

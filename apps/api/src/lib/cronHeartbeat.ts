@@ -1,5 +1,4 @@
 import { isPrivateCron, withCronPrivacy } from "./investigationOperations.js";
-import { AsyncLocalStorage } from "node:async_hooks";
 import cron from "node-cron";
 import { prisma } from "../db.js";
 import { logSystemError } from "./systemError.js";
@@ -10,6 +9,9 @@ import { isShuttingDown, trackBackgroundTask } from "./shutdownState.js";
 import type { PultModuleId } from "@royal-home/shared";
 import { API_PROCESS_TICKS } from "./apiProcessTicks.js";
 import { dushanbeDateString } from "./dushanbeTime.js";
+import { cronSkipKind, cronTickOutcome, newCronTick, tickContext, type CronTick, type CronTickOutcome } from "./cronTickContext.js";
+
+export { markCronTickSkipped, isCronPulseHealthy } from "./cronTickContext.js";
 
 /**
  * ПУЛЬС КРОН-ТИКОВ (26.08.2026, архитектурное ревью, пункт 9).
@@ -40,8 +42,6 @@ type TickFn = () => void | Promise<void>;
  * сбой, без лишнего аргумента в сотне мест: отметка ложится в lastError этого
  * тика, а lastOkAt не двигается.
  */
-const tickContext = new AsyncLocalStorage<{ name: string; failure: string | null }>();
-
 function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
@@ -74,10 +74,16 @@ export function reportCronTickError(label: string, err: unknown): void {
  * Вызывается из `catch` вокруг тела цикла: отметка тика (lastError), консоль и
  * журнал ошибок. Дедуп по метке, а не по тексту: одна и та же поломка на сотне
  * строк — одна запись в журнале на окно, номер строки — в тексте.
+ *
+ * `total`: сколько записей было в этом списке (25.12.2026, ревью). Не вышла часть: остальные обработаны, это «у одной
+ * записи не получается», несрочно. Не вышла ни одна: задача не работает, как при обычном сбое.
  */
-export function reportCronRowError(label: string, rowRef: string | number | null | undefined, err: unknown): void {
-  const reason = markCronTickFailed(`${label} (${rowRef ?? "?"})`, err);
+export function reportCronRowError(label: string, rowRef: string | number | null | undefined, err: unknown, total: number): void {
+  const reason = errorText(err);
+  const last = `${label} (${rowRef ?? "?"}): ${reason}`;
+  console.error(`[cron] ${last}`);
   const tick = tickContext.getStore();
+  if (tick) tick.rows.set(label, { failed: (tick.rows.get(label)?.failed ?? 0) + 1, total, last });
   void logSystemError("cron", `${tick ? `Крон «${tick.name}»` : "Крон"}: ${label} — ${reason} (запись ${rowRef ?? "?"})`, {
     stack: err instanceof Error ? err.stack : undefined,
     dedupKey: `cron-row:${tick?.name ?? "-"}:${label}`,
@@ -85,7 +91,7 @@ export function reportCronRowError(label: string, rowRef: string | number | null
 }
 
 /** Что сторож знает о каждом тике: интервал считается из cron-выражения. */
-type TickMeta = { expr: string; intervalMs: number; lowFrequency: boolean; timezone?: string; timeoutMs?: number; rerunIfInterrupted?: boolean };
+type TickMeta = { expr: string; intervalMs: number; lowFrequency: boolean; timezone?: string; timeoutMs?: number; rerunIfInterrupted?: boolean; hangAlarmMs?: number; progressAt?: () => number };
 const registry = new Map<string, TickMeta>();
 
 const MINUTE = 60_000;
@@ -228,18 +234,27 @@ type BeatData = {
   lastSkippedAt?: Date;
   lastSkipReason?: string | null;
   failingSince?: null;
+  lastFailedAt?: Date;
+  lastPartialAt?: Date;
+  hungAt?: Date | null;
 };
 
 function beat(name: string, data: BeatData): void {
   if (isShuttingDown()) return; // при остановке процесс всё равно завершится — писать некуда
   const expr = registry.get(name)?.expr ?? "";
+  // Падала ещё до появления `failingSince` (25.12.2026): поломка началась не сейчас, а после последнего успеха.
+  const known = data.lastError
+    ? prisma.$executeRaw`UPDATE "CronHeartbeat" SET "failingSince" = COALESCE("lastOkAt", "lastRunAt") WHERE name = ${name} AND "failingSince" IS NULL AND "lastError" IS NOT NULL`
+    : Promise.resolve(0);
   trackBackgroundTask(
-    prisma.cronHeartbeat
-      .upsert({
-        where: { name },
-        update: { ...data, expr },
-        create: { name, expr, ...data },
-      })
+    known
+      .then(() =>
+        prisma.cronHeartbeat.upsert({
+          where: { name },
+          update: { ...data, expr },
+          create: { name, expr, ...data },
+        })
+      )
       .then(async () => {
         // Начало поломки ставит только первая ошибка подряд; успех ниже по коду её снимает.
         if (data.lastError) await prisma.cronHeartbeat.updateMany({ where: { name, failingSince: null }, data: { failingSince: new Date() } });
@@ -248,6 +263,19 @@ function beat(name: string, data: BeatData): void {
         // База лежит — тик всё равно обязан отработать; её смерть видна и без пульса.
       })
   );
+}
+
+/** Итог прохода в пульс: одна дверь для обычного конца, позднего конца зависшего и ошибки. */
+function beatOutcome(name: string, outcome: CronTickOutcome): void {
+  const now = new Date();
+  if (outcome.kind === "failed") return beat(name, { lastError: outcome.error, lastFailedAt: now, lastSkipReason: null, hungAt: null });
+  if (outcome.kind === "partial") return beat(name, { lastError: outcome.error, lastFailedAt: now, lastPartialAt: now, lastSkipReason: null, hungAt: null });
+  if (outcome.kind === "skipped") {
+    const skip = { lastSkippedAt: now, lastSkipReason: outcome.reason, hungAt: null };
+    // Выключили человек: прежняя поломка больше не в счёт. «Не время»: ошибка остаётся, успехом пропуск не становится.
+    return beat(name, outcome.skip === "off" ? { ...skip, lastError: null, failingSince: null } : skip);
+  }
+  beat(name, { lastOkAt: now, lastError: null, failingSince: null, lastSkipReason: null, hungAt: null });
 }
 
 /**
@@ -311,6 +339,11 @@ export interface ScheduleTrackedOptions {
   overlapSafe?: boolean;
   /** Через сколько живой проход считается зависшим; умолчание HANG_ALARM_MS. Меньше предела тика не бывает. */
   hangAlarmMs?: number;
+  /**
+   * Когда проход в последний раз двигался (мс). Партия из десяти заданий законно идёт дольше любого общего предела:
+   * зависшей она считается, если `hangAlarmMs` не двигается, а не с начала прохода.
+   */
+  progressAt?: () => number;
 }
 
 export function scheduleTracked(
@@ -331,7 +364,7 @@ export function scheduleTracked(
   // Явно заданный предел не обрезаем: долгая задача (недельный обход рынка — 3 ч) просит больше
   // общего потолка осознанно; потолок защищает только тики, которым предел не задан.
   const timeoutMs = trackedOptions?.timeoutMs ?? Math.min(intervalMs * 2, MAX_TICK_TIMEOUT_MS);
-  registry.set(name, { expr, intervalMs, lowFrequency: isLowFrequency(expr), timezone: options?.timezone, timeoutMs, rerunIfInterrupted: trackedOptions?.rerunIfInterrupted === true });
+  registry.set(name, { expr, intervalMs, lowFrequency: isLowFrequency(expr), timezone: options?.timezone, timeoutMs, rerunIfInterrupted: trackedOptions?.rerunIfInterrupted === true, hangAlarmMs: trackedOptions?.hangAlarmMs, progressAt: trackedOptions?.progressAt });
   /**
    * Гвард наложения ВСТРОЕН в обёртку — и это часть честности пульса (аудит №4).
    * Пока прошлый запуск не завершился, новые срабатывания пропускаются ЦЕЛИКОМ,
@@ -345,27 +378,24 @@ export function scheduleTracked(
   const overlapSafe = trackedOptions?.overlapSafe === true;
   /**
    * ПРОХОД ВИСИТ ДОЛЬШЕ СВОЕГО ПРЕДЕЛА, НО ЖИВ. Держим замок до его настоящего конца. Кончился: пишем честный итог и
-   * отпускаем расписание. Не кончился за HANG_ALARM_MS: одна срочная тревога. Процесс сами не перезапускаем.
+   * отпускаем расписание. Не кончился за HANG_ALARM_MS: отметка `hungAt`, а тревогу поднимает сторож
+   * (checkCronHeartbeats) по общему правилу. Таймер сам не звонит: база или сеть встали, повисло восемь задач разом,
+   * и руководитель получал восемь срочных тревог (25.12.2026, ревью). Процесс сами не перезапускаем.
    */
-  const watchHungTick = (settled: Promise<string | null>, alarmInMs: number, startedAt: number): void => {
-    const alarm = setTimeout(() => {
-      // Закрытые крон-задачи расследований наружу не светим.
-      if (isPrivateCron(name)) return;
-      const plain = cronPlainText(name);
-      void raiseCriticalAlarm({
-        tag: cronAlarmTag(name),
-        everyMs: REALERT_MS,
-        title: "Фоновая задача зависла",
-        body: `Зависла ${plain.title}. ${plain.harm} Помогает перезапуск сервера: напишите разработчику (${name}, ${Math.round((Date.now() - startedAt) / MINUTE)} мин).`,
-      }).then(() => prisma.cronHeartbeat.updateMany({ where: { name }, data: { alertedAt: new Date() } }).catch(() => undefined));
-    }, alarmInMs);
-    alarm.unref?.();
-    void settled.then((failure) => {
+  const watchHungTick = (settled: Promise<CronTickOutcome>, hangMs: number, startedAt: number): void => {
+    let alarm: ReturnType<typeof setTimeout>;
+    const arm = (): void => {
+      const leftMs = Math.max(startedAt, trackedOptions?.progressAt?.() ?? 0) + hangMs - Date.now();
+      if (leftMs <= 0) return beat(name, { hungAt: new Date() });
+      alarm = setTimeout(arm, leftMs);
+      alarm.unref?.();
+    };
+    arm();
+    void settled.then((outcome) => {
       clearTimeout(alarm);
       running = false;
       console.log(`[cron] ${name}: зависший проход закончился через ${Date.now() - startedAt} мс`);
-      if (failure) beat(name, { lastError: failure });
-      else beat(name, { lastOkAt: new Date(), lastError: null, failingSince: null });
+      beatOutcome(name, outcome);
     });
   };
   const run = async (): Promise<void> => {
@@ -388,8 +418,10 @@ export function scheduleTracked(
         beat(name, { lastSkippedAt: new Date(), lastSkipReason: `module:${tracked.module}:off` });
         return;
       }
-      beat(name, { lastRunAt: new Date(), lastSkipReason: null });
-      const tick = { name, failure: null as string | null };
+      // Причину прошлого пропуска здесь не стираем: её снимет конец настоящего прохода, иначе сторож, проснувшийся в ту
+      // же минуту, принял бы выключенную задачу за сломанную.
+      beat(name, { lastRunAt: new Date(), hungAt: null });
+      const tick: CronTick = newCronTick(name);
       // Счёт идущих тиков (см. activeTickCount): снимается ровно один раз —
       // когда тик дошёл (успехом или ошибкой) или когда его сняли по таймауту.
       let counted = true;
@@ -401,28 +433,30 @@ export function scheduleTracked(
       activeTicks++;
       const work = tickContext.run(tick, () => withCronPrivacy(name, () => Promise.resolve().then(fn)));
       work.then(uncount, uncount);
-      const settled = work.then(() => tick.failure, (err: unknown) => errorText(err).slice(0, 500));
+      const settled = work.then(
+        () => cronTickOutcome(tick),
+        (err: unknown): CronTickOutcome => ({ kind: "failed", error: errorText(err).slice(0, 500) })
+      );
       const result = await Promise.race([work.then(() => "done" as const), timeout]);
       if (result === "timeout") {
         uncount();
         timedOut = true;
         const minutes = Math.round(timeoutMs / MINUTE);
         const message = `Крон «${name}» не завершил тик за ${minutes} мин — ${overlapSafe ? "снят с замка" : "новый проход ждёт его конца"}`;
-        beat(name, { lastError: message });
+        beat(name, { lastError: message, lastFailedAt: new Date(), lastSkipReason: null });
         if (!overlapSafe) {
           held = true;
-          watchHungTick(settled, Math.max(0, Math.max(trackedOptions?.hangAlarmMs ?? HANG_ALARM_MS, timeoutMs) - timeoutMs), startedAt);
+          watchHungTick(settled, Math.max(trackedOptions?.hangAlarmMs ?? HANG_ALARM_MS, timeoutMs), startedAt);
         }
         await logSystemError(isPrivateCron(name) ? "investigation" : "cron", message).catch(() => {});
         console.error(`[cron:${name}] ${message}`);
         return;
       }
-      if (tick.failure) beat(name, { lastError: tick.failure });
-      else beat(name, { lastOkAt: new Date(), lastError: null, failingSince: null });
+      beatOutcome(name, cronTickOutcome(tick));
     } catch (err) {
       // Сюда попадает только тик БЕЗ своего try/catch — таких нет, но обёртка
       // обязана быть последним рубежом, а не местом, где ошибка меняет маршрут.
-      beat(name, { lastError: errorText(err).slice(0, 500) });
+      beatOutcome(name, { kind: "failed", error: errorText(err).slice(0, 500) });
       console.error(`[cron:${name}]`, errorText(err));
       await logSystemError(isPrivateCron(name) ? "investigation" : "cron", `Крон «${name}» упал: ${errorText(err)}`).catch(() => {});
     } finally {
@@ -458,7 +492,7 @@ export function beatLoopHeartbeat(name: string, ok: boolean, nowMs: number = Dat
   if (nowMs - last < LOOP_BEAT_EVERY_MS) return;
   loopLastBeatAt.set(name, nowMs);
   const now = new Date(nowMs);
-  beat(name, ok ? { lastRunAt: now, lastOkAt: now, lastError: null } : { lastRunAt: now });
+  beat(name, ok ? { lastRunAt: now, lastOkAt: now, lastError: null, failingSince: null } : { lastRunAt: now });
 }
 
 /** Запуск тика вне расписания — тем же путём, с пульсом и замком (для догона). */
@@ -521,7 +555,7 @@ export async function catchUpMissedTicks(now: Date = new Date()): Promise<string
       meta.rerunIfInterrupted === true &&
       startedAt > 0 &&
       startedAt < processStartedAt.getTime() &&
-      startedAt > (row?.lastOkAt?.getTime() ?? 0) &&
+      startedAt > Math.max(row?.lastOkAt?.getTime() ?? 0, row?.lastSkippedAt?.getTime() ?? 0) &&
       !row?.lastError &&
       // Предел повтора считается от ПЛАНОВОГО срока, а не от lastRunAt (его обновляет каждый повтор): иначе при выкатах
       // каждые 1–2 ч обход длиной 3 ч начинался бы заново весь день (ревью 28.11.2026).
@@ -551,6 +585,8 @@ const SILENCE_FACTOR = 2;
 const SLACK_MS = 5 * MINUTE;
 /** Одна сломанная задача = одна срочная тревога в сутки (25.12.2026, решение по №4; раньше молчание повторялось раз в 6 часов). */
 const REALERT_MS = DAY;
+/** Задача падает, чинится и падает снова: о новой поломке скажем, но не чаще этого. */
+const FLAPPING_REALERT_MS = 6 * HOUR;
 /** Редкая задача (недельная, месячная) сама ничего не повторит до следующего срока: напоминаем раз в неделю. */
 const RARE_REALERT_MS = 7 * DAY;
 /** Сломанных задач больше этого: одна сводная вместо пачки. */
@@ -560,6 +596,10 @@ const SUMMARY_EVERY_MS = 6 * HOUR;
 export const CRON_SUMMARY_ALARM_TAG = "cron-summary";
 /** Важная задача встала, пока сводная ещё свежая: одна тревога на всех таких новичков, не чаще раза в час. */
 export const CRON_SUMMARY_NEW_ALARM_TAG = "cron-summary-new";
+/** «У одной записи не получается, остальные обработаны»: несрочная, живёт отдельно от «задача не работает». */
+export function cronPartialAlarmTag(name: string): string {
+  return `cron-partial:${name}`;
+}
 export function cronAlarmTag(name: string): string {
   return `cron-silent:${name}`;
 }
@@ -579,18 +619,27 @@ function scheduleGapMs(meta: TickMeta, from: Date): number {
 /** Недельная, месячная, «пн и чт»: одно падение = работа за период не сделана. */
 const RARE_GAP_MS = 2 * DAY;
 
-/** О поломке уже говорит своя тревога с причиной: вторую от сторожа не шлём. */
-async function coveredByOwnAlarm(name: string): Promise<boolean> {
-  if (name !== "market-weekly-crawl" && name !== "market-somon-incremental") return false;
-  const { isSomonSourceStopped } = await import("./somonLeads/sourceBudgetStore.js");
-  return isSomonSourceStopped().catch(() => false);
+type HeartbeatRow = Awaited<ReturnType<typeof prisma.cronHeartbeat.findMany>>[number];
+
+/**
+ * Обходы Somon: об остановке источника говорит своя тревога с причиной, вторую от сторожа не шлём. И ПОСЛЕ снятия
+ * остановки падение, случившееся до него, это прошлая история: следующий обход ещё не шёл (25.12.2026, ревью).
+ */
+async function coveredBySomonStop(row: HeartbeatRow): Promise<boolean> {
+  if (row.name !== "market-weekly-crawl" && row.name !== "market-somon-incremental") return false;
+  const { loadSomonStopState } = await import("./somonLeads/sourceStop.js");
+  const state = await loadSomonStopState().catch(() => null);
+  if (!state) return false;
+  return state.stopped || (!!state.resumedAt && !!row.lastFailedAt && row.lastFailedAt <= state.resumedAt);
 }
 
 type TickProblem = {
   name: string;
-  kind: "silent" | "unfinished" | "failing";
+  kind: "silent" | "unfinished" | "failing" | "hung";
   /** Пора звонить: по этому сбою ещё не тревожили или прошёл срок повтора. */
   due: boolean;
+  /** Не чаще этого для той же метки. */
+  everyMs: number;
   message: string;
   title: string;
   body: string;
@@ -628,16 +677,24 @@ function tickTimeoutMs(meta: TickMeta): number {
   return meta.timeoutMs ?? Math.min(meta.intervalMs * 2, MAX_TICK_TIMEOUT_MS);
 }
 
+/** Срок, после которого «падает подряд» становится тревогой: три промежутка, но не меньше суток. */
+function brokenLimitMs(gapMs: number): number {
+  return Math.max(3 * gapMs, DAY);
+}
+
 /**
  * ПАДАЕТ КАЖДЫЙ РАЗ, А ТРЕВОГИ НЕТ (25.12.2026, аудит CRM часть 5, №4). До этого сторож видел две беды: тик не
  * запускается и тик не закончился. Третью, самую частую, не видел: запускается по часам и каждый раз кончается
  * ошибкой. Живой случай: `market-weekly-crawl` последний раз удался 14.11, упал 19.12, и об этом не узнал никто.
  *
- * Правило: ошибка свежее последнего успеха, и успеха нет дольше max(3 промежутка, сутки); у редкой задачи хватает
- * одного падения. Выключенный модуль (lastSkipReason) и рестарт при выкате (старт без ошибки) падением не считаются.
+ * Правило: последний НАСТОЯЩИЙ запуск кончился ошибкой, и падает подряд дольше max(3 промежутка, сутки); у редкой
+ * задачи хватает одного падения. Проход «сейчас не время» ни ошибку, ни отсчёт не сбрасывает. Не тревога: выключенная
+ * задача; рестарт при выкате (старт без ошибки); ошибка старше колонки `lastFailedAt` (известная история до выкладки
+ * 25.12.2026: владелец о ней знает, следующее падение поднимет тревогу само).
  *
- * ЧТОБЫ НЕ ЗАВАЛИТЬ: одна тревога на задачу в сутки; больше трёх сломанных сразу = одна сводная (она же защищает от
- * залпа в первый проход после выкладки); починилось = тревога закрывается молча.
+ * ЧТОБЫ НЕ ЗАВАЛИТЬ: одна тревога на задачу в сутки, у мигающей (упала, починилась, упала) не чаще раза в 6 часов;
+ * больше трёх сломанных сразу, чем бы они ни болели (молчат, падают, повисли, оборвались), = одна сводная; починилось =
+ * тревога закрывается молча. Одна битая запись = отдельная несрочная «у одной записи не получается».
  */
 export async function checkCronHeartbeats(): Promise<number> {
   const expected = expectedTicks();
@@ -647,28 +704,42 @@ export async function checkCronHeartbeats(): Promise<number> {
   const byName = new Map(rows.map((r) => [r.name, r]));
   const now = Date.now();
   const problems: TickProblem[] = [];
+  const partial: Array<{ row: HeartbeatRow; title: string }> = [];
   let resolved = 0;
   for (const [name, meta] of expected) {
     const row = byName.get(name);
-    // Пропуск из-за выключенного модуля — тоже признак жизни тика, а не молчание.
-    const lastSeen =
-      Math.max(row?.lastRunAt?.getTime() ?? 0, row?.lastSkippedAt?.getTime() ?? 0) || processStartedAt.getTime();
+    const startedAt = row?.lastRunAt?.getTime() ?? 0;
+    const okAt = row?.lastOkAt?.getTime() ?? 0;
+    const skippedAt = row?.lastSkippedAt?.getTime() ?? 0;
+    const failedAt = row?.lastFailedAt?.getTime() ?? 0;
+    const partialAt = row?.lastPartialAt?.getTime() ?? 0;
+    const hungAt = row?.hungAt?.getTime() ?? 0;
+    const alertedAt = row?.alertedAt?.getTime() ?? 0;
+    const closedAt = row?.alarmClosedAt?.getTime() ?? 0;
+    // Последний закончившийся проход вышел сразу, потому что задачу выключили: тревогой это не бывает никогда.
+    const off = cronSkipKind(row?.lastSkipReason) === "off" && skippedAt >= Math.max(okAt, failedAt, hungAt);
+    // Пропуск — тоже признак жизни тика, а не молчание.
+    const lastSeen = Math.max(startedAt, skippedAt) || processStartedAt.getTime();
+    const finishedAt = Math.max(okAt, skippedAt);
     // Недельные/месячные тики (26.08 → 17.09 баг): «молчит дольше 2×интервала»
     // для них считало интервал неделей ДАЖЕ для месячных — тик, который ждёт
     // 1-го числа, «молчал» 3 недели и будил директора ложной тревогой каждое
     // утро. Честно: следующий ожидаемый запуск по самому cron-выражению
     // (после последнего пульса), а не грубый множитель интервала.
     const expectedNextRun = nextCronRun(meta.expr, new Date(lastSeen), meta.timezone);
-    const startedAt = row?.lastRunAt?.getTime() ?? 0;
-    const okAt = row?.lastOkAt?.getTime() ?? 0;
     // Проход начался и не закончился: пока он жив, новые запуски ждут его (№11). Молчанием это становится не раньше,
     // чем проход признан зависшим.
-    const hungLimit = startedAt > okAt ? startedAt + Math.max(HANG_ALARM_MS, tickTimeoutMs(meta)) + SLACK_MS : 0;
+    const hungLimit =
+      startedAt > finishedAt
+        ? Math.max(startedAt, meta.progressAt?.() ?? 0) + Math.max(meta.hangAlarmMs ?? HANG_ALARM_MS, tickTimeoutMs(meta)) + SLACK_MS
+        : 0;
     const limit = Math.max(
       hungLimit,
       meta.lowFrequency ? expectedNextRun.getTime() + SLACK_MS : lastSeen + meta.intervalMs * SILENCE_FACTOR + SLACK_MS
     );
-    const silent = now > limit;
+    // Отметку «завис» ставит процесс, где проход жив. После перезапуска того прохода уже нет: это обычный сбой.
+    const hung = !off && hungAt > 0 && hungAt >= startedAt && (!registry.has(name) || hungAt >= processStartedAt.getTime());
+    const silent = !off && !hung && now > limit;
     /**
      * «ТИК НАЧАЛСЯ И НЕ ЗАКОНЧИЛСЯ» (14.11.2026, №8). Перезапуск посреди тика
      * оставляет `lastRunAt` свежее `lastOkAt` без `lastError` и без таймаута:
@@ -677,45 +748,70 @@ export async function checkCronHeartbeats(): Promise<number> {
      * повторно не запускает (так задумано), значит, увидеть его должен сторож.
      */
     const unfinished =
+      !off &&
+      !hung &&
       !silent &&
-      startedAt > okAt &&
+      startedAt > finishedAt &&
       !row?.lastError &&
-      now - startedAt > tickTimeoutMs(meta) + SLACK_MS;
+      now > Math.max(startedAt, meta.progressAt?.() ?? 0) + tickTimeoutMs(meta) + SLACK_MS;
     let failing = false;
     let rare = false;
-    if (!silent && !unfinished && row?.lastError && startedAt > okAt && !row.lastSkipReason) {
-      const gap = scheduleGapMs(meta, new Date(startedAt));
+    let partly = false;
+    if (!off && !hung && !silent && !unfinished && row?.lastError && failedAt > okAt) {
+      const gap = scheduleGapMs(meta, new Date(startedAt || failedAt));
       rare = gap >= RARE_GAP_MS;
-      const brokenSince = okAt || row.failingSince?.getTime() || startedAt;
-      failing = rare || now - brokenSince > Math.max(3 * gap, DAY);
+      // Задача, у которой сейчас «не время», считается до последнего настоящего запуска, а не до текущей минуты.
+      const until = skippedAt > failedAt ? failedAt : now;
+      // Успех давно, а начало поломки позже (задачу долго держали выключенной): считаем от начала поломки.
+      const since = row.failingSince ? Math.max(okAt, row.failingSince.getTime() - gap) : okAt || failedAt - gap;
+      const broken = rare || until - since > brokenLimitMs(gap);
+      // Недавно не выходила только часть записей: «не работает» было бы неправдой, даже если сейчас сбилась и последняя.
+      const onlyPart = partialAt > 0 && (partialAt >= failedAt || until - partialAt <= brokenLimitMs(gap));
+      partly = broken && onlyPart;
+      failing = broken && !onlyPart;
     }
-    const alertedAt = row?.alertedAt?.getTime() ?? 0;
-    if (!silent && !unfinished && !failing) {
-      // Починилось после тревоги: закрываем её молча.
-      if (alertedAt && okAt > alertedAt) {
+    if (row?.partialAlertedAt && (off || okAt > row.partialAlertedAt.getTime())) {
+      await resolveCriticalAlarm(cronPartialAlarmTag(name));
+      await prisma.cronHeartbeat.updateMany({ where: { name }, data: { partialAlertedAt: null } }).catch(() => {});
+    }
+    if (partly && !isPrivateCron(name)) partial.push({ row: row!, title: cronPlainText(name).title });
+    if (!hung && !silent && !unfinished && !failing) {
+      // Починилось (или выключили, или осталась одна битая запись) после тревоги: закрываем её молча. `alertedAt`
+      // остаётся: от неё отсчитывается пауза, если задача сломается снова.
+      const works = off || okAt > alertedAt || (skippedAt > alertedAt && !row?.lastError) || (partialAt > alertedAt && partialAt >= failedAt);
+      if (alertedAt && closedAt < alertedAt && works) {
         await resolveCriticalAlarm(cronAlarmTag(name));
-        await prisma.cronHeartbeat.updateMany({ where: { name }, data: { alertedAt: null } }).catch(() => {});
+        await prisma.cronHeartbeat.updateMany({ where: { name }, data: { alarmClosedAt: new Date() } }).catch(() => {});
         resolved++;
       }
       continue;
     }
-    if (failing && (await coveredByOwnAlarm(name))) continue;
-    // Молчание и постоянные падения: раз в сутки. Оборванный запуск и падение редкой задачи: одна тревога на запуск.
-    const due = silent
-      ? !(alertedAt > lastSeen && now - alertedAt < REALERT_MS)
-      : unfinished
-        ? alertedAt <= startedAt
-        : rare
-          ? alertedAt <= startedAt || now - alertedAt >= RARE_REALERT_MS
-          : now - alertedAt >= REALERT_MS;
+    if (failing && (await coveredBySomonStop(row!))) continue;
+    // После прошлой тревоги задача уже работала: это новая поломка. О ней говорим, но не чаще раза в 6 часов.
+    const again = alertedAt > 0 && (okAt > alertedAt || closedAt >= alertedAt || (silent && lastSeen > alertedAt));
+    const sinceAlert = now - alertedAt;
+    // Молчание, зависание и постоянные падения: раз в сутки. Оборванный запуск и падение редкой задачи: раз на запуск.
+    const due =
+      !alertedAt ||
+      (again
+        ? sinceAlert >= FLAPPING_REALERT_MS
+        : unfinished
+          ? alertedAt <= startedAt
+          : rare
+            ? alertedAt <= startedAt || sinceAlert >= RARE_REALERT_MS
+            : sinceAlert >= REALERT_MS);
     const silentMin = Math.round((now - lastSeen) / MINUTE);
+    const hungMin = Math.round((now - startedAt) / MINUTE);
     const plain = cronPlainText(name);
     const since = okAt ? `с ${dushanbeDateString(new Date(okAt)).split("-").reverse().join(".")}` : "давно";
     problems.push({
       name,
-      kind: silent ? "silent" : unfinished ? "unfinished" : "failing",
+      kind: hung ? "hung" : silent ? "silent" : unfinished ? "unfinished" : "failing",
       due,
-      message: silent
+      everyMs: again ? FLAPPING_REALERT_MS : REALERT_MS,
+      message: hung
+        ? `Крон-тик «${name}» завис: начался ${row!.lastRunAt?.toISOString() ?? "?"}, идёт ${hungMin} мин, новые запуски ждут его конца (расписание ${meta.expr})`
+        : silent
         ? `Крон-тик «${name}» молчит ${silentMin} мин (расписание ${meta.expr}, ` +
           `следующий ожидался: ${expectedNextRun.toISOString()}; последний запуск: ` +
           `${row?.lastRunAt?.toISOString() ?? "ни разу с этого деплоя"}` +
@@ -728,8 +824,10 @@ export async function checkCronHeartbeats(): Promise<number> {
             `этот период сделана, и при необходимости запустите её заново.`
           : `Крон-тик «${name}» запускается и падает: последний успех ${row?.lastOkAt?.toISOString() ?? "не было"}, ` +
             `последняя ошибка: ${row!.lastError} (расписание ${meta.expr})`,
-      title: silent ? "Фоновая задача замолчала" : unfinished ? "Фоновая задача не закончилась" : "Фоновая задача не работает",
-      body: silent
+      title: hung ? "Фоновая задача зависла" : silent ? "Фоновая задача замолчала" : unfinished ? "Фоновая задача не закончилась" : "Фоновая задача не работает",
+      body: hung
+        ? `Зависла ${plain.title}. ${plain.harm} Помогает перезапуск сервера: напишите разработчику (${name}, ${hungMin} мин).`
+        : silent
         ? `Не запускается ${plain.title}. ${plain.harm} Подробности: Настройки, Система (${name}).`
         : unfinished
           ? `Оборвалась на середине: ${plain.title}. Проверьте, что работа сделана. Подробности: Настройки, Система (${name}).`
@@ -741,17 +839,20 @@ export async function checkCronHeartbeats(): Promise<number> {
   // Закрытые крон-задачи расследований наружу не светим: только журнал.
   const open = problems.filter((p) => !isPrivateCron(p.name));
   const openDue = open.filter((p) => p.due);
-  let told = due.filter((p) => isPrivateCron(p.name));
+  // `told`: о ком тревога РЕАЛЬНО поставлена. Не встала (база, та же метка ещё свежая): в следующий проход пробуем снова.
+  const told = due.filter((p) => isPrivateCron(p.name));
   if (open.length > SUMMARY_OVER) {
     if (openDue.length > 0) {
       const urgentNew = openDue.filter((p) => cronPlainText(p.name).important);
-      if (await raiseCronSummary(open)) told = [...told, ...open];
+      if (await raiseCronSummary(open)) told.push(...open);
       // Сводная недавно была, а следом встала важная (ответы клиентам, звонки, деньги): шесть часов она не ждёт.
-      else if (urgentNew.length > 0 && (await raiseCronSummary(urgentNew, { tag: CRON_SUMMARY_NEW_ALARM_TAG, everyMs: HOUR, title: "Перестало работать важное" }))) told = [...told, ...urgentNew];
+      else if (urgentNew.length > 0 && (await raiseCronSummary(urgentNew, { tag: CRON_SUMMARY_NEW_ALARM_TAG, everyMs: HOUR, title: "Перестало работать важное" }))) told.push(...urgentNew);
     }
   } else {
-    for (const p of openDue) await raiseCriticalAlarm({ tag: cronAlarmTag(p.name), title: p.title, body: p.body, everyMs: REALERT_MS });
-    told = [...told, ...openDue];
+    for (const p of openDue) {
+      const { alerted } = await raiseCriticalAlarm({ tag: cronAlarmTag(p.name), title: p.title, body: p.body, everyMs: p.everyMs });
+      if (alerted) told.push(p);
+    }
   }
   // В журнал пишем вместе с тревогой: пока сводная ждёт своего срока, строка не повторяется каждый проход.
   for (const p of told) if (p.due) await logSystemError(isPrivateCron(p.name) ? "investigation" : "cron", p.message);
@@ -762,7 +863,28 @@ export async function checkCronHeartbeats(): Promise<number> {
     await resolveCriticalAlarm(CRON_SUMMARY_ALARM_TAG);
     await resolveCriticalAlarm(CRON_SUMMARY_NEW_ALARM_TAG);
   }
+  await raisePartialAlarms(partial);
   return due.length;
+}
+
+/** «Не вышло у одной записи»: задача живёт, остальное обработано. Несрочно: колокольчик сразу, звонок в часы алармов. */
+async function raisePartialAlarms(partial: Array<{ row: HeartbeatRow; title: string }>): Promise<void> {
+  const fresh = partial.filter((p) => !p.row.partialAlertedAt || Date.now() - p.row.partialAlertedAt.getTime() >= RARE_REALERT_MS);
+  if (fresh.length === 0) return;
+  const raise = (tag: string, title: string, body: string) => raiseCriticalAlarm({ tag, title, body, quiet: true, everyMs: REALERT_MS });
+  const told: string[] = [];
+  if (fresh.length > SUMMARY_OVER) {
+    const { alerted } = await raise(cronPartialAlarmTag("summary"), "Часть записей не обрабатывается", `Не получается у отдельных записей: ${fresh.slice(0, 4).map((p) => p.title).join(", ")}${fresh.length > 4 ? ` и ещё ${fresh.length - 4}` : ""}. Остальные обработаны. Подробности: Настройки, Система.`);
+    if (alerted) told.push(...fresh.map((p) => p.row.name));
+  } else {
+    for (const { row, title } of fresh) {
+      const failed = Number(/^не получилось (\d+) из/.exec(row.lastError ?? "")?.[1] ?? 1);
+      const who = failed === 1 ? "одной записи" : "части записей";
+      const { alerted } = await raise(cronPartialAlarmTag(row.name), `У ${who} не получается`, `У ${who} не получается ${title}, остальные обработаны. Подробности: Настройки, Система (${row.name}).`);
+      if (alerted) told.push(row.name);
+    }
+  }
+  if (told.length > 0) await prisma.cronHeartbeat.updateMany({ where: { name: { in: told } }, data: { partialAlertedAt: new Date() } }).catch(() => {});
 }
 
 /** Одна тревога на все сломанные задачи: сколько, какие (важные первыми) и где посмотреть остальные. */

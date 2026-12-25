@@ -1,8 +1,9 @@
 import { reportCronTickError, scheduleTracked } from "../cronHeartbeat.js";
+import { cronSkipped, markCronTickSkipped } from "../cronTickContext.js";
 import { closeSettledCallbackRequests } from "../callbackRequests.js";
 import { loadBotCapabilities } from "../../messengers/botCapabilities.js";
 import { checkStuckCallStubs } from "./callTracker.js";
-import { autoConnectDueCallback } from "./callbackConnect.js";
+import { autoConnectDueCallback, handOverExhaustedCallbacks } from "./callbackConnect.js";
 import { runMissedCallRedialTick } from "./missedCallRedial.js";
 import { runOutboundRedialTick } from "./outboundRedial.js";
 
@@ -74,7 +75,7 @@ export function startCallMemoryTicks(): void {
        * новых записей не появляется, и разбирать нечего.
        */
       const capabilities = await loadBotCapabilities().catch(() => null);
-      if (!capabilities?.callback) return;
+      if (!capabilities?.callback) return cronSkipped("off", "дежурного оператора нет", undefined);
       try {
         const { byCall, expired } = await closeSettledCallbackRequests();
         if (byCall || expired) {
@@ -85,9 +86,16 @@ export function startCallMemoryTicks(): void {
       }
       try {
         const outcome = await autoConnectDueCallback();
+        if (outcome === "off_hours") markCronTickSkipped("hours", "нерабочее время");
         if (outcome === "connected") console.log("[cron] Обратный звонок: клиент соединён с дежурным оператором");
       } catch (err) {
         reportCronTickError("Обратный звонок: сбой автопрозвона", err);
+      }
+      try {
+        const handed = await handOverExhaustedCallbacks();
+        if (handed > 0) console.log(`[cron] Просьбы о звонке, по которым станция больше не набирает: ${handed}, дальше агент`);
+      } catch (err) {
+        reportCronTickError("Обратный звонок: просьба не передана агенту", err);
       }
     },
     { timezone: "Asia/Dushanbe" }
@@ -105,15 +113,18 @@ export function startCallMemoryTicks(): void {
     async () => {
       if (isRedialRunning) return;
       isRedialRunning = true;
+      let missed: string | null = null;
       try {
-        await runMissedCallRedialTick();
+        missed = await runMissedCallRedialTick();
+        if (missed === "off_hours") markCronTickSkipped("hours", "нерабочее время");
       } catch (err) {
         reportCronTickError("Автоперезвон пропущенным: сбой тика", err);
       }
       // Автодозвон агента по недозвонам (17.12.2026, outboundRedial.ts): тот же минутный тик и тот же процесс,
       // но отдельный try: сбой одной очереди не должен останавливать другую.
       try {
-        await runOutboundRedialTick();
+        // Выключены обе очереди: задача выключена. Одна из двух работает: это обычный проход.
+        if ((await runOutboundRedialTick()) === "disabled" && missed === "disabled") markCronTickSkipped("off", "выключатель");
       } catch (err) {
         reportCronTickError("Автодозвон агента: сбой тика", err);
       } finally {

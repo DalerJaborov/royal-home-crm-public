@@ -1,4 +1,5 @@
 import { isBeforeHandover } from "./handoverQuiet.js";
+import { cronSkipped } from "./cronTickContext.js";
 import { Prisma } from "../generated/prisma/client.js";
 import { prisma } from "../db.js";
 import { isWithinAlarmHours } from "./workingHours.js";
@@ -281,7 +282,7 @@ export async function findUnansweredClients(now: Date = new Date()): Promise<Una
  * сколько карточек обработано.
  */
 export async function runAgentUnansweredAlarmTick(now: Date = new Date()): Promise<{ alerted: number }> {
-  if (!(await isWithinAlarmHours(now))) return { alerted: 0 };
+  if (!(await isWithinAlarmHours(now))) return cronSkipped("hours", "не часы тревог", { alerted: 0 });
 
   /**
    * Выключатель владельца «агент не отвечает продавцу» (14.11.2026,
@@ -300,7 +301,7 @@ export async function runAgentUnansweredAlarmTick(now: Date = new Date()): Promi
       await notifyHolderOfSilence(item);
       alerted++;
     } catch (err) {
-      reportCronRowError("Клиент пишет, агент не отвечает", item.shortId, err);
+      reportCronRowError("Клиент пишет, агент не отвечает", item.shortId, err, items.length);
     }
   }
   return { alerted };

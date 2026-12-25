@@ -1,4 +1,5 @@
 import { prisma } from "../../db.js";
+import { cronSkipped } from "../cronTickContext.js";
 import { automationSwitchOn } from "../automationSwitches.js";
 import { dushanbeDateString } from "../dushanbeTime.js";
 import { loadPostStats, type PostStatsResult } from "../postStats.js";
@@ -28,7 +29,7 @@ export function snapshotRows(result: PostStatsResult, day: string) {
 }
 
 export async function snapshotVideoStats(now = new Date()): Promise<number> {
-  if (!(await automationSwitchOn("shabnamVideoStatsSnapshotEnabled"))) return 0;
+  if (!(await automationSwitchOn("shabnamVideoStatsSnapshotEnabled"))) return cronSkipped("off", "выключатель", 0);
   const result = await loadPostStats({ forceRefresh: true });
   const day = dushanbeDateString(now);
   let n = 0;

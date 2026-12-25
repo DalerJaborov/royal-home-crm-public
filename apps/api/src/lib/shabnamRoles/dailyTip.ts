@@ -1,4 +1,5 @@
 import { dushanbeDayKey, dushanbeHour } from "@royal-home/shared";
+import { cronSkipped } from "../cronTickContext.js";
 import { BW, EW } from "../../ai/wordBoundary.js";
 import { prisma } from "../../db.js";
 import { SHABNAM_PERSONA } from "../../ai/assistant/personaStyle.js";
@@ -178,9 +179,9 @@ export async function runDailyTip(
   deps: { generate?: (system: string, user: string) => Promise<{ tip?: string; thought?: string } | null> } = {},
 ): Promise<DailyTipOutcome> {
   try {
-    if (!(await automationSwitchOn("shabnamDailyTipEnabled"))) return { kind: "skip", reason: "off" };
+    if (!(await automationSwitchOn("shabnamDailyTipEnabled"))) return cronSkipped("off", "выключатель", { kind: "skip", reason: "off" });
     const hour = dushanbeHour(now);
-    if (hour < DAILY_TIP_FIRST_HOUR || hour >= DAILY_TIP_LAST_HOUR) return { kind: "skip", reason: "window" };
+    if (hour < DAILY_TIP_FIRST_HOUR || hour >= DAILY_TIP_LAST_HOUR) return cronSkipped("hours", "не тот час", { kind: "skip", reason: "window" });
     const chatId = await resolveTeamGroupChatId();
     if (!chatId) return { kind: "skip", reason: "no-group" };
     const day = dushanbeDayKey(now);

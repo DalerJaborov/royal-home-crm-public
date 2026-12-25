@@ -329,7 +329,7 @@ export async function notifyOverdueMaterials(
       }
       notified++;
     } catch (err) {
-      reportCronRowError("Просрочка этапа объекта", property.shortId, err);
+      reportCronRowError("Просрочка этапа объекта", property.shortId, err, properties.length);
     }
   }
   return notified;
@@ -447,7 +447,7 @@ export async function notifyStuckMaterials(now: Date = new Date()): Promise<numb
       }
       notified++;
     } catch (err) {
-      reportCronRowError("Материалов нет у объекта", property.shortId, err);
+      reportCronRowError("Материалов нет у объекта", property.shortId, err, properties.length);
     }
   }
   return notified;

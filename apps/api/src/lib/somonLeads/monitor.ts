@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { cronSkipped } from "../cronTickContext.js";
 import { prisma } from "../../db.js";
 import { parseSomonListingPage, SomonEmptyListing } from "./strictListing.js";
 import { finishShrunkBaseline, recordBaselinePage, recordNewObservations, rekeySellerPage } from "./discoveryStore.js";
@@ -120,10 +121,12 @@ export async function runSomonMonitorTick(pause: (ms: number) => Promise<void> =
   const stuck = await prisma.somonDelivery.count({ where: { status: "SENDING", updatedAt: { lt: new Date(Date.now() - 120000) } } });
   if (stuck) await logSystemError("telegram", "Somon: обнаружены отправки с неизвестным результатом; автоматического повтора нет", { dedupKey: "somon-delivery-stuck" });
   let state = await prisma.somonMonitor.findUnique({ where: { id: "singleton" } });
-  if (!state?.enabled || state.sourceStopped || (state.blockedUntil && state.blockedUntil > new Date())) return;
+  // Об остановке источника говорит своя тревога (sourceStop.ts).
+  if (!state?.enabled || state.sourceStopped) return cronSkipped("off", state?.enabled ? "источник остановлен" : "заявки Somon выключены", undefined);
+  if (state.blockedUntil && state.blockedUntil > new Date()) return cronSkipped("hours", "сайт просил паузу", undefined);
   // Пауза уведомлений площадок: объявления не разбираем и очередь не трогаем — после снятия паузы всё продолжится.
   // Рыночный каталог при этом не стоит: квартиры обновляет инкремент рынка (somonMonitorFeedsMarket выше).
-  if (await isTelegramPortalAlertsPaused()) return;
+  if (await isTelegramPortalAlertsPaused()) return cronSkipped("off", "уведомления площадок на паузе", undefined);
   try {
     if (!state.contactKeyFingerprint || state.contactKeyFingerprint !== somonKeyFingerprint()) throw new Error("contact identity key changed");
   } catch {

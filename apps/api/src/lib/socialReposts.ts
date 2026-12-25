@@ -1,4 +1,5 @@
 import { prisma } from "../db.js";
+import { cronSkipped } from "./cronTickContext.js";
 import { logSystemError } from "./systemError.js";
 import { describeError } from "./describeError.js";
 import { loadPublishScheduleRules } from "./publishScheduleRules.js";
@@ -480,7 +481,7 @@ export async function scheduleRepostsTick(): Promise<{ scheduled: number }> {
     where: { id: "singleton" },
     select: { repostsEnabled: true, repostAfterDays: true, repostMaxRounds: true },
   });
-  if (!settings?.repostsEnabled) return { scheduled: 0 };
+  if (!settings?.repostsEnabled) return cronSkipped("off", "выключатель", { scheduled: 0 });
 
   const cutoff = new Date(Date.now() - settings.repostAfterDays * 86_400_000);
   const candidates = await prisma.property.findMany({

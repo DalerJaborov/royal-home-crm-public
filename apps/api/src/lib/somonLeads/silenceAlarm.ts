@@ -1,4 +1,5 @@
 import { prisma } from "../../db.js";
+import { cronSkipped } from "../cronTickContext.js";
 import { logSystemError } from "../systemError.js";
 import { isTelegramPortalAlertsPaused } from "../telegramPortalPause.js";
 
@@ -77,7 +78,7 @@ export function decideSomonSilenceAlarm(input: SomonSilenceInput, now: Date): So
 /** Раз в час из крона. Ничего не меняет, только пишет тревогу в журнал ошибок. */
 export async function checkSomonOwnerLeadsSilence(now = new Date()): Promise<SomonSilenceAlarm | null> {
   const state = await prisma.somonMonitor.findUnique({ where: { id: "singleton" }, select: { enabled: true, activatedAt: true, baselineAt: true, sourceStopped: true } });
-  if (!state?.enabled) return null;
+  if (!state?.enabled) return cronSkipped("off", "заявки Somon выключены", null);
   const [portalPaused, last, recipients] = await Promise.all([
     isTelegramPortalAlertsPaused(),
     prisma.somonDelivery.findFirst({ where: { status: "ACCEPTED" }, orderBy: { createdAt: "desc" }, select: { createdAt: true } }),

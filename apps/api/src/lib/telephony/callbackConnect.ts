@@ -32,6 +32,7 @@ import { prisma } from "../../db.js";
 import { logSystemError } from "../systemError.js";
 import { logTimeline } from "../timeline.js";
 import { describeError } from "../describeError.js";
+import { hasSearchableTail, phoneTail } from "../clientPhones.js";
 import { sendPushToAgent } from "../../push.js";
 import { isWithinWorkingHours } from "../workingHours.js";
 import {
@@ -43,6 +44,7 @@ import {
 import { beginOrigination, CALLBACK_CALL_NOTE_PREFIX, endOrigination, hasLiveCall, trackCall } from "./callTracker.js";
 import { pressOneWhisper, type PressOneDial } from "./redialPressOne.js";
 import { REDIAL_OPERATOR_NO_PICKUP_RETRY_MS } from "./redialSchedule.js";
+import { leaveAgentTask } from "./outboundRedialQueue.js";
 
 export { CALLBACK_CALL_NOTE_PREFIX };
 
@@ -167,33 +169,106 @@ export async function dialOperatorThenClient(input: {
 /** Запас на разницу часов приложения и базы: между двумя наборами одной просьбы не меньше десяти минут. */
 const DIAL_CLOCK_SLACK_MS = 60_000;
 
+/** Сколько ждём итог набора просьбы, прежде чем признать его невидимым (как у обеих очередей автоперезвона). */
+export const CALLBACK_OUTCOME_WAIT_MS = 15 * 60_000;
+
+type CallbackDialFacts = { clientId: string | null; lastDialAt: Date | null; dialAttempts: number };
+
 /**
- * МОЖНО ЛИ НАБРАТЬ ПРОСЬБУ (СНОВА) (25.12.2026, аудит часть 5, №8).
+ * ЧТО СТАНЦИЯ ЕЩЁ СДЕЛАЕТ С ПРОСЬБОЙ (25.12.2026, аудит часть 5, №8 и ревью). Одна дверь для трёх вопросов: набирать ли
+ * снова, занят ли клиент этой просьбой для автоперезвона пропущенным и пора ли отдать просьбу человеку.
  *
  * «Соединяю» значит только «станция приняла команду»: дежурный трубку ещё не снял (по замеру 17–18.12 он не снимал её
- * в 11 наборах из 13). Раньше просьба закрывалась в этот миг, и клиент оставался без звонка и без следа. Теперь её
- * закрывает итог разговора (closeSettledCallbackRequests), а сюда попадает вопрос «не рано ли набирать ещё раз»:
- *  - не чаще паузы REDIAL_OPERATOR_NO_PICKUP_RETRY_MS и не больше REDIAL_MAX_DIALS наборов, дальше просьба ждёт
- *    человека в баннере;
- *  - повторяем, только если точно известно, что до клиента не дошло (дежурный не снял, отбой). Итога нет (просьба без
- *    карточки, процесс перезапустился) — вслепую второй раз не звоним: возможно, с клиентом уже поговорили.
+ * в 11 наборах из 13). Просьбу закрывает итог разговора (closeSettledCallbackRequests), а не набор.
+ *  - `active`: ещё не набирали или до клиента точно не дошло (дежурный не снял, отбой), наборы остались;
+ *  - `pending`: набрали, итога пока нет;
+ *  - `talked`: клиенту дозванивались, просьбу закроет closeSettledCallbackRequests;
+ *  - `over`: больше не звоним. Наборы кончились (REDIAL_MAX_DIALS) или итог так и не пришёл (нет карточки, процесс
+ *    перезапустился при выкладке): вслепую второй раз не набираем, возможно, с клиентом уже поговорили.
  */
-export async function callbackDialAllowed(
-  request: { clientId: string | null; lastDialAt: Date | null; dialAttempts: number },
-  now: Date = new Date()
-): Promise<boolean> {
-  if (!request.lastDialAt) return true;
-  if (request.dialAttempts >= REDIAL_MAX_DIALS) return false;
-  if (now.getTime() - request.lastDialAt.getTime() < REDIAL_OPERATOR_NO_PICKUP_RETRY_MS) return false;
+export type CallbackDialState = "active" | "pending" | "talked" | "over";
+
+export async function callbackDialState(request: CallbackDialFacts, now: Date = new Date()): Promise<CallbackDialState> {
   // Станция не приняла ни одной команды: дозвона не было, повтор безопасен.
-  if (request.dialAttempts === 0) return true;
-  if (!request.clientId) return false;
-  const last = await prisma.interaction.findFirst({
-    where: { clientId: request.clientId, type: "CALL", notes: { startsWith: CALLBACK_CALL_NOTE_PREFIX }, createdAt: { gte: new Date(request.lastDialAt.getTime() - DIAL_CLOCK_SLACK_MS) } },
-    orderBy: { createdAt: "desc" },
-    select: { callAttempt: true },
+  if (!request.lastDialAt || request.dialAttempts === 0) return "active";
+  const last = request.clientId
+    ? await prisma.interaction.findFirst({
+        where: { clientId: request.clientId, type: "CALL", notes: { startsWith: CALLBACK_CALL_NOTE_PREFIX }, createdAt: { gte: new Date(request.lastDialAt.getTime() - DIAL_CLOCK_SLACK_MS) } },
+        orderBy: { createdAt: "desc" },
+        select: { callAttempt: true },
+      })
+    : null;
+  if (last?.callAttempt === "AGENT_NO_PICKUP" || last?.callAttempt === "CANCELLED") return request.dialAttempts >= REDIAL_MAX_DIALS ? "over" : "active";
+  if (last?.callAttempt) return "talked";
+  if (now.getTime() - request.lastDialAt.getTime() < CALLBACK_OUTCOME_WAIT_MS) return "pending";
+  // Длинный разговор: итог придёт с его концом.
+  const operator = await loadDutyOperator();
+  return operator && hasLiveCall(operator.id) ? "pending" : "over";
+}
+
+/**
+ * Можно ли набрать просьбу сейчас. Пауза REDIAL_OPERATOR_NO_PICKUP_RETRY_MS сверяется с запасом в минуту: проход идёт
+ * ровно раз в десять минут, и без запаса «прошло 9 минут 59 секунд» превращало паузу в двадцать.
+ */
+export async function callbackDialAllowed(request: CallbackDialFacts, now: Date = new Date()): Promise<boolean> {
+  if (request.lastDialAt && now.getTime() - request.lastDialAt.getTime() < REDIAL_OPERATOR_NO_PICKUP_RETRY_MS - DIAL_CLOCK_SLACK_MS) return false;
+  return (await callbackDialState(request, now)) === "active";
+}
+
+/**
+ * Мешает ли открытая просьба автоперезвону пропущенным. `busy`: ею занимается станция или человек; `wait`: итог набора
+ * вот-вот будет, решать рано; `free`: просьб нет или станция по ним больше не звонит. Раньше исчерпанная просьба
+ * висела открытой и глушила автоперезвон клиенту, который звонил снова (25.12.2026, ревью).
+ */
+export async function callbackHoldFor(clientId: string | null, tail: string, now: Date = new Date()): Promise<"busy" | "wait" | "free"> {
+  const open = await prisma.callbackRequest.findMany({
+    where: { doneAt: null, OR: [{ phone: { endsWith: tail } }, ...(clientId ? [{ clientId }] : [])] },
+    select: { clientId: true, lastDialAt: true, dialAttempts: true, channel: true, byClientRequest: true, autoEndedAt: true },
+    take: 20,
   });
-  return last?.callAttempt === "AGENT_NO_PICKUP" || last?.callAttempt === "CANCELLED";
+  let hold: "wait" | "free" = "free";
+  for (const request of open) {
+    if (request.autoEndedAt) continue;
+    // Просьбы из переписки и выведенные ботом разбирают агенты: станция их не набирает.
+    const state = isOperatorCallbackChannel(request.channel) && request.byClientRequest ? await callbackDialState(request, now) : "active";
+    if (state === "active") return "busy";
+    if (state === "pending") hold = "wait";
+  }
+  return hold;
+}
+
+/**
+ * СТАНЦИЯ СВОЁ СДЕЛАЛА, ДАЛЬШЕ ЧЕЛОВЕК. Один раз на просьбу: задача «свяжитесь с клиентом сами» той же дверью, что у
+ * автодозвона агента (leaveAgentTask). Сама просьба остаётся в баннере. Без карточки задачу ставить некому: клиента
+ * ищем по номеру, не нашли — остаётся баннер. Идёт автодозвон агента этому клиенту: свою задачу он оставит сам.
+ */
+export async function handOverExhaustedCallbacks(now: Date = new Date()): Promise<number> {
+  const rows = await prisma.callbackRequest.findMany({
+    where: { doneAt: null, autoEndedAt: null, lastDialAt: { not: null }, byClientRequest: true, channel: { in: [...OPERATOR_CALLBACK_CHANNELS] } },
+    orderBy: { requestedAt: "asc" },
+    take: 50,
+    select: { id: true, clientId: true, phone: true, lastDialAt: true, dialAttempts: true },
+  });
+  let handed = 0;
+  for (const row of rows) {
+    if ((await callbackDialState(row, now)) !== "over") continue;
+    const claimed = await prisma.callbackRequest.updateMany({ where: { id: row.id, doneAt: null, autoEndedAt: null }, data: { autoEndedAt: now } });
+    if (claimed.count === 0) continue;
+    handed++;
+    const byPhone = row.phone && hasSearchableTail(row.phone) ? { phone: { endsWith: phoneTail(row.phone) } } : null;
+    const who = row.clientId ? { id: row.clientId } : byPhone;
+    const client = who ? await prisma.client.findFirst({ where: { deletedAt: null, ...who }, orderBy: { createdAt: "desc" }, select: { id: true } }) : null;
+    if (!client) continue;
+    if ((await prisma.outboundRedial.count({ where: { clientId: client.id, status: "pending" } })) > 0) continue;
+    await leaveAgentTask(
+      client.id,
+      row.dialAttempts >= REDIAL_MAX_DIALS
+        ? "Клиент просил перезвонить, дежурный не снял трубку, станция больше не набирает: свяжитесь с клиентом сами"
+        : "Клиент просил перезвонить, итог набора не виден: проверьте историю и свяжитесь с клиентом сами",
+      now
+    );
+  }
+  return handed;
 }
 
 /**
@@ -209,7 +284,8 @@ export async function connectCallbackToOperator(requestId: string): Promise<Call
     if (!request || request.doneAt) return "closed";
     // Просьба из переписки — не оператору (22.09.2026), она ждёт агента в очереди.
     if (!isOperatorCallbackChannel(request.channel)) return "no_operator";
-    if (!(await callbackDialAllowed(request))) return "too_soon";
+    // Отдана человеку: станция к ней не возвращается, даже если итог набора всё-таки пришёл позже.
+    if (request.autoEndedAt || !(await callbackDialAllowed(request))) return "too_soon";
 
     // Вне рабочего времени не звоним никому: клиенту обещано «в рабочее время»,
     // и ночной звонок оператору разбудил бы его ради гудков.
@@ -310,6 +386,7 @@ export async function autoConnectDueCallback(): Promise<CallbackConnectOutcome |
     // звонят вообще, даже если клиент попросил (см. OPERATOR_CALLBACK_CHANNELS).
     where: {
       doneAt: null,
+      autoEndedAt: null,
       dialAttempts: { lt: REDIAL_MAX_DIALS },
       byClientRequest: true,
       requestedAt: { gte: new Date(Date.now() - AUTO_CONNECT_MAX_AGE_MS) },

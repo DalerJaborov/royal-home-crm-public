@@ -1,4 +1,5 @@
 import { formatPropertyCode } from "@royal-home/shared";
+import { cronSkipped } from "../cronTickContext.js";
 import { prisma } from "../../db.js";
 import { escapeHtml } from "../../telegram/assistantReply.js";
 import { automationSwitchOn } from "../automationSwitches.js";
@@ -142,10 +143,10 @@ export function voiceLine(html: string): string | null {
 }
 
 export async function runCelebrations(now = new Date(), rand: () => number = Math.random): Promise<number> {
-  if (!(await automationSwitchOn("shabnamCelebrateEnabled"))) return 0;
+  if (!(await automationSwitchOn("shabnamCelebrateEnabled"))) return cronSkipped("off", "выключатель", 0);
   // Тихие часы группы (08:00–21:30): дверь ночью всё равно не пустит, так что открытку не рисуем и сделки не читаем
   // впустую. Повод не сгорает: журнал поста не заведён, утренний тик смотрит сделки за сутки и отправит его один раз.
-  if (teamGroupQuietNow(now)) return 0;
+  if (teamGroupQuietNow(now)) return cronSkipped("hours", "тихие часы группы", 0);
   const voiceOn = await automationSwitchOn("shabnamGroupVoiceEnabled");
   const voice = (html: string) => (voiceOn && rand() < VOICE_SHARE ? voiceLine(html) : null);
   let sent = 0;

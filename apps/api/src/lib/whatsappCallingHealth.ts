@@ -24,6 +24,7 @@
 //    одна на поломку и тоже гаснет при первом удачном ответе.
 // Маркер идёт заголовком Authorization, в адрес и в текст ошибок не попадает.
 import { prisma } from "../db.js";
+import { cronSkipped } from "./cronTickContext.js";
 import { GRAPH_VERSION, isMetaChannelEnabled, loadCredentials } from "../messengers/meta.js";
 import { resolveIncomingAccount } from "../messengers/accounts.js";
 import { logSystemError } from "./systemError.js";
@@ -127,11 +128,11 @@ function describeBlock(entity: HealthEntity): string {
 /** Тик крона. Наружу бросает только сбой базы. */
 export async function runWhatsappCallingHealthCheck(get: CallingGraphGet = defaultGet): Promise<WhatsappCallingHealthResult> {
   const result: WhatsappCallingHealthResult = { skipped: null, sipAvailability: null, alarmed: false, checkFailed: false };
-  if (!(await isMetaChannelEnabled("WHATSAPP"))) return { ...result, skipped: "channel_off" };
+  if (!(await isMetaChannelEnabled("WHATSAPP"))) return cronSkipped("off", "WhatsApp выключен", { ...result, skipped: "channel_off" });
   const creds = await loadCredentials();
   // Маркер номера — из «Каналов» (MessengerAccount), запасной — из Настроек; как у сторожа вебхука.
   const token = creds.waPhoneId ? (await resolveIncomingAccount("WHATSAPP", creds.waPhoneId)).token || creds.waToken : undefined;
-  if (!creds.waPhoneId || !token) return { ...result, skipped: "not_configured" };
+  if (!creds.waPhoneId || !token) return cronSkipped("off", "WhatsApp не подключён", { ...result, skipped: "not_configured" });
   const phoneId = encodeURIComponent(creds.waPhoneId);
 
   try {

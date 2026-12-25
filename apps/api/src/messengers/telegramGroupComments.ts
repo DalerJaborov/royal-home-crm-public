@@ -1,4 +1,5 @@
 import { prisma } from "../db.js";
+import { cronSkipped } from "../lib/cronTickContext.js";
 import { logSystemError } from "../lib/systemError.js";
 import { describeError } from "../lib/describeError.js";
 import { callAiText } from "../ai/client.js";
@@ -357,7 +358,7 @@ export async function processDueTelegramComments(now: Date = new Date()): Promis
       }
       if (closing.length < CLOSE_BATCH) break;
     }
-    return stats;
+    return cronSkipped("off", "выключатель", stats);
   }
 
   const due = (await prisma.telegramGroupComment.findMany({
