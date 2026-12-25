@@ -2,7 +2,8 @@ import { CleanLoadError } from "../components/clean/CleanLoadError";
 import { ShellOwnHeader } from "../components/rh2/ShellOwnHeader";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { CLIENT_SOURCE_LABELS, EXPENSE_CATEGORY_LABELS, type ExpenseCategory } from "@royal-home/shared";
+import { formatMoney } from "../lib/format";
+import { agentPayoutsText, CLIENT_SOURCE_LABELS, dealPayoutText, dealsWithoutRateText, EXPENSE_CATEGORY_LABELS, type ExpenseCategory } from "@royal-home/shared";
 import { useCan, useIsReadOnly } from "../lib/permissions";
 import { useMobileUx } from "../hooks/useMobileUx";
 import {
@@ -250,7 +251,7 @@ function FinanceScreen({ royal }: { royal: boolean }) {
       <div className="cef-chart-grid"><CostPerLeadSection current={current} /><CostPerDealSection current={current} /></div>
     </>}
   </>} payouts={<>
-    {error ? <CleanLoadError title="Выплаты агентам" retry={refetch} /> : isLoading ? <p role="status">Загружаем выплаты…</p> : <><PayoutsSection current={current} />{(!current || current.payouts.length === 0) && <div className="cef-card"><h2>Выплаты агентам</h2><p className="cef-muted">За выбранный месяц нет начисленных долей в закрытых сделках.</p></div>}</>}
+    {error ? <CleanLoadError title="Выплаты агентам" retry={refetch} /> : isLoading ? <p role="status">Загружаем выплаты…</p> : <><PayoutsSection current={current} />{(!current || (current.payouts.length === 0 && !current.payoutReturns?.length)) && <div className="cef-card"><h2>Выплаты агентам</h2><p className="cef-muted">За выбранный месяц нет начисленных долей в закрытых сделках.</p></div>}</>}
   </>} /></FinanceFrame>;
 
   return (
@@ -659,15 +660,11 @@ function CommissionChartSection({ months, responsive = false }: { months: Financ
  * попадает — deals собраны только из сделок с realtor > 0, см. routes/expenses.ts).
  */
 function agentPayoutStatus(deals: AgentPayoutDeal[]): string {
-  const unpaid = deals.filter((d) => !d.payoutAt).length;
-  if (unpaid === 0) {
-    // Самая свежая дата выплаты — сравнение ISO-строк лексикографическое, для
-    // "YYYY-MM-DD..." это то же, что сравнение дат.
-    const latest = deals.reduce((max, d) => (d.payoutAt! > max ? d.payoutAt! : max), deals[0]?.payoutAt ?? "");
-    return latest ? `выплачено ${new Date(latest).toLocaleDateString("ru-RU", { timeZone: "Asia/Dushanbe" })}` : "";
-  }
-  if (unpaid === deals.length) return "не выплачено";
-  return `выплачено ${deals.length - unpaid} из ${deals.length}`;
+  const text = agentPayoutsText(deals.flatMap((d) => d.payout ?? []), formatMoney);
+  if (!text || deals.some((d) => !d.payoutAt)) return text;
+  // Самая свежая дата: строки ISO сравниваются как даты.
+  const latest = deals.reduce((max, d) => (d.payoutAt! > max ? d.payoutAt! : max), deals[0]!.payoutAt!);
+  return `${text} ${new Date(latest).toLocaleDateString("ru-RU", { timeZone: "Asia/Dushanbe" })}`;
 }
 
 /**
@@ -675,7 +672,9 @@ function agentPayoutStatus(deals: AgentPayoutDeal[]): string {
  * цифра выводится из зафиксированных долей закрытых сделок, скрытых начислений нет.
  */
 function PayoutsSection({ current }: { current: FinanceMonth | undefined }) {
-  if (!current || current.payouts.length === 0) return null;
+  const returns = current?.payoutReturns ?? [];
+  const withoutRate = dealsWithoutRateText(current?.dealsWithoutRate);
+  if (!current || (current.payouts.length === 0 && returns.length === 0 && !withoutRate)) return null;
   return (
     <div className="sec" id="payouts-section">
       <div className="sec-h">
@@ -684,7 +683,21 @@ function PayoutsSection({ current }: { current: FinanceMonth | undefined }) {
           по зафиксированным долям закрытых сделок, {MONTHS_ACC[monthIndex(current.month)]}
         </span>
       </div>
-      <div className="card tight">
+      {withoutRate && (
+        <div className="quiet warn">
+          <span className="dot warn" />
+          <span className="txt">{withoutRate}</span>
+        </div>
+      )}
+      {returns.map((r) => (
+        <div className="quiet warn" key={r.dealId}>
+          <span className="dot warn" />
+          <span className="txt">
+            {r.name}, {r.propertyTitle}: {dealPayoutText(r.payout, formatMoney)}
+          </span>
+        </div>
+      ))}
+      {current.payouts.length > 0 && <div className="card tight">
         <div className="tbl-wrap" {...scrollableRegion("Финансы по агентам")}>
           <table className="tbl">
             <thead>
@@ -692,24 +705,28 @@ function PayoutsSection({ current }: { current: FinanceMonth | undefined }) {
                 <th scope="col">Агент</th>
                 <th scope="col" className="num">За продажу</th>
                 <th scope="col" className="num">Итого</th>
-                <th scope="col">Выплата</th>
+                <th scope="col" className="max-sm:hidden">Выплата</th>
               </tr>
             </thead>
             <tbody>
               {current.payouts.map((p) => (
                 <tr key={p.agentId}>
-                  <td>{p.name}</td>
+                  <td>
+                    {p.name}
+                    {/* На телефоне четвёртая колонка уходила за край: состояние выплаты стоит под именем. */}
+                    <span className="mt-1 block text-sm sm:hidden">{agentPayoutStatus(p.deals)}</span>
+                  </td>
                   <td className="num">{p.realtor ? nums(p.realtor) : "нет"}</td>
                   <td className="num">
                     <Rh2Money value={p.total} />
                   </td>
-                  <td className="quiet">{agentPayoutStatus(p.deals)}</td>
+                  <td className="max-sm:hidden">{agentPayoutStatus(p.deals)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-      </div>
+      </div>}
     </div>
   );
 }

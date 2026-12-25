@@ -2571,8 +2571,7 @@ html.rail-pinned .rh2 .skip{left:calc(var(--rail-open) + 16px)}
   font-size:13px;color:var(--body);background:var(--line-soft);white-space:nowrap}
 .rh2 .botnow .botnow-f button[aria-pressed=true]{background:var(--pill);color:var(--pill-ink)}
 @media (hover:hover) and (pointer:fine){
-.rh2 .botnow .botnow-f button:hover{background:var(--hover);color:var(--ink)}
-.rh2 .botnow .botnow-f button[aria-pressed=true]:hover{background:var(--pill);color:var(--pill-ink)}
+.rh2 .botnow .botnow-f button:not([aria-pressed=true]):hover{background:var(--hover);color:var(--ink)}
 }
 .rh2 .botnow .botnow-list{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:2px}
 .rh2 .botnow .bnr{display:flex;align-items:center;gap:10px;min-height:52px;padding:8px 10px;border-radius:var(--r-md);

@@ -28,18 +28,24 @@ const contributionAmount = z.coerce.number()
   .transform((v) => Math.round(v * 100) / 100)
   .pipe(z.number().positive("Сумма должна быть больше нуля").max(99_999_999.99, "Сумма слишком большая"));
 
-export const founderContributionCreateSchema = z.object({
+const founderContributionFields = z.object({
   founderId: z.uuid(),
   amount: contributionAmount,
-  currency: z.enum(["TJS", "USD"]).default("TJS"),
+  currency: z.enum(["TJS", "USD"]),
   /** Курс доллара на день взноса; не указан — берётся из Настроек. */
   exchangeRate: z.number().positive().max(1000).nullish(),
   /** День, когда деньги внесены (по Душанбе). */
   date: expenseDateSchema,
   note: z.string().trim().max(300).nullish(),
-}).strict();
+});
 
-export const founderContributionUpdateSchema = founderContributionCreateSchema.partial().strict();
+export const founderContributionCreateSchema = founderContributionFields
+  .extend({ currency: founderContributionFields.shape.currency.default("TJS") })
+  .strict();
+
+/** Правка берёт поля БЕЗ умолчаний: `.partial()` их не снимает, и правка заметки молча превращала доллары в
+ *  сомони (аудит 25.12.2026, №6). Сторож класса: tests/patch-schemas-no-defaults.unit.test.ts. */
+export const founderContributionUpdateSchema = founderContributionFields.partial().strict();
 
 export const founderContributionListQuerySchema = z.object({
   month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional(),

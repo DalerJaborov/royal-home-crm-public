@@ -1,9 +1,12 @@
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../db.js";
+import { dealPayoutState } from "@royal-home/shared";
 import { can, requireAuth } from "../auth/middleware.js";
 import { getDealPayout } from "../lib/dealDocumentsDb.js";
-import { markDealPayoutFor } from "../lib/dealWrites.js";
+import { markDealPayoutFor, seesDealMoneyFor } from "../lib/dealWrites.js";
+import { settleDealPayoutFor, undoDealPayoutFor } from "../lib/dealMoneyWrites.js";
+import { fromCents } from "../lib/money.js";
 import { agentPayoutsReport, payoutsReportAmounts } from "../lib/dealPayouts.js";
 
 /**
@@ -48,14 +51,27 @@ dealPayoutRouter.get("/payouts", async (req, res) => {
  *  выше про lib/dealDocumentsDb.ts). Владение — своя сделка либо deals.viewAll,
  *  тем же принципом, что у dealDocumentsRouter. */
 dealPayoutRouter.get("/:id/payout", async (req, res) => {
-  const deal = await prisma.deal.findUnique({ where: { id: req.params.id }, select: { id: true, agentId: true, stage: true } });
+  const deal = await prisma.deal.findUnique({ where: { id: req.params.id }, select: { id: true, agentId: true, stage: true, version: true, currency: true, exchangeRate: true, annulledAt: true, commissionRealtorAmount: true } });
   if (!deal) return res.status(404).json({ error: "Сделка не найдена" });
   if (!can(req, "deals.viewAll") && deal.agentId !== req.agent!.id) {
     return res.status(403).json({ error: "Недостаточно прав" });
   }
   const payout = await getDealPayout(deal.id);
+  // Сумма доли — деньги сделки: видит тот же, кто видит их в самой сделке (seesDealMoneyFor).
+  const state = seesDealMoneyFor(req, deal) ? dealPayoutState({ ...deal, ...payout }) : null;
   res.json({
     stage: deal.stage,
+    version: deal.version,
+    ...(state
+      ? {
+          status: state.status,
+          currency: state.currency,
+          exchangeRate: deal.exchangeRate === null ? null : Number(deal.exchangeRate),
+          share: fromCents(state.shareCents),
+          paid: state.paidCents === null ? null : fromCents(state.paidCents),
+          difference: state.diffCents === null ? null : fromCents(state.diffCents),
+        }
+      : {}),
     realtorPayoutAt: payout?.realtorPayoutAt ?? null,
     realtorPayoutById: payout?.realtorPayoutById ?? null,
     realtorPayoutNote: payout?.realtorPayoutNote ?? null,
@@ -67,4 +83,18 @@ dealPayoutRouter.post("/:id/payout", async (req, res) => {
   const outcome = await markDealPayoutFor(req, req.params.id, req.body);
   if (!outcome.ok) return res.status(outcome.status).json(outcome.body);
   res.json(outcome.payout);
+});
+
+/** Разницу после правки сделки закрыли: доплатили агенту или он вернул лишнее (lib/dealMoneyWrites.ts). */
+dealPayoutRouter.post("/:id/payout/settle", async (req, res) => {
+  const outcome = await settleDealPayoutFor(req, req.params.id, req.body);
+  if (!outcome.ok) return res.status(outcome.status).json(outcome.body);
+  res.json(outcome.settled);
+});
+
+/** Снять ошибочную отметку: только с причиной, след остаётся в журнале. */
+dealPayoutRouter.post("/:id/payout/undo", async (req, res) => {
+  const outcome = await undoDealPayoutFor(req, req.params.id, req.body);
+  if (!outcome.ok) return res.status(outcome.status).json(outcome.body);
+  res.json(outcome.undone);
 });

@@ -34,7 +34,7 @@ import { assistantLanguage, assistantLanguagePolicy, repliesInTajik } from "./as
 import type { ClientLanguage } from "./clientLanguage.js";
 import { createCardLinkEvidence } from "./assistant/cardLinkEvidence.js";
 import { registryNotesFor, registryPromptGuide } from "./assistant/tools/registryBrief.js";
-import { loadMoneyContext, priceCeilingFilter, roundMoney, toTjs } from "../lib/money.js";
+import { loadMoneyContext, priceCeilingFilter } from "../lib/money.js";
 import {
   dushanbeDateString,
   dushanbeDateTimeString,
@@ -57,7 +57,8 @@ import { logSystemError } from "../lib/systemError.js";
 import { groundedExtraMicroUsd } from "./assistant/moneyPolicy.js";
 import { noteGroundedQueries, groundedDayQuotaReached } from "./assistant/groundedUsage.js";
 import { groundedCacheGet, groundedCachePut, groundedTakeHourlySlot, groundedQueryOffLimits, GROUNDED_HOURLY_LIMIT_REPLY, GROUNDED_HOURLY_LIMIT_REPLY_TG, GROUNDED_DAILY_LIMIT_REPLY, GROUNDED_DAILY_LIMIT_REPLY_TG } from "./assistant/groundedGuard.js";
-import { COUNTED_SHOWING_WHERE, TASK_WHERE } from "../lib/tasks.js";
+import { TASK_WHERE } from "../lib/tasks.js";
+import { heldShowingsWhere, upcomingShowingsWhere } from "../lib/conductedShowing.js";
 import { describeError } from "../lib/describeError.js";
 import { semanticPropertySearch } from "../lib/embeddingSearch.js";
 import { automationSwitchOn } from "../lib/automationSwitches.js";
@@ -76,6 +77,7 @@ import { propertyField } from "./assistant/tools/propertyText.js";
 import { canonicalJson } from "../lib/canonicalJson.js";
 import type { AssistantActionView } from "../lib/assistantActions.js";
 import { foldAutoMatchHistory } from "../lib/autoMatchHistory.js";
+import { sumClosedDealsTjs, dealsWithoutRateText } from "@royal-home/shared";
 
 /**
  * СРОК НА ВЕСЬ ДИАЛОГ — 25 СЕКУНД (31.10.2026, пачка П1 задача 1.1,
@@ -836,32 +838,26 @@ export async function runTool(name: string, input: Record<string, unknown>, acto
     // Изоляция как в /reports (ADMIN/MANAGER): агент видит только СВОЮ статистику —
     // своих клиентов, свои показы и комиссию по своим сделкам, не цифры всей компании.
     const clientScope = ownScope ? { assignedAgentId: ownScope } : {};
-    const [newLeads, showings, deals, bySource, money] = await Promise.all([
+    const agentScope = ownScope ? { agentId: ownScope } : {};
+    const [newLeads, showings, upcomingShowings, deals, bySource] = await Promise.all([
       prisma.client.count({ where: { createdAt: within, deletedAt: null, ...clientScope } }),
-      // client: { deletedAt: null } + COUNTED_SHOWING_WHERE (27.08.2026): без них
-      // счётчик показов дважды завышал цифру директору — и клиентами из Корзины,
-      // и отменёнными показами, — тогда как соседние счётчики того же ответа
-      // (лиды выше, источники ниже) удалённых уже отсекают.
-      prisma.interaction.count({
-        where: {
-          type: "SHOWING",
-          ...COUNTED_SHOWING_WHERE,
-          createdAt: within,
-          client: { deletedAt: null },
-          ...(ownScope ? { agentId: ownScope } : {}),
-        },
-      }),
+      // Состоявшиеся по дню показа (lib/conductedShowing.ts), клиенты из Корзины не в счёт.
+      prisma.interaction.count({ where: { AND: [heldShowingsWhere(within), { client: { deletedAt: null }, ...agentScope }] } }),
+      period
+        ? Promise.resolve(null)
+        : prisma.interaction.count({ where: { AND: [upcomingShowingsWhere(), { client: { deletedAt: null }, ...agentScope }] } }),
       prisma.deal.findMany({
         where: { stage: "COMPLETED", closedAt: within, ...(ownScope ? { agentId: ownScope } : {}) },
-        select: { commissionAmount: true, currency: true },
+        select: { commissionAmount: true, currency: true, exchangeRate: true },
       }),
       prisma.client.groupBy({
         by: ["source"],
         where: { createdAt: within, deletedAt: null, ...clientScope },
         _count: { _all: true },
       }),
-      loadMoneyContext(),
     ]);
+    const commission = sumClosedDealsTjs(deals, (d) => d.commissionAmount);
+    const notCounted = dealsWithoutRateText(commission.withoutRate);
     return {
       scope: ownScope ? "только ваши показатели" : "вся компания",
       // Что именно посчитано — словами, чтобы модель не назвала месяц «сегодня».
@@ -869,7 +865,9 @@ export async function runTool(name: string, input: Record<string, unknown>, acto
       today,
       ...(period ? {} : { month: today.slice(0, 7) }),
       newLeads,
+      /** Состоявшиеся показы за период, по дню показа. */
       showings,
+      ...(upcomingShowings === null ? {} : { showingsScheduledAhead: upcomingShowings }),
       dealsCompleted: deals.length,
       // Название поля не врёт только с конвертацией: сделки по долларовым объектам
       // хранят комиссию в долларах и до этого попадали сюда как «сомони».
@@ -878,7 +876,7 @@ export async function runTool(name: string, input: Record<string, unknown>, acto
       // сотрудник «видеть всех клиентов» без финансов получил бы сумму всей
       // компании — деньги закрыты и в отчётах (reports-money-needs-finance).
       ...(ownScope || actor.canViewFinance
-        ? { commissionTJS: roundMoney(deals.reduce((s, d) => s + toTjs(d.commissionAmount, d.currency, money), 0)) }
+        ? { commissionTJS: commission.tjs, ...(notCounted ? { commissionNote: notCounted } : {}) }
         : {}),
       leadsBySource: bySource.map((g) => ({ source: g.source, count: g._count._all })),
     };

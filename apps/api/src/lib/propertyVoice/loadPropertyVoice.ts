@@ -1,6 +1,7 @@
 import { PROPERTY_VOICE_PRICE_REACTION_DAYS, PROPERTY_VOICE_WINDOW_DAYS, type PropertyVoiceResponse } from "@royal-home/shared";
 import { prisma } from "../../db.js";
 import { adsOfPropertiesWhere, loadAdAllocations, shareOf } from "../ads/adAllocation.js";
+import { heldShowingsWhere, isConductedShowing, showingDayOf } from "../conductedShowing.js";
 import { dushanbeDateString } from "../dushanbeTime.js";
 import { centsToTjs, fromCents, loadMoneyContext, toCents } from "../money.js";
 import { POST_SHOWING_OUTCOME_LABELS } from "../postShowingCallFeed.js";
@@ -277,8 +278,9 @@ export async function loadPropertyVoice(
       take: TAKE_SMALL * 2,
     }),
     prisma.interaction.findMany({
-      where: { propertyId, type: "SHOWING", createdAt: { gte: windowStart } },
-      select: { clientId: true, type: true, declinedAt: true, completedAt: true, nextActionDate: true,
+      // Состоявшиеся — по дню показа; назначенные и отменённые в окне остаются в общем числе по дню записи.
+      where: { propertyId, OR: [heldShowingsWhere({ gte: windowStart }, now), { type: "SHOWING", createdAt: { gte: windowStart } }] },
+      select: { clientId: true, type: true, createdAt: true, declinedAt: true, completedAt: true, nextActionDate: true,
         taskCancelledAt: true, showingEvidenceVersion: true, propertyId: true, showingOffCrm: true, showingOffCrmDetails: true },
       orderBy: { createdAt: "desc" },
       take: TAKE_TEXTS,
@@ -389,7 +391,7 @@ export async function loadPropertyVoice(
     ],
     ownerQuestions,
     callObjections: callAnalyses.map((c) => c.objections),
-    showings,
+    showings: showings.filter((s) => !isConductedShowing(s, now) || showingDayOf(s) >= windowStart),
     refusalReasons: refusalRows.map((r) => r.client.refusalReason),
     priceChanges: priceChanges.map((c) => ({
       createdAt: c.createdAt,

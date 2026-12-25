@@ -176,6 +176,10 @@ export const directorDashboardResponseSchema = z.object({
     kind: z.enum(DIRECTOR_CLIENT_KINDS).nullable(),
   }),
   seesMoney: z.boolean(),
+  /** Показы, назначенные вперёд: ещё не состоялись и в плитку «Показы» не входят. */
+  upcomingShowings: z.number(),
+  /** Сделки периода в долларах без записанного курса: в выручку не вошли. null: нет права на деньги. */
+  dealsWithoutRate: z.object({ count: z.number(), usd: z.number() }).nullable(),
   kpis: z.array(directorKpiSchema),
   funnel: directorFunnelSchema,
   lossReasons: z.array(directorLossReasonSchema),

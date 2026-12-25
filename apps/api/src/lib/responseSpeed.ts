@@ -9,7 +9,7 @@ import {
 } from "@royal-home/shared";
 import { prisma } from "../db.js";
 import { dushanbeStartOfToday } from "./dushanbeTime.js";
-import { COUNTED_SHOWING_WHERE } from "./tasks.js";
+import { conductedShowingBaseWhere } from "./conductedShowing.js";
 import { median } from "./demandSupply.js";
 
 /**
@@ -117,7 +117,7 @@ export async function loadResponseSpeed(days: number): Promise<ResponseSpeedResp
     }),
     prisma.interaction.groupBy({
       by: ["clientId"],
-      where: { type: "SHOWING", ...COUNTED_SHOWING_WHERE, client: cohort },
+      where: { AND: [conductedShowingBaseWhere(now), { client: cohort }] },
     }),
     prisma.deal.groupBy({ by: ["clientId"], where: { client: cohort } }),
   ]);

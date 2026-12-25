@@ -1,8 +1,8 @@
 {
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
-  "endpoints": 832,
-  "forks": 4809,
+  "endpoints": 835,
+  "forks": 4854,
   "mounts": 93,
   "cron": 176,
   "jobs": 40,
@@ -3931,7 +3931,7 @@
     },
     {
      "k": "do",
-     "t": "const [completedCommissionDeals, money] = await Promise.all([ prisma.deal.findMany({ where: { agentId: id, st…",
+     "t": "const completedCommissionDeals = await prisma.deal.findMany({ where: { agentId: id, stage: \"COMPLETED\" }, sel…",
      "a": [
       "читает в базе: deal"
      ],
@@ -14559,7 +14559,7 @@
    "tree": [
     {
      "k": "do",
-     "t": "const client = await prisma.client.findUnique({ where: { id: req.params.id }, include: { deals: { select: { i…",
+     "t": "const client = await prisma.client.findUnique({ where: { id: req.params.id }, });",
      "a": [
       "читает в базе: client"
      ],
@@ -14581,15 +14581,45 @@
      ]
     },
     {
-     "k": "if",
-     "t": "client.deals.some((d) => d.stage !== \"CANCELLED\")",
+     "k": "try",
+     "t": "пробует",
      "a": [],
      "c": [
       {
        "k": "do",
-       "t": "return res.status(409).json({ error: \"У клиента есть активная сделка — удалить навсегда нельзя\", });",
+       "t": "await prisma.$transaction((tx)",
        "a": [
-        "ответ 409 — «У клиента есть активная сделка — удалить навсегда нельзя»"
+        "всё внутри — одной транзакцией"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "catch",
+     "t": "если сорвалось",
+     "a": [],
+     "c": [
+      {
+       "k": "if",
+       "t": "err instanceof ClientPurgeBlockedError",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return res.status(409).json({ error: err.message });",
+         "a": [
+          "ответ 409"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "throw err;",
+       "a": [
+        "пробрасывает ошибку дальше"
        ],
        "c": []
       }
@@ -14605,16 +14635,9 @@
     },
     {
      "k": "do",
-     "t": "const dealDocumentFiles = await listDealDocumentFileNames(client.deals.map((d)",
+     "t": "const purged = await prisma.$transaction(async (tx)",
      "a": [
-      "зовёт listDealDocumentFileNames()"
-     ],
-     "c": []
-    },
-    {
-     "k": "do",
-     "t": "await prisma.$transaction(async (tx)",
-     "a": [
+      "пробрасывает ошибку дальше",
       "всё внутри — одной транзакцией",
       "обращается к базе своим SQL",
       "меняет в базе: telegramConversation",
@@ -14623,6 +14646,22 @@
       "удаляет в базе: client"
      ],
      "c": [
+      {
+       "k": "do",
+       "t": "const dealIds = await assertClientPurgeable(tx, client.id);",
+       "a": [
+        "зовёт assertClientPurgeable()"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "const files = await listDealDocumentFileNames(dealIds, tx);",
+       "a": [
+        "зовёт listDealDocumentFileNames()"
+       ],
+       "c": []
+      },
       {
        "k": "do",
        "t": "await tx.$executeRaw`UPDATE \"BotConversation\" SET \"clientId\"=NULL, \"leadDraft\"=(CASE WHEN jsonb_typeof(\"leadD…",
@@ -14641,7 +14680,7 @@
       },
       {
        "k": "do",
-       "t": "await tx.dealReview.deleteMany({ where: { OR: [{ clientId: client.id }, { dealId: { in: client.deals.map((d)",
+       "t": "await tx.dealReview.deleteMany({ where: { OR: [{ clientId: client.id }, { dealId: { in: dealIds } }] }, });",
        "a": [
         "удаляет в базе: dealReview"
        ],
@@ -14666,8 +14705,23 @@
      ]
     },
     {
+     "k": "if",
+     "t": "purged instanceof ClientPurgeBlockedError",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(409).json({ error: purged.message });",
+       "a": [
+        "ответ 409"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
      "k": "loop",
-     "t": "для каждого: const fileName of dealDocumentFiles",
+     "t": "для каждого: const fileName of purged.files",
      "a": [],
      "c": [
       {
@@ -24601,7 +24655,7 @@
     },
     {
      "k": "do",
-     "t": "const [ availableCount, hotClientsCount, showingsThisWeek, tasksToday, recentInteractions, newLeads, contacte…",
+     "t": "const [ availableCount, hotClientsCount, showingsThisWeek, upcomingShowings, tasksToday, recentInteractions, …",
      "a": [
       "считает в базе: property",
       "считает в базе: client",
@@ -25072,6 +25126,279 @@
     {
      "k": "do",
      "t": "res.json(outcome.result);",
+     "a": [
+      "ответ 200"
+     ],
+     "c": []
+    }
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/:id/currency",
+   "mount": "/api/v1/deals",
+   "full": "/api/v1/deals/:id/currency",
+   "file": "apps/api/src/routes/deals.ts",
+   "router": "dealsRouter",
+   "top": "apps/api/src/routes/deals.ts::dealsRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "do",
+     "t": "const outcome = await changeDealCurrencyFor(req, req.params.id, req.body);",
+     "a": [
+      "зовёт changeDealCurrencyFor()"
+     ],
+     "c": [
+      {
+       "k": "do",
+       "t": "const existing = await prisma.deal.findUnique({ where: { id: dealId } });",
+       "a": [
+        "читает в базе: deal"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "!existing",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return fail(404, \"Сделка не найдена\");",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "const ownAgentId = scopeDealsToOwnAgent(req);",
+       "a": [
+        "зовёт scopeDealsToOwnAgent()"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "ownAgentId && existing.agentId !== ownAgentId",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return fail(403, \"Недостаточно прав\");",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "const denied = foreignDealWriteDenied(req, existing, ownAgentId);",
+       "a": [
+        "зовёт foreignDealWriteDenied()"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "denied",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return fail(403, denied);",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "closed ? !can(req, \"finance.manage\") : !canSetCommission(req)",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return fail(403, closed ? \"Валюту закрытой сделки меняет только директор\" : \"Валюту сделки меняет руководител…",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "existing.stage === \"CANCELLED\"",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return fail(409, \"Сделка отменена, валюту у неё не меняют\");",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "const parsed = dealCurrencySchema.safeParse(body);",
+       "a": [
+        "проверяет данные схемой dealCurrencySchema"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "!parsed.success",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return fail(400, parsed.error.issues[0]?.message ?? \"Неверные данные\", { details: parsed.error.flatten() });",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "version !== existing.version",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return fail(409, STALE);",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "closed && currency === \"USD\" && exchangeRate === undefined",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return fail(400, \"Укажите курс доллара на день закрытия сделки\", { code: \"RATE_REQUIRED\" });",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "existing.currency === currency && (rate === undefined || Number(existing.exchangeRate ?? 0) === rate)",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return fail(409, `Сделка уже в ${currencyWord(currency)}, менять нечего`);",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "const written = await prisma.deal.updateMany({ where: { id: existing.id, stage: existing.stage, version }, da…",
+       "a": [
+        "меняет в базе: deal"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "written.count !== 1",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return fail(409, STALE);",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "const deal = await prisma.deal.findUniqueOrThrow({ where: { id: existing.id } });",
+       "a": [
+        "читает в базе: deal"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "logAudit(req, \"DEAL_CURRENCY_CHANGE\", \"Deal\", deal.id, { reason, before: { currency: existing.currency, excha…",
+       "a": [
+        "зовёт logAudit()"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "closed",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "await refreshSalaryRow(deal);",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      }
+     ],
+     "from": "changeDealCurrencyFor() — apps/api/src/lib/dealMoneyWrites.ts"
+    },
+    {
+     "k": "if",
+     "t": "!outcome.ok",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(outcome.status).json(outcome.body);",
+       "a": [
+        "ответ (код зависит от условия)"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "res.json(serializeDealMoney(dealTextPhoneSafe(outcome.deal, can(req, \"clients.viewPhone\")), seesDealMoney(req…",
      "a": [
       "ответ 200"
      ],
@@ -25638,6 +25965,354 @@
    ]
   },
   {
+   "method": "POST",
+   "path": "/:id/payout/settle",
+   "mount": "/api/v1/deals",
+   "full": "/api/v1/deals/:id/payout/settle",
+   "file": "apps/api/src/routes/dealPayout.ts",
+   "router": "dealPayoutRouter",
+   "top": "apps/api/src/routes/dealPayout.ts::dealPayoutRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "do",
+     "t": "const outcome = await settleDealPayoutFor(req, req.params.id, req.body);",
+     "a": [
+      "зовёт settleDealPayoutFor()"
+     ],
+     "c": [
+      {
+       "k": "if",
+       "t": "!can(req, \"finance.manage\")",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return fail(403, NOT_FINANCE);",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "const parsed = dealPayoutSettleSchema.safeParse(body);",
+       "a": [
+        "проверяет данные схемой dealPayoutSettleSchema"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "!parsed.success",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return fail(400, \"Неверные данные\", { details: parsed.error.flatten() });",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "const deal = await prisma.deal.findUnique({ where: { id: dealId }, select: PAYOUT_SELECT });",
+       "a": [
+        "читает в базе: deal"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "!deal",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return fail(404, \"Сделка не найдена\");",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "deal.version !== parsed.data.version",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return fail(409, STALE);",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "state.status !== \"DUE_MORE\" && state.status !== \"OVERPAID\" && state.status !== \"MUST_RETURN\"",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return fail(409, \"Разницы по выплате нет, рассчитываться не за что\");",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "const written = await prisma.deal.updateMany({ where: { id: deal.id, version: deal.version, realtorPayoutAt: …",
+       "a": [
+        "меняет в базе: deal"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "written.count !== 1",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return fail(409, STALE);",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "logAudit(req, \"DEAL_PAYOUT_SETTLE\", \"Deal\", deal.id, { kind: state.status, difference: state.diffCents === nu…",
+       "a": [
+        "зовёт logAudit()"
+       ],
+       "c": []
+      }
+     ],
+     "from": "settleDealPayoutFor() — apps/api/src/lib/dealMoneyWrites.ts"
+    },
+    {
+     "k": "if",
+     "t": "!outcome.ok",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(outcome.status).json(outcome.body);",
+       "a": [
+        "ответ (код зависит от условия)"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "res.json(outcome.settled);",
+     "a": [
+      "ответ 200"
+     ],
+     "c": []
+    }
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/:id/payout/undo",
+   "mount": "/api/v1/deals",
+   "full": "/api/v1/deals/:id/payout/undo",
+   "file": "apps/api/src/routes/dealPayout.ts",
+   "router": "dealPayoutRouter",
+   "top": "apps/api/src/routes/dealPayout.ts::dealPayoutRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "do",
+     "t": "const outcome = await undoDealPayoutFor(req, req.params.id, req.body);",
+     "a": [
+      "зовёт undoDealPayoutFor()"
+     ],
+     "c": [
+      {
+       "k": "if",
+       "t": "!can(req, \"finance.manage\")",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return fail(403, \"Снять отметку о выплате может только директор\");",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "const parsed = dealPayoutUndoSchema.safeParse(body);",
+       "a": [
+        "проверяет данные схемой dealPayoutUndoSchema"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "!parsed.success",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return fail(400, parsed.error.issues[0]?.message ?? \"Неверные данные\", { details: parsed.error.flatten() });",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "const deal = await prisma.deal.findUnique({ where: { id: dealId }, select: PAYOUT_SELECT });",
+       "a": [
+        "читает в базе: deal"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "!deal",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return fail(404, \"Сделка не найдена\");",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "!deal.realtorPayoutAt",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return fail(409, \"Отметки о выплате по этой сделке нет\");",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "parsed.data.version !== undefined && parsed.data.version !== deal.version",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return fail(409, STALE);",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "const written = await prisma.deal.updateMany({ where: { id: deal.id, version: deal.version, realtorPayoutAt: …",
+       "a": [
+        "меняет в базе: deal"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "written.count !== 1",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return fail(409, STALE);",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "logAudit(req, \"DEAL_PAYOUT_UNDO\", \"Deal\", deal.id, { reason: parsed.data.reason, was: { at: deal.realtorPayou…",
+       "a": [
+        "зовёт logAudit()"
+       ],
+       "c": []
+      }
+     ],
+     "from": "undoDealPayoutFor() — apps/api/src/lib/dealMoneyWrites.ts"
+    },
+    {
+     "k": "if",
+     "t": "!outcome.ok",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(outcome.status).json(outcome.body);",
+       "a": [
+        "ответ (код зависит от условия)"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "res.json(outcome.undone);",
+     "a": [
+      "ответ 200"
+     ],
+     "c": []
+    }
+   ]
+  },
+  {
    "method": "GET",
    "path": "/:id/payout",
    "mount": "/api/v1/deals",
@@ -25702,7 +26377,15 @@
     },
     {
      "k": "do",
-     "t": "res.json({ stage: deal.stage, realtorPayoutAt: payout?.realtorPayoutAt ?? null, realtorPayoutById: payout?.re…",
+     "t": "const state = seesDealMoneyFor(req, deal) ? dealPayoutState({ ...deal, ...payout }) : null;",
+     "a": [
+      "зовёт seesDealMoneyFor()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.json({ stage: deal.stage, version: deal.version, ...(state ? { status: state.status, currency: state.curr…",
      "a": [
       "ответ 200"
      ],
@@ -25811,6 +26494,21 @@
        ]
       },
       {
+       "k": "if",
+       "t": "!(Number(deal.commissionRealtorAmount ?? 0) > 0)",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return fail(409, { error: \"В сделке не записана доля агента. Сначала впишите её в сделку, потом отмечайте вып…",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
        "k": "do",
        "t": "const payout = await getDealPayout(deal.id);",
        "a": [
@@ -25850,7 +26548,7 @@
       },
       {
        "k": "do",
-       "t": "const realtorPayoutAt = await setDealPayout(deal.id, req.agent!.id, parsed.data.note ?? null);",
+       "t": "const realtorPayoutAt = await setDealPayout(deal.id, req.agent!.id, parsed.data.note ?? null, parsed.data.ver…",
        "a": [
         "зовёт setDealPayout()"
        ],
@@ -25863,7 +26561,7 @@
        "c": [
         {
          "k": "do",
-         "t": "return fail(409, { error: \"Выплата не записана: комиссия уже отмечена выплаченной или сделка больше не закрыт…",
+         "t": "return fail(409, { error: \"Выплата не записана: комиссия уже отмечена выплаченной или сделку только что измен…",
          "a": [
           "дословно из кода"
          ],
@@ -25873,7 +26571,15 @@
       },
       {
        "k": "do",
-       "t": "logAudit(req, \"DEAL_PAYOUT\", \"Deal\", deal.id, { note: parsed.data.note ?? null });",
+       "t": "const stored = await getDealPayout(deal.id);",
+       "a": [
+        "зовёт getDealPayout()"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "logAudit(req, \"DEAL_PAYOUT\", \"Deal\", deal.id, { note: parsed.data.note ?? null, amount, currency, agentId: de…",
        "a": [
         "зовёт logAudit()"
        ],
@@ -26624,6 +27330,111 @@
       },
       {
        "k": "if",
+       "t": "isSubmittingForApproval || isCompleting",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "const property = await prisma.property.findUnique({ where: { id: existing.propertyId }, select: { currency: t…",
+         "a": [
+          "читает в базе: property"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "property && property.currency !== existing.currency",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return fail(409, { error: currencyMismatchText(existing.currency, property.currency), code: \"DEAL_CURRENCY_MI…",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "isCompleting && existing.currency === \"USD\"",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "closingRate = await usdRateForWrite();",
+           "a": [
+            "зовёт usdRateForWrite()"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "closingRate === null",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return fail(409, { error: NO_USD_RATE_FOR_DEAL_TEXT, code: \"NO_USD_RATE\" });",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "isRevivingCancelled && !isSubmittingForApproval && !isCompleting",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "const property = await prisma.property.findUnique({ where: { id: existing.propertyId }, select: { currency: t…",
+         "a": [
+          "читает в базе: property"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "property && property.currency !== existing.currency",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "const plan = planDealCurrency(existing, { currency: property.currency, price: property.price, priceChanged: t…",
+           "a": [
+            "зовёт planDealCurrency()"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "!recalcDealCurrency",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return fail(409, { error: `Сделка в ${currencyWord(existing.currency)}, а цена объекта теперь в ${currencyWor…",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "k": "if",
        "t": "isRepricingClosed && !opts.dryRun",
        "a": [],
        "c": [
@@ -26717,6 +27528,29 @@
                "t": "throw new DealConflictError(\"Объект уже продан или снят с продажи\");",
                "a": [
                 "ошибка DealConflictError — «Объект уже продан или снят с продажи»"
+               ],
+               "c": []
+              }
+             ]
+            },
+            {
+             "k": "do",
+             "t": "const locked = await tx.property.findUniqueOrThrow({ where: { id: property.id }, select: { currency: true } }…",
+             "a": [
+              "читает в базе: property"
+             ],
+             "c": []
+            },
+            {
+             "k": "if",
+             "t": "locked.currency !== existing.currency",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "throw new DealConflictError(currencyMismatchText(existing.currency, locked.currency));",
+               "a": [
+                "ошибка DealConflictError — «currencyMismatchText(existing.currency, locked.currency»"
                ],
                "c": []
               }
@@ -27002,6 +27836,29 @@
             },
             {
              "k": "do",
+             "t": "const locked = await tx.property.findUniqueOrThrow({ where: { id: existing.propertyId }, select: { currency: …",
+             "a": [
+              "читает в базе: property"
+             ],
+             "c": []
+            },
+            {
+             "k": "if",
+             "t": "locked.currency !== (currencyRecalc?.after.currency ?? existing.currency)",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "throw new DealConflictError(currencyMismatchText(existing.currency, locked.currency));",
+               "a": [
+                "ошибка DealConflictError — «currencyMismatchText(existing.currency, locked.currency»"
+               ],
+               "c": []
+              }
+             ]
+            },
+            {
+             "k": "do",
              "t": "const liveDeal = await tx.deal.findFirst({ where: { propertyId: existing.propertyId, stage: { notIn: [\"COMPLE…",
              "a": [
               "читает в базе: deal"
@@ -27098,6 +27955,21 @@
            "t": "closeWorkAfterLeavingSale(existing.propertyId, \"reserved\");",
            "a": [
             "зовёт closeWorkAfterLeavingSale()"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "currencyRecalc",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "announceDealCurrencyRecalc(req, currencyRecalc, existing.propertyId, \"Отменённую сделку вернули в работу\");",
+           "a": [
+            "зовёт announceDealCurrencyRecalc()"
            ],
            "c": []
           }
@@ -28007,6 +28879,7 @@
           "обращается к базе своим SQL",
           "читает в базе: client",
           "меняет в базе: property",
+          "читает в базе: property",
           "читает в базе: deal",
           "создаёт в базе: deal"
          ],
@@ -28060,6 +28933,29 @@
              "t": "throw new DealConflictError(\"По объекту уже идёт сделка — объект зарезервирован\");",
              "a": [
               "ошибка DealConflictError — «По объекту уже идёт сделка — объект зарезервирован»"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const locked = await tx.property.findUniqueOrThrow({ where: { id: property.id }, select: { price: true, curre…",
+           "a": [
+            "читает в базе: property"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "locked.currency !== property.currency || toCents(locked.price) !== toCents(property.price)",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "throw new DealConflictError(\"Цену или валюту объекта только что поменяли — обновите страницу\");",
+             "a": [
+              "ошибка DealConflictError — «Цену или валюту объекта только что поменяли — обновите страницу»"
              ],
              "c": []
             }
@@ -30970,15 +31866,13 @@
      "a": [],
      "c": [
       {
-       "k": "do",
-       "t": "const cents = (value: unknown)",
-       "a": [
-        "зовёт centsToTjs()"
-       ],
+       "k": "if",
+       "t": "base === null",
+       "a": [],
        "c": []
       },
       {
-       "k": "if",
+       "k": "elseif",
        "t": "d.commissionCompanyAmount !== null",
        "a": [],
        "c": [
@@ -30992,7 +31886,7 @@
         },
         {
          "k": "do",
-         "t": "company = cents(d.commissionCompanyAmount) + cents(d.commissionIntakeAmount);",
+         "t": "company = cents(d.commissionCompanyAmount)! + cents(d.commissionIntakeAmount)!;",
          "a": [
           "дословно из кода"
          ],
@@ -45880,7 +46774,15 @@
     },
     {
      "k": "do",
-     "t": "res.json({ current: { ...current, monthStart: currentStart.toISOString() }, previous: { ...previous, monthSta…",
+     "t": "const [current, previous, upcomingShowings] = await Promise.all([ loadAgentMonthStats(agentId, currentStart, …",
+     "a": [
+      "считает в базе: interaction"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.json({ current: { ...current, upcomingShowings, monthStart: currentStart.toISOString() }, previous: { ...…",
      "a": [
       "ответ 200"
      ],
@@ -61448,6 +62350,14 @@
         },
         {
          "k": "do",
+         "t": "dealRecalc = await syncOpenDealCurrency(tx, { propertyId: before.id, before, after, confirmed: recalcDealCurr…",
+         "a": [
+          "зовёт syncOpenDealCurrency()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
          "t": "await tx.priceChange.create({ data: { propertyId: before.id, oldPrice: before.price, oldCurrency: before.curr…",
          "a": [
           "создаёт в базе: priceChange"
@@ -61525,10 +62435,40 @@
        ]
       },
       {
+       "k": "if",
+       "t": "err instanceof DealCurrencyError",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return res.status(409).json({ error: err.message, ...(recalc ? { code: DEAL_CURRENCY_CONFIRM_CODE } : {}), ..…",
+         "a": [
+          "ответ 409"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
        "k": "do",
        "t": "throw err;",
        "a": [
         "пробрасывает ошибку дальше"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "if",
+     "t": "dealRecalc",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "announceDealCurrencyRecalc(req, dealRecalc, existing.id, \"Исправлена валюта объекта\");",
+       "a": [
+        "зовёт announceDealCurrencyRecalc()"
        ],
        "c": []
       }
@@ -83166,7 +84106,7 @@
     },
     {
      "k": "do",
-     "t": "const [interactions, deals, clients, pointsTotals, money, loadCounts] = await Promise.all([ prisma.interactio…",
+     "t": "const [interactions, deals, clients, pointsTotals, loadCounts] = await Promise.all([ prisma.interaction.findM…",
      "a": [
       "читает в базе: interaction",
       "читает в базе: deal",
@@ -83241,7 +84181,22 @@
       },
       {
        "k": "if",
-       "t": "i.type === \"SHOWING\" && !(i.nextAction === null && i.declinedAt !== null)",
+       "t": "i.createdAt >= startOfMonth",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "b.interactions += 1;",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "isConductedShowing(i) && showingDayOf(i) >= startOfMonth",
        "a": [],
        "c": [
         {
@@ -83263,9 +84218,17 @@
      "c": [
       {
        "k": "do",
-       "t": "b.commission += toTjs(d.commissionAmount, d.currency, money);",
+       "t": "const b = bucketOf(d.agentId);",
        "a": [
-        "зовёт toTjs()"
+        "дословно из кода"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "b.deals += 1;",
+       "a": [
+        "дословно из кода"
        ],
        "c": []
       }
@@ -137977,6 +138940,7 @@
           "читает в базе: propertyChangeRequest",
           "читает в базе: property",
           "меняет в базе: propertyChangeRequest",
+          "читает в базе: deal",
           "создаёт в базе: priceChange",
           "меняет в базе: property",
           "создаёт в базе: auditLog",
@@ -138086,6 +139050,36 @@
               "ошибка Error — «Invalid linked assistant price undo payload»"
              ],
              "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "nextCurrency && nextCurrency !== property.currency",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "const openDeal = await tx.deal.findFirst({ where: { propertyId: property.id, stage: { notIn: [\"COMPLETED\", \"C…",
+             "a": [
+              "читает в базе: deal"
+             ],
+             "c": []
+            },
+            {
+             "k": "if",
+             "t": "openDeal",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "return { conflict: `По объекту идёт сделка в ${currencyWord(openDeal.currency)}. Поменяйте валюту на карточке…",
+               "a": [
+                "дословно из кода"
+               ],
+               "c": []
+              }
+             ]
             }
            ]
           },

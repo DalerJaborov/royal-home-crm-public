@@ -755,6 +755,8 @@ export const propertyUpdateSchema = propertyBaseSchema
    * присылающий его, обновляется как раньше, без проверки версии.
    */
   version: z.number().int().nonnegative().optional(),
+  /** «Да, пересчитать и сделку»: меняется валюта объекта, по которому идёт сделка (lib/dealCurrency.ts). Не колонка. */
+  recalcDealCurrency: z.boolean().optional(),
 })
   // Тот же формат-чек, что и при создании (propertyCreateSchema.superRefine) — не
   // дублируем правило «что такое телефон» второй раз буквально, дублируем только
@@ -1828,7 +1830,7 @@ export const dealCreateSchema = z.object({
   propertyId: z.guid(),
   agentId: z.guid().optional(),
   stage: z.enum(DEAL_STAGES).default("NEGOTIATION"),
-  commissionAmount: z.number().positive().optional(),
+  commissionAmount: moneyPositive().optional(),
   commissionPercent: z.number().positive().optional(),
   notes: z.string().optional(),
 });
@@ -1854,6 +1856,8 @@ export const dealUpdateSchema = z.object({
    *  (Пачка 14, 11.09.2026) — только вместе с deals.complete, проверяется в
    *  routes/deals.ts; здесь просто необязательный флаг, пишется в аудит. */
   skipDocuments: z.boolean().optional(),
+  /** «Да, пересчитать»: отменённую сделку возвращают в работу, а объект уже в другой валюте (lib/dealCurrency.ts). */
+  recalcDealCurrency: z.boolean().optional(),
   /**
    * ОПТИМИСТИЧНАЯ БЛОКИРОВКА (13.09.2026, аудит надёжности, находка 2) — тот же
    * приём, что у propertyUpdateSchema.version выше: необязательно, для
@@ -1872,6 +1876,31 @@ export const dealDocumentUploadSchema = z.object({
 /// Отметка «комиссия выплачена» (POST /deals/:id/payout, Пачка 14, 11.09.2026).
 export const dealPayoutSchema = z.object({
   note: z.string().trim().max(500).optional(),
+  /** Версия сделки, которую человек видел: сумму успели поправить — отказ, а не выплата другой суммы. */
+  version: z.number().int().nonnegative().optional(),
+});
+
+/** Разницу после правки сделки закрыли: доплатили агенту или он вернул лишнее (POST /deals/:id/payout/settle). */
+export const dealPayoutSettleSchema = z.object({
+  version: z.number().int().nonnegative(),
+});
+
+/** Снять отметку «выплачено» (POST /deals/:id/payout/undo): причина обязательна, остаётся в журнале. */
+export const dealPayoutUndoSchema = z.object({
+  reason: z.string().trim().min(3, "Укажите причину").max(500),
+  version: z.number().int().nonnegative().optional(),
+});
+
+/** Курс закрытия долларовой сделки. Границы ловят опечатку («109» вместо «10,9»), а не спорят с рынком. */
+export const DEAL_RATE_MIN = 5;
+export const DEAL_RATE_MAX = 15;
+
+/** Исправить валюту сделки (POST /deals/:id/currency). У закрытой причина обязательна, у долларовой нужен курс. */
+export const dealCurrencySchema = z.object({
+  currency: z.enum(CURRENCIES),
+  reason: z.string().trim().min(3, "Укажите причину").max(500),
+  exchangeRate: z.number().min(DEAL_RATE_MIN, "Проверьте курс доллара").max(DEAL_RATE_MAX, "Проверьте курс доллара").optional(),
+  version: z.number().int().nonnegative(),
 });
 
 export const parseNoteSchema = z.object({

@@ -80,6 +80,7 @@ beforeAll(async () => {
         agentId,
         stage: "COMPLETED",
         currency: "USD",
+        exchangeRate: 10,
         soldPrice: 100000,
         commissionRealtorAmount: 1000,
         closedAt,

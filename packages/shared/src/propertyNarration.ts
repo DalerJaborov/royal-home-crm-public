@@ -190,8 +190,12 @@ export const narrationConfigSchema = narrationConfigBase
   .refine(uniqueVoices, "Голоса не должны повторяться")
   .refine(uniqueTemplates, "Коды шаблонов не должны повторяться")
   .refine(uniqueEndings, "Коды концовок не должны повторяться");
-/** PUT настроек: поле, которого нет в запросе, остаётся прежним (старый экран не стирает шаблоны). */
-export const narrationConfigPatchSchema = narrationConfigBase.partial();
+/** PUT настроек: поле, которого нет в запросе, остаётся прежним (старый экран не стирает шаблоны).
+ *  Умолчания у modelId и voices сняты (25.12.2026): partial() их оставлял, и сохранение без списка голосов
+ *  молча очищало голоса. Сторож: apps/api/tests/patch-schemas-no-defaults.unit.test.ts. */
+export const narrationConfigPatchSchema = narrationConfigBase
+  .extend({ modelId: narrationConfigBase.shape.modelId.unwrap(), voices: narrationConfigBase.shape.voices.unwrap() })
+  .partial();
 export type NarrationConfig = z.infer<typeof narrationConfigSchema>;
 
 /**

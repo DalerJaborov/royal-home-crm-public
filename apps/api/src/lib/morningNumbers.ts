@@ -3,7 +3,6 @@ import { visibleSystemErrorWhere } from "./investigationOperations.js";
 import { ALL_SCREENS, type AdsDigestSummary } from "@royal-home/shared";
 import { prisma } from "../db.js";
 import { dushanbeStartOfToday, dushanbeStartOfMonth } from "./dushanbeTime.js";
-import { loadMoneyContext, roundMoney, toTjs } from "./money.js";
 import { TASK_WHERE } from "./tasks.js";
 import { classifyErrorLog } from "./errorLogClassify.js";
 import { countDealReviewsAnswered } from "./dealReviews.js";
@@ -15,6 +14,7 @@ import { countPropertiesWithNoGroupShare } from "./facebookGroupShare.js";
 import { loadAdsYesterdaySummary } from "./ads/adsDigest.js";
 import { logSystemError } from "./systemError.js";
 import { describeError } from "./describeError.js";
+import { sumClosedDealsTjs } from "@royal-home/shared";
 
 /**
  * Числа утреннего среза: сколько задач у команды сегодня, что было вчера,
@@ -275,7 +275,7 @@ export async function loadMorningNumbers(options: LoadMorningNumbersOptions = {}
     // Сумма по валютам считается базой: в Node приезжает не список сделок, а
     // одна строка на валюту (их две). Раньше сюда тянулись все сделки месяца.
     prisma.deal.groupBy({
-      by: ["currency"],
+      by: ["currency", "exchangeRate"],
       where: { stage: "COMPLETED", closedAt: { gte: startOfMonth } },
       _sum: { commissionAmount: true },
     }),
@@ -319,10 +319,7 @@ export async function loadMorningNumbers(options: LoadMorningNumbersOptions = {}
 
   // В сомони: сводка подписывает сумму как «с.», и долларовые сделки иначе
   // попадали в цифру директору заниженными примерно в одиннадцать раз.
-  const money = await loadMoneyContext();
-  const commissionMonth = roundMoney(
-    monthDeals.reduce((sum, row) => sum + toTjs(row._sum.commissionAmount, row.currency, money), 0)
-  );
+  const commissionMonth = sumClosedDealsTjs(monthDeals, (row) => row._sum.commissionAmount).tjs;
 
   // Первое касание: минуты от создания карточки до первой работы агента.
   const touchedMinutes = yesterdayLeads

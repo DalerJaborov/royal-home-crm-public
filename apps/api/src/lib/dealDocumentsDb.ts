@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { prisma } from "../db.js";
+import type { Prisma } from "../generated/prisma/client.js";
 
 /**
  * Доступ к таблице `DealDocument` через $queryRaw/$executeRaw (Пачка 14, 11.09.2026).
@@ -71,9 +72,9 @@ export async function deleteDealDocument(id: string): Promise<void> {
 
 /** Имена файлов всех документов этих сделок — чтобы стереть их с диска, когда
  *  строки уходят каскадом вместе со сделкой (C6, 02.10.2026). */
-export async function listDealDocumentFileNames(dealIds: string[]): Promise<string[]> {
+export async function listDealDocumentFileNames(dealIds: string[], db: Pick<typeof prisma, "$queryRaw"> = prisma): Promise<string[]> {
   if (dealIds.length === 0) return [];
-  const rows = await prisma.$queryRaw<{ fileName: string }[]>`
+  const rows = await db.$queryRaw<{ fileName: string }[]>`
     SELECT "fileName" FROM "DealDocument" WHERE "dealId" = ANY(${dealIds})`;
   return rows.map((r) => r.fileName);
 }
@@ -89,27 +90,19 @@ export interface DealPayoutRow {
   realtorPayoutAt: Date | null;
   realtorPayoutById: string | null;
   realtorPayoutNote: string | null;
+  /** Сколько и в какой валюте выдали. null у отмеченной выплаты: отметка старше 25.12.2026, сумма не записана. */
+  realtorPayoutAmount: Prisma.Decimal | null;
+  realtorPayoutCurrency: string | null;
+  /** Кому выдали (снимок агента сделки в день выплаты). */
+  realtorPayoutToId: string | null;
 }
 
 export async function getDealPayout(dealId: string): Promise<DealPayoutRow | null> {
   const rows = await prisma.$queryRaw<DealPayoutRow[]>`
-    SELECT "realtorPayoutAt", "realtorPayoutById", "realtorPayoutNote"
+    SELECT "realtorPayoutAt", "realtorPayoutById", "realtorPayoutNote",
+           "realtorPayoutAmount", "realtorPayoutCurrency"::text AS "realtorPayoutCurrency", "realtorPayoutToId"
     FROM "Deal" WHERE "id" = ${dealId} LIMIT 1`;
   return rows[0] ?? null;
-}
-
-/**
- * Даты выплаты сразу для нескольких сделок — сводка «Финансы» (routes/expenses.ts,
- * GET /summary, ночная проверка 24.09.2026, находка №206) считает выплаты сотнями
- * закрытых сделок за месяц разом, по одному запросу на сделку никто не звал бы.
- * Только выплаченные (realtorPayoutAt не null) — карта короче и без лишних null.
- */
-export async function getDealPayouts(dealIds: string[]): Promise<Map<string, Date>> {
-  if (dealIds.length === 0) return new Map();
-  const rows = await prisma.$queryRaw<{ id: string; realtorPayoutAt: Date }[]>`
-    SELECT "id", "realtorPayoutAt" FROM "Deal"
-    WHERE "id" = ANY(${dealIds}) AND "realtorPayoutAt" IS NOT NULL`;
-  return new Map(rows.map((r) => [r.id, r.realtorPayoutAt]));
 }
 
 /**
@@ -121,12 +114,18 @@ export async function getDealPayouts(dealIds: string[]): Promise<Map<string, Dat
  * агенту ушёл бы пуш «Комиссия выплачена» по аннулированной сделке. Вернёт дату
  * выплаты, а если сделка уже была отмечена или перестала быть закрытой (0
  * изменённых строк) — null.
+ *
+ * СУММУ БЕРЁТ САМ UPDATE ИЗ ДОЛИ СДЕЛКИ (25.12.2026, №3): правка доли в ту же секунду не разведёт «выплачено» и
+ * долю. `version`: сделка изменилась после того, как человек увидел сумму, — выплата не записывается.
  */
-export async function setDealPayout(dealId: string, payoutById: string, note: string | null): Promise<Date | null> {
+export async function setDealPayout(dealId: string, payoutById: string, note: string | null, version?: number): Promise<Date | null> {
   const payoutAt = new Date();
   const changed = await prisma.$executeRaw`
-    UPDATE "Deal" SET "realtorPayoutAt" = ${payoutAt}, "realtorPayoutById" = ${payoutById}, "realtorPayoutNote" = ${note}
-    WHERE "id" = ${dealId} AND "realtorPayoutAt" IS NULL AND "stage" = 'COMPLETED' AND "annulledAt" IS NULL`;
+    UPDATE "Deal" SET "realtorPayoutAt" = ${payoutAt}, "realtorPayoutById" = ${payoutById}, "realtorPayoutNote" = ${note},
+      "realtorPayoutAmount" = "commissionRealtorAmount", "realtorPayoutCurrency" = "currency", "realtorPayoutToId" = "agentId",
+      "version" = "version" + 1
+    WHERE "id" = ${dealId} AND "realtorPayoutAt" IS NULL AND "stage" = 'COMPLETED' AND "annulledAt" IS NULL
+      AND "commissionRealtorAmount" > 0 AND (${version ?? null}::int IS NULL OR "version" = ${version ?? null}::int)`;
   return changed === 1 ? payoutAt : null;
 }
 

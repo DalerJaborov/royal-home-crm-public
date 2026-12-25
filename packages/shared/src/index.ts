@@ -8,6 +8,8 @@ export * from "./clientSourceGroups.js";
 export * from "./querySchemas.js";
 export * from "./format.js";
 export * from "./money.js";
+export * from "./dealMoney.js";
+export * from "./monthlyChanges.js";
 export * from "./propertyAddress.js";
 export * from "./geo.js";
 export * from "./geoText.js";

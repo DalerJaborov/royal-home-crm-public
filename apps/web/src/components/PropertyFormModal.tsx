@@ -57,6 +57,7 @@ import { PropertyPhotoManager } from "./PropertyPhotoManager";
 import { usePanelPrefs } from "../hooks/usePanelPrefs";
 import { useScrollLock } from "../hooks/useScrollLock";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { dealCurrencyQuestion } from "../lib/dealCurrencyQuestion";
 import type { Property } from "../types";
 import { RoyalSelect } from "./look/shell/RoyalSelect";
 
@@ -248,6 +249,7 @@ export function PropertyFormModal({
   const picksIntakeAgent = isSupervisor && (!isEdit || can("clients.assign"));
   const { data: agents } = useAgents({ enabled: picksIntakeAgent });
   const [error, setError] = useState<string | null>(null);
+  const [dealRecalcQuestion, setDealRecalcQuestion] = useState<string | null>(null);
   const [initialForm] = useState(() => toForm(property, initialIntakeAgentId, fromSeller));
   const [form, setForm] = useState(initialForm);
   // Версия на момент открытия: поля формы взяты из того же состояния карточки (FORMS02).
@@ -558,8 +560,9 @@ export function PropertyFormModal({
     return true;
   }
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
+  /** `recalcDeal`: человек подтвердил пересчёт сделки по этому объекту в новую валюту. */
+  async function handleSubmit(e?: React.FormEvent, recalcDeal = false) {
+    e?.preventDefault();
     setError(null);
     if (!validate()) return;
     try {
@@ -579,6 +582,7 @@ export function PropertyFormModal({
         // карточкой при открытии формы (не живая из подписки: см. versionForSave) — сервер отказывает 409, если её успели
         // изменить между открытием и сохранением (см. propertyUpdateSchema.version).
         ...(isEdit ? { version: versionForSave(openedVersion, property!.version) } : {}),
+        ...(recalcDeal ? { recalcDealCurrency: true } : {}),
         // title больше не передаём — сервер формирует его сам из типа/комнат/района.
         type: form.type,
         ...(picksIntakeAgent ? { intakeAgentId: form.intakeAgentId } : {}),
@@ -685,6 +689,12 @@ export function PropertyFormModal({
         navigate(`/properties/${saved.shortId}`, { replace: true });
       }
     } catch (err) {
+      // По объекту идёт сделка в другой валюте: сервер ничего не записал и ждёт явного «пересчитать» (25.12.2026).
+      const question = dealCurrencyQuestion(err);
+      if (question) {
+        setDealRecalcQuestion(question);
+        return;
+      }
       setError(err instanceof Error ? err.message : isEdit ? "Не удалось сохранить объект" : "Не удалось создать объект");
     }
   }
@@ -1446,7 +1456,19 @@ export function PropertyFormModal({
       </form>
   );
 
-  const confirmEl = confirmClose ? (
+  const confirmEl = dealRecalcQuestion ? (
+    <ConfirmDialog
+      title="Пересчитать сделку?"
+      description={dealRecalcQuestion}
+      confirmLabel="Сохранить и пересчитать"
+      danger={false}
+      onConfirm={() => {
+        setDealRecalcQuestion(null);
+        void handleSubmit(undefined, true);
+      }}
+      onCancel={() => setDealRecalcQuestion(null)}
+    />
+  ) : confirmClose ? (
     <ConfirmDialog
       title="Закрыть без сохранения?"
       description="Заполненные поля и выбранные фото будут потеряны."

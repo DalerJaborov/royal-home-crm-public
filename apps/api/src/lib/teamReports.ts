@@ -3,11 +3,12 @@ import type { Prisma } from "../generated/prisma/client.js";
 import { dateRangeQuerySchema, reportDateRangeError, RATED_ROLES } from "@royal-home/shared";
 import { prisma } from "../db.js";
 import { visibleInteractionWhere } from "./investigationPrivacy.js";
-import { loadMoneyContext, roundMoney, toTjs } from "./money.js";
+import { roundMoney } from "./money.js";
 import { dushanbeStartOfMonth, dushanbeEndOfDay, dushanbeDayRange } from "./dushanbeTime.js";
-import { COUNTED_SHOWING_WHERE } from "./tasks.js";
+import { conductedShowingBaseWhere, heldShowingsWhere, upcomingShowingsWhere } from "./conductedShowing.js";
 import { logSystemError } from "./systemError.js";
 import { neverContactedWhere, STAFF_CONTACT_INTERACTION_WHERE } from "./noContact.js";
+import { sumClosedDealsTjs, closedDealAmountTjs, type DealsWithoutRate } from "@royal-home/shared";
 
 /**
  * ОТЧЁТЫ «ВОРОНКА», «ПО АГЕНТАМ», «ИСТОЧНИКИ» — один расчёт для экрана «Отчёты»
@@ -60,12 +61,16 @@ export interface FunnelStep {
   label: string;
   count: number;
   commission?: number | null;
+  /** Шаг «Показы»: назначено вперёд, ещё не состоялось. */
+  upcoming?: number;
+  /** Шаг «Сделки»: доллары без записанного курса, в комиссию не вошли. */
+  dealsWithoutRate?: DealsWithoutRate | null;
 }
 
 export async function buildFunnelReport(range: { from: Date; to: Date }, viewer: ReportViewer): Promise<FunnelStep[]> {
   const { from, to } = range;
   const visible = visibleInteractionWhere(viewer.investigationRole);
-  const [newLeads, contactedClientIds, showings, negotiations, completedDeals, money] = await Promise.all([
+  const [newLeads, contactedClientIds, showings, upcoming, negotiations, completedDeals] = await Promise.all([
     prisma.client.count({ where: { createdAt: { gte: from, lte: to }, deletedAt: null } }),
     // groupBy, а НЕ findMany({ distinct }) (тот же приём и причина, что в
     // dashboard.ts, GET /summary): Prisma схлопывает distinct не в SQL, а в
@@ -83,39 +88,33 @@ export async function buildFunnelReport(range: { from: Date; to: Date }, viewer:
       // событийную цифру не входит (её учитывает воронка заявок ниже).
       where: { AND: [visible, STAFF_CONTACT_INTERACTION_WHERE], createdAt: { gte: from, lte: to }, client: { deletedAt: null } },
     }),
-    // COUNTED_SHOWING_WHERE — отменённый показ не состоялся, и в воронке ему не
-    // место: иначе шаг «Показы» шире шага «На контакте» на встречи, которых не было.
-    prisma.interaction.count({
-      where: { ...visible, type: "SHOWING", ...COUNTED_SHOWING_WHERE, createdAt: { gte: from, lte: to }, client: { deletedAt: null } },
-    }),
+    // Состоявшиеся показы по дню показа (lib/conductedShowing.ts): отменённый и ещё не наступивший не показ.
+    prisma.interaction.count({ where: { AND: [visible, heldShowingsWhere({ gte: from, lte: to }), { client: { deletedAt: null } }] } }),
+    prisma.interaction.count({ where: { AND: [visible, upcomingShowingsWhere(), { client: { deletedAt: null } }] } }),
     prisma.deal.count({ where: { startedAt: { gte: from, lte: to }, client: { deletedAt: null } } }),
-    // Сумма по валютам считается базой — одна строка на валюту вместо списка
-    // всех закрытых сделок периода.
+    // Сумма по валютам и курсам закрытия считается базой вместо списка всех закрытых сделок периода.
     prisma.deal.groupBy({
-      by: ["currency"],
+      by: ["currency", "exchangeRate"],
       where: { stage: "COMPLETED", closedAt: { gte: from, lte: to } },
       // _count обязателен: строк тут по одной на валюту, и без него «сделок» в
       // воронке считалось бы столько, сколько валют.
       _count: { _all: true },
       _sum: { commissionAmount: true },
     }),
-    loadMoneyContext(),
   ]);
 
-  // В сомони: долларовые сделки иначе прибавлялись к сомони как есть.
-  const commission = roundMoney(
-    completedDeals.reduce((sum, row) => sum + toTjs(row._sum.commissionAmount, row.currency, money), 0)
-  );
+  // В сомони по курсу закрытия каждой сделки (shared/dealMoney.ts).
+  const { tjs: commission, withoutRate } = sumClosedDealsTjs(completedDeals, (row) => row._sum.commissionAmount, (row) => row._count._all);
   const dealsCount = completedDeals.reduce((sum, row) => sum + row._count._all, 0);
 
   return [
     { key: "leads", label: "Новые заявки", count: newLeads },
     { key: "contacted", label: "На контакте", count: contactedClientIds.length },
-    { key: "showings", label: "Показы", count: showings },
+    { key: "showings", label: "Показы", count: showings, upcoming },
     { key: "negotiations", label: "Переговоры", count: negotiations },
     // Деньги — только с правом на финансы (аудит 23.09.2026, №44): отчёты
     // открыты маркетингу и службе безопасности, комиссия им не положена.
-    { key: "deals", label: "Сделки", count: dealsCount, commission: viewer.seesMoney ? commission : null },
+    { key: "deals", label: "Сделки", count: dealsCount, commission: viewer.seesMoney ? commission : null, dealsWithoutRate: viewer.seesMoney ? withoutRate : null },
   ];
 }
 
@@ -152,7 +151,8 @@ export function funnelCohortStepWhere(
 ): Prisma.ClientWhereInput {
   const visible = visibleInteractionWhere(viewer.investigationRole);
   const anyDeal = { deals: { some: {} } };
-  const showing = { interactions: { some: { ...visible, type: "SHOWING" as const, ...COUNTED_SHOWING_WHERE } } };
+  // Дошёл до показа: показ состоялся, а не только назначен.
+  const showing = { interactions: { some: { AND: [visible, conductedShowingBaseWhere()] } } };
   // «Связались» — общее правило CRM «с клиентом связывались» (NOT neverContactedWhere,
   // lib/noContact.ts): звонок с исходом дозвона, разговор, встреча или показ сотрудника,
   // сообщение сотрудника в переписке. Пропущенный входящий и заметка — не связь.
@@ -230,7 +230,7 @@ export async function buildAgentsReport(range: { from: Date; to: Date }, viewer:
         { deals: { some: { stage: "COMPLETED", closedAt: { gte: from, lte: to } } } },
         // Тот же довод для показов: администратор, сам проводивший показы в периоде,
         // остаётся строкой — иначе сумма показов по людям не сойдётся с воронкой.
-        { interactions: { some: { ...visible, type: "SHOWING", ...COUNTED_SHOWING_WHERE, createdAt: { gte: from, lte: to }, client: { deletedAt: null } } } },
+        { interactions: { some: { AND: [visible, heldShowingsWhere({ gte: from, lte: to }), { client: { deletedAt: null } }] } } },
       ],
     },
     select: { id: true, fullName: true, avatarUrl: true, isActive: true },
@@ -242,7 +242,7 @@ export async function buildAgentsReport(range: { from: Date; to: Date }, viewer:
 
   // Три запроса на весь отчёт вместо трёх на КАЖДОГО агента: при команде из 20
   // человек это было 60 обращений к БД на одно открытие вкладки «Отчёты».
-  const [showingCounts, showingCountsBySubject, deals, money] = await Promise.all([
+  const [showingCounts, showingCountsBySubject, deals] = await Promise.all([
     prisma.interaction.groupBy({
       by: ["agentId"],
       // Отменённые показы агенту не засчитываются: он на них не ездил. deletedAt:
@@ -250,11 +250,8 @@ export async function buildAgentsReport(range: { from: Date; to: Date }, viewer:
       // фильтр имеет, а счётчик показов по агентам его не наследовал: два
       // счётчика в одном ответе API считали по разным правилам.
       where: {
+        AND: [visible, heldShowingsWhere({ gte: from, lte: to })],
         agentId: { in: agentIds },
-        ...visible,
-        type: "SHOWING",
-        ...COUNTED_SHOWING_WHERE,
-        createdAt: { gte: from, lte: to },
         client: { deletedAt: null },
       },
       _count: { _all: true },
@@ -265,12 +262,9 @@ export async function buildAgentsReport(range: { from: Date; to: Date }, viewer:
     prisma.interaction.groupBy({
       by: ["subjectAgentId"],
       where: {
+        AND: [visible, heldShowingsWhere({ gte: from, lte: to })],
         subjectAgentId: { in: agentIds },
-        ...visible,
         agentId: null,
-        type: "SHOWING",
-        ...COUNTED_SHOWING_WHERE,
-        createdAt: { gte: from, lte: to },
         client: { deletedAt: null },
       },
       _count: { _all: true },
@@ -278,12 +272,11 @@ export async function buildAgentsReport(range: { from: Date; to: Date }, viewer:
     // Количество и сумма считаются базой: по строке на пару «агент + валюта»
     // вместо строки на каждую сделку периода. Арифметика та же — сумма сумм.
     prisma.deal.groupBy({
-      by: ["agentId", "currency"],
+      by: ["agentId", "currency", "exchangeRate"],
       where: { agentId: { in: agentIds }, stage: "COMPLETED", closedAt: { gte: from, lte: to } },
       _count: { _all: true },
       _sum: { commissionAmount: true },
     }),
-    loadMoneyContext(),
   ]);
 
   const showingsByAgent = new Map(showingCounts.map((s) => [s.agentId, s._count._all]));
@@ -296,7 +289,7 @@ export async function buildAgentsReport(range: { from: Date; to: Date }, viewer:
   for (const row of deals) {
     const entry = dealStats.get(row.agentId) ?? { count: 0, commission: 0 };
     entry.count += row._count._all;
-    entry.commission += toTjs(row._sum.commissionAmount, row.currency, money);
+    entry.commission += closedDealAmountTjs(row, row._sum.commissionAmount) ?? 0;
     dealStats.set(row.agentId, entry);
   }
 
@@ -309,7 +302,7 @@ export async function buildAgentsReport(range: { from: Date; to: Date }, viewer:
       avatarUrl: agent.avatarUrl,
       showings: showingsByAgent.get(agent.id) ?? 0,
       dealsClosed: stats?.count ?? 0,
-      // Суммы в сомони (долларовые сделки пересчитаны по курсу из Настроек).
+      // Суммы в сомони (долларовые сделки по курсу своего закрытия).
       // Без права на финансы — null (аудит 23.09.2026, №44).
       commission: viewer.seesMoney ? roundMoney(stats?.commission ?? 0) : null,
     };

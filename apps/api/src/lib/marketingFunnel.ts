@@ -2,9 +2,10 @@ import type { ClientSource } from "../generated/prisma/client.js";
 import { CLIENT_SOURCE_LABELS } from "@royal-home/shared";
 import { prisma } from "../db.js";
 import { expenseCentsToTjs, fromCents } from "./money.js";
-import { loadMoneyContext, roundMoney, toTjs, type MoneyContext } from "./money.js";
+import { loadMoneyContext, roundMoney, type MoneyContext } from "./money.js";
 import { dushanbeStartOfMonth, dushanbeStartOfToday, dushanbeWallClock } from "./dushanbeTime.js";
-import { COUNTED_SHOWING_WHERE } from "./tasks.js";
+import { heldShowingsWhere } from "./conductedShowing.js";
+import { closedDealAmountTjs } from "@royal-home/shared";
 
 /**
  * СКВОЗНАЯ ВОРОНКА МАРКЕТИНГА (mission-control, фаза 3, план §6 п.5): расход →
@@ -115,19 +116,14 @@ export async function buildMarketingFunnel(seesMoney: boolean, now: Date): Promi
       // по полю связанной модели Prisma не умеет — берём source клиента и
       // считаем сами, как costPerLead в routes/expenses.ts.
       prisma.interaction.findMany({
-        // Отменённые показы и клиенты из Корзины не в счёт — как в «Отчётах» (C8).
-        where: {
-          type: "SHOWING",
-          ...COUNTED_SHOWING_WHERE,
-          createdAt: { gte: monthStart, lt: monthEnd },
-          client: { deletedAt: null },
-        },
+        // Состоявшиеся по дню показа, без клиентов из Корзины, как в «Отчётах» (C8).
+        where: { AND: [heldShowingsWhere({ gte: monthStart, lt: monthEnd }, now), { client: { deletedAt: null } }] },
         select: { client: { select: { source: true } } },
         take: 5000,
       }),
       prisma.deal.findMany({
         where: { stage: "COMPLETED", closedAt: { gte: monthStart, lt: monthEnd } },
-        select: { commissionAmount: true, currency: true, client: { select: { source: true } } },
+        select: { commissionAmount: true, currency: true, exchangeRate: true, client: { select: { source: true } } },
         take: 5000,
       }),
       // Расход по каналу — уже посчитан и лежит в Финансах (Expense, category
@@ -160,7 +156,7 @@ export async function buildMarketingFunnel(seesMoney: boolean, now: Date): Promi
     if (!source) continue;
     dealsClosedMonth.set(source, (dealsClosedMonth.get(source) ?? 0) + 1);
     if (money) {
-      const tjs = toTjs(deal.commissionAmount, deal.currency, money);
+      const tjs = closedDealAmountTjs(deal, deal.commissionAmount) ?? 0;
       commissionMonth.set(source, (commissionMonth.get(source) ?? 0) + tjs);
     }
   }

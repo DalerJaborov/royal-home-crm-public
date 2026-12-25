@@ -37,7 +37,7 @@ beforeAll(async () => {
   clientId = client.id;
   for (const hidden of [false, true]) {
     const row = await prisma.interaction.create({ data: { clientId, agentId: ids[0], type: "SHOWING", investigationOnly: hidden,
-      notes: hidden ? secret : ordinary, nextAction: hidden ? secret : ordinary, nextActionDate: new Date(Date.now() + 3_600_000) } });
+      notes: hidden ? secret : ordinary, nextAction: hidden ? secret : ordinary, /* показ уже прошёл: в отчёте считаются только состоявшиеся (25.12.2026) */ nextActionDate: new Date(Date.now() - 60_000) } });
     if (hidden) privateId = row.id; else publicId = row.id;
   }
 });

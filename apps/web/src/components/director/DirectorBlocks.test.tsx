@@ -32,7 +32,7 @@ function data(seesMoney: boolean): DirectorDashboardResponse {
     ],
     sources: [{ source: "WEBSITE", label: "Сайт", leads: 6, deals: 1, commission: m(100) }],
     plan: { commissionPlan: m(10000), planIsDefault: false, fact: m(5000), pct: m(50), left: m(5000), month: "2026-11" },
-    updatedAt: "2026-11-21T08:05:00Z", cacheSeconds: 60,
+    updatedAt: "2026-11-21T08:05:00Z", upcomingShowings: 0, dealsWithoutRate: null, cacheSeconds: 60,
   };
 }
 

@@ -1,3 +1,4 @@
+import { assertClientPurgeable, ClientPurgeBlockedError } from "../../lib/dealPurgeGuard.js";
 import { investigationViewerRole } from "../../auth/investigations.js";
 import { dropUnchangedPhoneFields } from "../../lib/unchangedPhoneFields.js";
 import { isTraineeAgent, TRAINEE_REAL_CLIENT_REFUSAL } from "../../lib/trainee/eligibility.js";
@@ -839,14 +840,16 @@ cardRouter.post("/:id/restore", requireAuth, requirePermission("clients.delete")
 cardRouter.delete("/:id/permanent", requireAuth, requirePermission("clients.purge"), async (req, res) => {
   const client = await prisma.client.findUnique({
     where: { id: req.params.id },
-    include: { deals: { select: { id: true, stage: true } } },
   });
   if (!client || !client.deletedAt) return res.status(404).json({ error: "Клиент не найден в корзине" });
 
-  if (client.deals.some((d) => d.stage !== "CANCELLED")) {
-    return res.status(409).json({
-      error: "У клиента есть активная сделка — удалить навсегда нельзя",
-    });
+  // Сделка с деньгами, выплатой или договором держит карточку (lib/dealPurgeGuard.ts). Здесь — чтобы не гасить
+  // требования зря; решает та же проверка ещё раз в транзакции удаления, под замком.
+  try {
+    await prisma.$transaction((tx) => assertClientPurgeable(tx, client.id));
+  } catch (err) {
+    if (err instanceof ClientPurgeBlockedError) return res.status(409).json({ error: err.message });
+    throw err;
   }
 
   /**
@@ -862,12 +865,13 @@ cardRouter.delete("/:id/permanent", requireAuth, requirePermission("clients.purg
   // ФАЙЛЫ ДОКУМЕНТОВ СДЕЛОК (C6, 02.10.2026): строки DealDocument уходят каскадом
   // вместе со сделками, а сами файлы (паспорт покупателя, договор) оставались на
   // сервере навсегда — без владельца и без способа найти их из CRM. Имена
-  // собираем ДО удаления, стираем ПОСЛЕ коммита: откат транзакции не должен
+  // собираем ДО удаления (под замком сделок), стираем ПОСЛЕ коммита: откат транзакции не должен
   // оставить строку документа без файла.
-  const dealDocumentFiles = await listDealDocumentFileNames(client.deals.map((d) => d.id));
   // Аватар — в открытой uploads/avatars, после удаления строки его не найти (G10).
 
-  await prisma.$transaction(async (tx) => {
+  const purged = await prisma.$transaction(async (tx) => {
+    const dealIds = await assertClientPurgeable(tx, client.id);
+    const files = await listDealDocumentFileNames(dealIds, tx);
     // Отметка «карточку удалил человек» в черновике диалога (ревью 194-1, 15.11.2026): сторож
     // «номер без карточки» и добор заводят заявку заново только по репликам НОВЕЕ этой отметки.
     await tx.$executeRaw`UPDATE "BotConversation" SET "clientId"=NULL,
@@ -884,12 +888,17 @@ cardRouter.delete("/:id/permanent", requireAuth, requirePermission("clients.purg
     // стирается, отзыв второй стороны на неё иначе остался бы без предмета). Миграция не
     // нужна: это обычный DELETE перед теми же удалениями.
     await tx.dealReview.deleteMany({
-      where: { OR: [{ clientId: client.id }, { dealId: { in: client.deals.map((d) => d.id) } }] },
+      where: { OR: [{ clientId: client.id }, { dealId: { in: dealIds } }] },
     });
     await tx.deal.deleteMany({ where: { clientId: client.id } });
     await tx.client.delete({ where: { id: client.id } });
+    return { dealIds, files };
+  }).catch((err: unknown) => {
+    if (err instanceof ClientPurgeBlockedError) return err;
+    throw err;
   });
-  for (const fileName of dealDocumentFiles) deleteDealDocumentFile(fileName);
+  if (purged instanceof ClientPurgeBlockedError) return res.status(409).json({ error: purged.message });
+  for (const fileName of purged.files) deleteDealDocumentFile(fileName);
 
   await removeClientAvatarFile(client.avatarUrl);
 
@@ -898,7 +907,7 @@ cardRouter.delete("/:id/permanent", requireAuth, requirePermission("clients.purg
     fullName: client.fullName,
     phone: client.phone,
     kind: client.kind,
-    cancelledDealsDeleted: client.deals.length,
+    cancelledDealsDeleted: purged.dealIds.length,
   });
 
   res.status(204).send();

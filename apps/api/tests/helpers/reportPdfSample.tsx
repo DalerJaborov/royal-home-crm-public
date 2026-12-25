@@ -21,7 +21,7 @@ function buildMonths() {
     const payouts = m === "2026-11"
       ? SAMPLE_AGENTS.map((name, k) => {
           const nd = 1 + ((k * 5) % 4);
-          const deals = Array.from({ length: nd }, (_, d) => ({ dealId: `d${k}-${d}`, clientName: null, propertyTitle: "Тестовый объект", realtor: 0, payoutAt: d < nd - (k % 3 === 0 ? 1 : 0) ? "2026-11-20T10:00:00Z" : null }));
+          const deals = Array.from({ length: nd }, (_, d) => ({ dealId: `d${k}-${d}`, clientName: null, propertyTitle: "Тестовый объект", realtor: 0, payoutAt: d < nd - (k % 3 === 0 ? 1 : 0) ? "2026-11-20T10:00:00Z" : null, payout: { status: d < nd - (k % 3 === 0 ? 1 : 0) ? "PAID" : "UNPAID", currency: "TJS", shareCents: 150000, paidCents: 0, diffCents: null } }));
           const total = Math.round((half / 36) * (1.9 - k * 0.12) * 100) / 100;
           return { agentId: `a${k}`, name, realtor: total, total, deals };
         })

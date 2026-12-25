@@ -72,9 +72,10 @@ describe("одна сумма расходов месяца", () => {
     // Тот же ответ, что список отчётов (presentMonthlyReport), — по номеру: в списке только 12 свежих.
     const res = await request(app).patch(`/api/v1/reports/monthly/${reportId}`).set("Authorization", `Bearer ${token}`).send({ notes: "сверка" });
     expect(res.status).toBe(200);
-    const report = res.body as { id: string; metrics: { expenses: number; expensesAtClose: number } };
+    // Снимок собран до 25.12.2026 (прибыли в нём нет): на экране живая сумма, как в «Финансах», без строки поправок.
+    const report = res.body as { metrics: { expenses: number; changesAfterClose?: unknown } };
     expect(report.metrics.expenses).toBe(expected);
-    expect(report.metrics.expensesAtClose).toBe(8786.32);
+    expect(report.metrics.changesAfterClose).toBeUndefined();
   });
 
   it("часть месяца не берёт месячные автостроки целиком; весь месяц — берёт", async () => {

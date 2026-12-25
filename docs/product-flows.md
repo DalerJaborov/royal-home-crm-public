@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **832**. Развилок в самих путях: **2639**; вместе с задачами по расписанию и фоновыми заданиями — **4809**. Модулей: **93**.
+Путей: **835**. Развилок в самих путях: **2682**; вместе с задачами по расписанию и фоновыми заданиями — **4854**. Модулей: **93**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -967,7 +967,7 @@
   · считает в базе: interaction
 - const flaggedCallClients = flaggedCallClientIds.length ? await prisma.client.findMany({ where: { id: { in: fl…
   · читает в базе: client
-- const [completedCommissionDeals, money] = await Promise.all([ prisma.deal.findMany({ where: { agentId: id, st…
+- const completedCommissionDeals = await prisma.deal.findMany({ where: { agentId: id, stage: "COMPLETED" }, sel…
   · читает в базе: deal
 - const maskName = <T extends { fullName: string } | null | undefined>(c: T): T
   · зовёт clientNamePhoneSafe()
@@ -3295,36 +3295,48 @@
 
 `apps/api/src/routes/clients/card.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, есть право: clients.purge
 
-- const client = await prisma.client.findUnique({ where: { id: req.params.id }, include: { deals: { select: { i…
+- const client = await prisma.client.findUnique({ where: { id: req.params.id }, });
   · читает в базе: client
 - если !client || !client.deletedAt
   - return res.status(404).json({ error: "Клиент не найден в корзине" });
     · ответ 404 — «Клиент не найден в корзине»
-- если client.deals.some((d) => d.stage !== "CANCELLED")
-  - return res.status(409).json({ error: "У клиента есть активная сделка — удалить навсегда нельзя", });
-    · ответ 409 — «У клиента есть активная сделка — удалить навсегда нельзя»
+- пробует
+  - await prisma.$transaction((tx)
+    · всё внутри — одной транзакцией
+- если сорвалось
+  - если err instanceof ClientPurgeBlockedError
+    - return res.status(409).json({ error: err.message });
+      · ответ 409
+  - throw err;
+    · пробрасывает ошибку дальше
 - await cancelClientCallbackRequests(client.id).catch(()
   · зовёт cancelClientCallbackRequests()
-- const dealDocumentFiles = await listDealDocumentFileNames(client.deals.map((d)
-  · зовёт listDealDocumentFileNames()
-- await prisma.$transaction(async (tx)
+- const purged = await prisma.$transaction(async (tx)
+  · пробрасывает ошибку дальше
   · всё внутри — одной транзакцией
   · обращается к базе своим SQL
   · меняет в базе: telegramConversation
   · удаляет в базе: dealReview
   · удаляет в базе: deal
   · удаляет в базе: client
+  - const dealIds = await assertClientPurgeable(tx, client.id);
+    · зовёт assertClientPurgeable()
+  - const files = await listDealDocumentFileNames(dealIds, tx);
+    · зовёт listDealDocumentFileNames()
   - await tx.$executeRaw`UPDATE "BotConversation" SET "clientId"=NULL, "leadDraft"=(CASE WHEN jsonb_typeof("leadD…
     · обращается к базе своим SQL
   - await tx.telegramConversation.updateMany({ where: { clientId: client.id }, data: { clientId: null } });
     · меняет в базе: telegramConversation
-  - await tx.dealReview.deleteMany({ where: { OR: [{ clientId: client.id }, { dealId: { in: client.deals.map((d)
+  - await tx.dealReview.deleteMany({ where: { OR: [{ clientId: client.id }, { dealId: { in: dealIds } }] }, });
     · удаляет в базе: dealReview
   - await tx.deal.deleteMany({ where: { clientId: client.id } });
     · удаляет в базе: deal
   - await tx.client.delete({ where: { id: client.id } });
     · удаляет в базе: client
-- для каждого: const fileName of dealDocumentFiles
+- если purged instanceof ClientPurgeBlockedError
+  - return res.status(409).json({ error: purged.message });
+    · ответ 409
+- для каждого: const fileName of purged.files
   - deleteDealDocumentFile(fileName);
     · зовёт deleteDealDocumentFile()
 - await removeClientAvatarFile(client.avatarUrl);
@@ -5595,7 +5607,7 @@
   · зовёт dushanbeStartOfToday()
 - const startOfMonth = dushanbeStartOfMonth();
   · зовёт dushanbeStartOfMonth()
-- const [ availableCount, hotClientsCount, showingsThisWeek, tasksToday, recentInteractions, newLeads, contacte…
+- const [ availableCount, hotClientsCount, showingsThisWeek, upcomingShowings, tasksToday, recentInteractions, …
   · считает в базе: property
   · считает в базе: client
   · считает в базе: interaction
@@ -5710,6 +5722,65 @@
   - return res.status(outcome.status).json(outcome.body);
     · ответ (код зависит от условия)
 - res.json(outcome.result);
+  · ответ 200
+
+### POST /api/v1/deals/:id/currency
+
+`apps/api/src/routes/deals.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен
+
+- const outcome = await changeDealCurrencyFor(req, req.params.id, req.body);
+  · зовёт changeDealCurrencyFor()
+  - const existing = await prisma.deal.findUnique({ where: { id: dealId } });
+    · читает в базе: deal
+  - если !existing
+    - return fail(404, "Сделка не найдена");
+      · дословно из кода
+  - const ownAgentId = scopeDealsToOwnAgent(req);
+    · зовёт scopeDealsToOwnAgent()
+  - если ownAgentId && existing.agentId !== ownAgentId
+    - return fail(403, "Недостаточно прав");
+      · дословно из кода
+  - const denied = foreignDealWriteDenied(req, existing, ownAgentId);
+    · зовёт foreignDealWriteDenied()
+  - если denied
+    - return fail(403, denied);
+      · дословно из кода
+  - если closed ? !can(req, "finance.manage") : !canSetCommission(req)
+    - return fail(403, closed ? "Валюту закрытой сделки меняет только директор" : "Валюту сделки меняет руководител…
+      · дословно из кода
+  - если existing.stage === "CANCELLED"
+    - return fail(409, "Сделка отменена, валюту у неё не меняют");
+      · дословно из кода
+  - const parsed = dealCurrencySchema.safeParse(body);
+    · проверяет данные схемой dealCurrencySchema
+  - если !parsed.success
+    - return fail(400, parsed.error.issues[0]?.message ?? "Неверные данные", { details: parsed.error.flatten() });
+      · дословно из кода
+  - если version !== existing.version
+    - return fail(409, STALE);
+      · дословно из кода
+  - если closed && currency === "USD" && exchangeRate === undefined
+    - return fail(400, "Укажите курс доллара на день закрытия сделки", { code: "RATE_REQUIRED" });
+      · дословно из кода
+  - если existing.currency === currency && (rate === undefined || Number(existing.exchangeRate ?? 0) === rate)
+    - return fail(409, `Сделка уже в ${currencyWord(currency)}, менять нечего`);
+      · дословно из кода
+  - const written = await prisma.deal.updateMany({ where: { id: existing.id, stage: existing.stage, version }, da…
+    · меняет в базе: deal
+  - если written.count !== 1
+    - return fail(409, STALE);
+      · дословно из кода
+  - const deal = await prisma.deal.findUniqueOrThrow({ where: { id: existing.id } });
+    · читает в базе: deal
+  - logAudit(req, "DEAL_CURRENCY_CHANGE", "Deal", deal.id, { reason, before: { currency: existing.currency, excha…
+    · зовёт logAudit()
+  - если closed
+    - await refreshSalaryRow(deal);
+      · дословно из кода
+- если !outcome.ok
+  - return res.status(outcome.status).json(outcome.body);
+    · ответ (код зависит от условия)
+- res.json(serializeDealMoney(dealTextPhoneSafe(outcome.deal, can(req, "clients.viewPhone")), seesDealMoney(req…
   · ответ 200
 
 ### GET /api/v1/deals/:id/documents/:docId/file
@@ -5836,6 +5907,82 @@
 - res.status(201).json({ id: doc.id, kind: doc.kind, originalName: doc.originalName, mimeType: doc.mimeType, up…
   · ответ 201
 
+### POST /api/v1/deals/:id/payout/settle
+
+`apps/api/src/routes/dealPayout.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен
+
+- const outcome = await settleDealPayoutFor(req, req.params.id, req.body);
+  · зовёт settleDealPayoutFor()
+  - если !can(req, "finance.manage")
+    - return fail(403, NOT_FINANCE);
+      · дословно из кода
+  - const parsed = dealPayoutSettleSchema.safeParse(body);
+    · проверяет данные схемой dealPayoutSettleSchema
+  - если !parsed.success
+    - return fail(400, "Неверные данные", { details: parsed.error.flatten() });
+      · дословно из кода
+  - const deal = await prisma.deal.findUnique({ where: { id: dealId }, select: PAYOUT_SELECT });
+    · читает в базе: deal
+  - если !deal
+    - return fail(404, "Сделка не найдена");
+      · дословно из кода
+  - если deal.version !== parsed.data.version
+    - return fail(409, STALE);
+      · дословно из кода
+  - если state.status !== "DUE_MORE" && state.status !== "OVERPAID" && state.status !== "MUST_RETURN"
+    - return fail(409, "Разницы по выплате нет, рассчитываться не за что");
+      · дословно из кода
+  - const written = await prisma.deal.updateMany({ where: { id: deal.id, version: deal.version, realtorPayoutAt: …
+    · меняет в базе: deal
+  - если written.count !== 1
+    - return fail(409, STALE);
+      · дословно из кода
+  - logAudit(req, "DEAL_PAYOUT_SETTLE", "Deal", deal.id, { kind: state.status, difference: state.diffCents === nu…
+    · зовёт logAudit()
+- если !outcome.ok
+  - return res.status(outcome.status).json(outcome.body);
+    · ответ (код зависит от условия)
+- res.json(outcome.settled);
+  · ответ 200
+
+### POST /api/v1/deals/:id/payout/undo
+
+`apps/api/src/routes/dealPayout.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен
+
+- const outcome = await undoDealPayoutFor(req, req.params.id, req.body);
+  · зовёт undoDealPayoutFor()
+  - если !can(req, "finance.manage")
+    - return fail(403, "Снять отметку о выплате может только директор");
+      · дословно из кода
+  - const parsed = dealPayoutUndoSchema.safeParse(body);
+    · проверяет данные схемой dealPayoutUndoSchema
+  - если !parsed.success
+    - return fail(400, parsed.error.issues[0]?.message ?? "Неверные данные", { details: parsed.error.flatten() });
+      · дословно из кода
+  - const deal = await prisma.deal.findUnique({ where: { id: dealId }, select: PAYOUT_SELECT });
+    · читает в базе: deal
+  - если !deal
+    - return fail(404, "Сделка не найдена");
+      · дословно из кода
+  - если !deal.realtorPayoutAt
+    - return fail(409, "Отметки о выплате по этой сделке нет");
+      · дословно из кода
+  - если parsed.data.version !== undefined && parsed.data.version !== deal.version
+    - return fail(409, STALE);
+      · дословно из кода
+  - const written = await prisma.deal.updateMany({ where: { id: deal.id, version: deal.version, realtorPayoutAt: …
+    · меняет в базе: deal
+  - если written.count !== 1
+    - return fail(409, STALE);
+      · дословно из кода
+  - logAudit(req, "DEAL_PAYOUT_UNDO", "Deal", deal.id, { reason: parsed.data.reason, was: { at: deal.realtorPayou…
+    · зовёт logAudit()
+- если !outcome.ok
+  - return res.status(outcome.status).json(outcome.body);
+    · ответ (код зависит от условия)
+- res.json(outcome.undone);
+  · ответ 200
+
 ### GET /api/v1/deals/:id/payout
 
 `apps/api/src/routes/dealPayout.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен
@@ -5850,7 +5997,9 @@
     · ответ 403 — «Недостаточно прав»
 - const payout = await getDealPayout(deal.id);
   · зовёт getDealPayout()
-- res.json({ stage: deal.stage, realtorPayoutAt: payout?.realtorPayoutAt ?? null, realtorPayoutById: payout?.re…
+- const state = seesDealMoneyFor(req, deal) ? dealPayoutState({ ...deal, ...payout }) : null;
+  · зовёт seesDealMoneyFor()
+- res.json({ stage: deal.stage, version: deal.version, ...(state ? { status: state.status, currency: state.curr…
   · ответ 200
 
 ### POST /api/v1/deals/:id/payout
@@ -5875,6 +6024,9 @@
   - если deal.stage !== "COMPLETED"
     - return fail(409, { error: "Выплата фиксируется только по закрытой сделке" });
       · дословно из кода
+  - если !(Number(deal.commissionRealtorAmount ?? 0) > 0)
+    - return fail(409, { error: "В сделке не записана доля агента. Сначала впишите её в сделку, потом отмечайте вып…
+      · дословно из кода
   - const payout = await getDealPayout(deal.id);
     · зовёт getDealPayout()
   - если payout?.realtorPayoutAt
@@ -5883,12 +6035,14 @@
   - если opts.dryRun
     - return { ok: true, status: 200, payout: { id: deal.id, realtorPayoutAt: new Date(0), realtorPayoutById: req.a…
       · дословно из кода
-  - const realtorPayoutAt = await setDealPayout(deal.id, req.agent!.id, parsed.data.note ?? null);
+  - const realtorPayoutAt = await setDealPayout(deal.id, req.agent!.id, parsed.data.note ?? null, parsed.data.ver…
     · зовёт setDealPayout()
   - если !realtorPayoutAt
-    - return fail(409, { error: "Выплата не записана: комиссия уже отмечена выплаченной или сделка больше не закрыт…
+    - return fail(409, { error: "Выплата не записана: комиссия уже отмечена выплаченной или сделку только что измен…
       · дословно из кода
-  - logAudit(req, "DEAL_PAYOUT", "Deal", deal.id, { note: parsed.data.note ?? null });
+  - const stored = await getDealPayout(deal.id);
+    · зовёт getDealPayout()
+  - logAudit(req, "DEAL_PAYOUT", "Deal", deal.id, { note: parsed.data.note ?? null, amount, currency, agentId: de…
     · зовёт logAudit()
   - если req.agent!.id !== deal.agentId
     - sendPushToAgent(deal.agentId, { title: "Комиссия выплачена", body: `${deal.client.fullName} — комиссия по сде…
@@ -6041,6 +6195,27 @@
     - если data.commissionPercent !== undefined
       - dealFields.commissionPercent = data.commissionPercent;
         · дословно из кода
+  - если isSubmittingForApproval || isCompleting
+    - const property = await prisma.property.findUnique({ where: { id: existing.propertyId }, select: { currency: t…
+      · читает в базе: property
+    - если property && property.currency !== existing.currency
+      - return fail(409, { error: currencyMismatchText(existing.currency, property.currency), code: "DEAL_CURRENCY_MI…
+        · дословно из кода
+    - если isCompleting && existing.currency === "USD"
+      - closingRate = await usdRateForWrite();
+        · зовёт usdRateForWrite()
+      - если closingRate === null
+        - return fail(409, { error: NO_USD_RATE_FOR_DEAL_TEXT, code: "NO_USD_RATE" });
+          · дословно из кода
+  - если isRevivingCancelled && !isSubmittingForApproval && !isCompleting
+    - const property = await prisma.property.findUnique({ where: { id: existing.propertyId }, select: { currency: t…
+      · читает в базе: property
+    - если property && property.currency !== existing.currency
+      - const plan = planDealCurrency(existing, { currency: property.currency, price: property.price, priceChanged: t…
+        · зовёт planDealCurrency()
+      - если !recalcDealCurrency
+        - return fail(409, { error: `Сделка в ${currencyWord(existing.currency)}, а цена объекта теперь в ${currencyWor…
+          · дословно из кода
   - если isRepricingClosed && !opts.dryRun
     - logAudit(req, "DEAL_REPRICE_CLOSED", "Deal", existing.id, { wasAmount: existing.commissionAmount ? Number(exi…
       · зовёт logAudit()
@@ -6068,6 +6243,11 @@
         - если propertyUpdate.count !== 1
           - throw new DealConflictError("Объект уже продан или снят с продажи");
             · ошибка DealConflictError — «Объект уже продан или снят с продажи»
+        - const locked = await tx.property.findUniqueOrThrow({ where: { id: property.id }, select: { currency: true } }…
+          · читает в базе: property
+        - если locked.currency !== existing.currency
+          - throw new DealConflictError(currencyMismatchText(existing.currency, locked.currency));
+            · ошибка DealConflictError — «currencyMismatchText(existing.currency, locked.currency»
         - await tx.client.update({ where: { id: existing.clientId }, data: { status: "DEAL_CLOSED" } });
           · меняет в базе: client
         - если property.sellerClientId
@@ -6125,6 +6305,11 @@
         - если reservedAgain.count !== 1
           - throw new DealConflictError("По объекту уже идёт сделка — объект зарезервирован");
             · ошибка DealConflictError — «По объекту уже идёт сделка — объект зарезервирован»
+        - const locked = await tx.property.findUniqueOrThrow({ where: { id: existing.propertyId }, select: { currency: …
+          · читает в базе: property
+        - если locked.currency !== (currencyRecalc?.after.currency ?? existing.currency)
+          - throw new DealConflictError(currencyMismatchText(existing.currency, locked.currency));
+            · ошибка DealConflictError — «currencyMismatchText(existing.currency, locked.currency»
         - const liveDeal = await tx.deal.findFirst({ where: { propertyId: existing.propertyId, stage: { notIn: ["COMPLE…
           · читает в базе: deal
         - если liveDeal
@@ -6146,6 +6331,9 @@
     - если revivedReservedProperty
       - closeWorkAfterLeavingSale(existing.propertyId, "reserved");
         · зовёт closeWorkAfterLeavingSale()
+    - если currencyRecalc
+      - announceDealCurrencyRecalc(req, currencyRecalc, existing.propertyId, "Отменённую сделку вернули в работу");
+        · зовёт announceDealCurrencyRecalc()
     - если sellerClientIdToRecompute
       - const sellerBefore = await prisma.client.findUnique({ where: { id: sellerClientIdToRecompute }, select: { sta…
         · читает в базе: client
@@ -6343,6 +6531,7 @@
       · обращается к базе своим SQL
       · читает в базе: client
       · меняет в базе: property
+      · читает в базе: property
       · читает в базе: deal
       · создаёт в базе: deal
       - await tx.$queryRaw`SELECT id FROM "Client" WHERE id = ${data.clientId} FOR UPDATE`;
@@ -6357,6 +6546,11 @@
       - если reserved.count !== 1
         - throw new DealConflictError("По объекту уже идёт сделка — объект зарезервирован");
           · ошибка DealConflictError — «По объекту уже идёт сделка — объект зарезервирован»
+      - const locked = await tx.property.findUniqueOrThrow({ where: { id: property.id }, select: { price: true, curre…
+        · читает в базе: property
+      - если locked.currency !== property.currency || toCents(locked.price) !== toCents(property.price)
+        - throw new DealConflictError("Цену или валюту объекта только что поменяли — обновите страницу");
+          · ошибка DealConflictError — «Цену или валюту объекта только что поменяли — обновите страницу»
       - const liveDeal = await tx.deal.findFirst({ where: { propertyId: data.propertyId, stage: { notIn: ["COMPLETED"…
         · читает в базе: deal
       - если liveDeal
@@ -6996,12 +7190,11 @@
 - const q = (v: unknown)
   · зовёт csvSafeText()
 - для каждого: const d of deals
-  - const cents = (value: unknown)
-    · зовёт centsToTjs()
-  - если d.commissionCompanyAmount !== null
+  - если base === null
+  - иначе если d.commissionCompanyAmount !== null
     - realtor = cents(d.commissionRealtorAmount);
       · дословно из кода
-    - company = cents(d.commissionCompanyAmount) + cents(d.commissionIntakeAmount);
+    - company = cents(d.commissionCompanyAmount)! + cents(d.commissionIntakeAmount)!;
       · дословно из кода
   - иначе
     - [realtor, company] = splitCents(base, [pRealtor, pCompany]);
@@ -10144,7 +10337,9 @@
   · зовёт dushanbeStartOfMonth()
 - const eventPoints = await loadEventPoints();
   · зовёт loadEventPoints()
-- res.json({ current: { ...current, monthStart: currentStart.toISOString() }, previous: { ...previous, monthSta…
+- const [current, previous, upcomingShowings] = await Promise.all([ loadAgentMonthStats(agentId, currentStart, …
+  · считает в базе: interaction
+- res.json({ current: { ...current, upcomingShowings, monthStart: currentStart.toISOString() }, previous: { ...…
   · ответ 200
 
 ### DELETE /api/v1/me/sessions/:id
@@ -13770,6 +13965,8 @@
     - если !writesPrice || (!amountChanged && !currencyChanged)
       - return { updated: after, priceBefore: before, priceDelivery: null };
         · дословно из кода
+    - dealRecalc = await syncOpenDealCurrency(tx, { propertyId: before.id, before, after, confirmed: recalcDealCurr…
+      · зовёт syncOpenDealCurrency()
     - await tx.priceChange.create({ data: { propertyId: before.id, oldPrice: before.price, oldCurrency: before.curr…
       · создаёт в базе: priceChange
     - если amountChanged
@@ -13786,8 +13983,14 @@
   - если err instanceof PropertyConflictError
     - return res.status(409).json({ error: err.message });
       · ответ 409
+  - если err instanceof DealCurrencyError
+    - return res.status(409).json({ error: err.message, ...(recalc ? { code: DEAL_CURRENCY_CONFIRM_CODE } : {}), ..…
+      · ответ 409
   - throw err;
     · пробрасывает ошибку дальше
+- если dealRecalc
+  - announceDealCurrencyRecalc(req, dealRecalc, existing.id, "Исправлена валюта объекта");
+    · зовёт announceDealCurrencyRecalc()
 - если ownerPhonePlan.kind === "relink"
   - logAudit(req, "PROPERTY_SELLER_RELINKED", "Property", existing.id, { was: existing.sellerClientId, becomes: o…
     · зовёт logAudit()
@@ -18630,7 +18833,7 @@
   · зовёт dushanbeStartOfMonth()
 - const agents = await prisma.agent.findMany({ where: { role: { in: [...RATED_ROLES] }, ...(can(req, "agents.ma…
   · читает в базе: agent
-- const [interactions, deals, clients, pointsTotals, money, loadCounts] = await Promise.all([ prisma.interactio…
+- const [interactions, deals, clients, pointsTotals, loadCounts] = await Promise.all([ prisma.interaction.findM…
   · читает в базе: interaction
   · читает в базе: deal
   · читает в базе: client
@@ -18647,12 +18850,17 @@
   - если !holderId
     - continue;
       · переходит к следующему
-  - если i.type === "SHOWING" && !(i.nextAction === null && i.declinedAt !== null)
+  - если i.createdAt >= startOfMonth
+    - b.interactions += 1;
+      · дословно из кода
+  - если isConductedShowing(i) && showingDayOf(i) >= startOfMonth
     - b.showings += 1;
       · дословно из кода
 - для каждого: const d of deals
-  - b.commission += toTjs(d.commissionAmount, d.currency, money);
-    · зовёт toTjs()
+  - const b = bucketOf(d.agentId);
+    · дословно из кода
+  - b.deals += 1;
+    · дословно из кода
 - для каждого: const c of clients
   - если !c.assignedAgentId
     - continue;
@@ -30458,6 +30666,7 @@
       · читает в базе: propertyChangeRequest
       · читает в базе: property
       · меняет в базе: propertyChangeRequest
+      · читает в базе: deal
       · создаёт в базе: priceChange
       · меняет в базе: property
       · создаёт в базе: auditLog
@@ -30484,6 +30693,12 @@
       - если assistantPriceUndo && (!pricePlan || prepareError)
         - throw new Error("Invalid linked assistant price undo payload");
           · ошибка Error — «Invalid linked assistant price undo payload»
+      - если nextCurrency && nextCurrency !== property.currency
+        - const openDeal = await tx.deal.findFirst({ where: { propertyId: property.id, stage: { notIn: ["COMPLETED", "C…
+          · читает в базе: deal
+        - если openDeal
+          - return { conflict: `По объекту идёт сделка в ${currencyWord(openDeal.currency)}. Поменяйте валюту на карточке…
+            · дословно из кода
       - const claimed = await tx.propertyChangeRequest.updateMany({ where: { id: requestId, status: "PENDING" }, data…
         · меняет в базе: propertyChangeRequest
       - если !claimed.count
