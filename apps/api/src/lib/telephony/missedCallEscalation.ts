@@ -107,7 +107,13 @@ export async function findCallbackContacts(
   const rows = await prisma.interaction.findMany({
     where: {
       clientId: { in: [...new Set(pairs.map((p) => p.clientId))] },
-      type: { in: ["CALL", "MESSAGE"] },
+      incomingCalls: { none: {} },
+      archiveReview: false,
+      AND: [{ OR: [
+        { type: "MESSAGE" },
+        { type: "CALL", callAttempt: "TALKED" },
+        { type: "CALL", callAttempt: null, agentLeg: null, agentId: { not: null } },
+      ] }],
       createdAt: { gt: earliest },
       /**
        * `outcome` может быть null, и правило выше обещает считать такой контакт

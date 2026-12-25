@@ -430,13 +430,13 @@ describe("ПК-001086 → объект №230 → Сайфуллоев Илҳо�
       const target = await makeProperty({});
       // Слабое: только ориентир и комнаты.
       extractIncomingCallLead.mockResolvedValue(extractAsOnProd({ namedAgent: null, propertyPrice: null, propertyPriceCurrency: null, budgetMax: null }));
-      const weak = await seedCall(nextPhone(), { answeredBy: answererExt });
+      const weak = await seedCall(nextPhone(), { answeredBy: answererExt, answeredAgentId: answererId });
       await autoLeadFromIncomingCall(weak.callId);
       expect((await clientAfter(weak.clientId))?.assignedAgentId).toBe(answererId);
 
       // Сильное: ориентир, комнаты, этаж, точная цена.
       extractIncomingCallLead.mockResolvedValue(extractAsOnProd({ namedAgent: null, propertyPrice: 965_000, budgetMax: 965_000, propertyFloor: 3 }));
-      const strong = await seedCall(nextPhone(), { answeredBy: answererExt });
+      const strong = await seedCall(nextPhone(), { answeredBy: answererExt, answeredAgentId: answererId });
       await autoLeadFromIncomingCall(strong.callId);
       const client = await clientAfter(strong.clientId);
       expect(client?.assignedAgentId).toBe(ownerId);
@@ -456,7 +456,7 @@ describe("ПК-001086 → объект №230 → Сайфуллоев Илҳо�
           budgetMax: 965_000,
         })
       );
-      const wishes = await seedCall(nextPhone(), { answeredBy: answererExt });
+      const wishes = await seedCall(nextPhone(), { answeredBy: answererExt, answeredAgentId: answererId });
       await autoLeadFromIncomingCall(wishes.callId);
       expect((await clientAfter(wishes.clientId))?.assignedAgentId).toBe(answererId);
     } finally {

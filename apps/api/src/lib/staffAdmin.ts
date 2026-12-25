@@ -37,6 +37,7 @@ import {
   checkIncomingReadiness,
   describeNewAgentQueueOutcome,
   ensureAgentsInIncomingQueue,
+  releaseIncomingExtension,
 } from "./telephony/agentIncomingReadiness.js";
 import {
   checkManualExtension,
@@ -486,7 +487,9 @@ export async function updateStaffMember(actor: StaffActor, targetId: string, raw
   if (!parsed.success) return fail(400, "Неверные данные", { details: parsed.error.flatten() });
   const { birthDate, ...rest } = parsed.data;
   // Несуществующий сотрудник — 404, а не P2025 из update ниже → 500 (24.09.2026, №152).
-  const target = await prisma.agent.findUnique({ where: { id: targetId }, select: { id: true, phone: true, role: true, birthDate: true } });
+  const target = await prisma.agent.findUnique({
+    where: { id: targetId }, select: { id: true, fullName: true, sipExtension: true, phone: true, role: true, birthDate: true },
+  });
   if (!target) return fail(404, "Сотрудник не найден");
   if (await forbiddenDirectorTarget(actor, targetId, rest.role)) {
     return fail(403, "Управлять учёткой директора может только директор");
@@ -553,6 +556,7 @@ export async function updateStaffMember(actor: StaffActor, targetId: string, raw
   }
 
   const agent = await prisma.agent.update({ where: { id: targetId }, data });
+  const released = target.sipExtension && target.sipExtension !== agent.sipExtension ? releaseIncomingExtension(target) : null;
   // «Посты в Telegram» — то же, что вид «Публикации объектов» в «Что присылать мне»:
   // одна настройка, источник — Agent.pushMuted (lib/notificationPrefs.ts, ревью 11.11).
   if (typeof rest.sharePostTelegram === "boolean") await setKindMuted(targetId, "publication", !rest.sharePostTelegram);
@@ -573,10 +577,11 @@ export async function updateStaffMember(actor: StaffActor, targetId: string, raw
   // Отключение учётки обязано убить и сессии устройств.
   const deactivation = rest.isActive === false ? await finishAccountDeactivation(actor, agent, wasActive, opts) : null;
   // Активность или внутренний номер сменились — очередь входящих узнаёт сама (19.08.2026).
+  await released;
   if (rest.isActive !== undefined || rest.sipExtension !== undefined) {
     void syncAgentQueuePresence(agent.id).catch(() => {});
   }
-  if (rest.sipExtension !== undefined || rest.phone !== undefined) {
+  if (rest.sipExtension !== undefined || rest.phone !== undefined || rest.takesUnknownCalls !== undefined) {
     void syncAgentMobileFallback(agent.id).catch(() => {});
   }
   // Номер сменился — запись разговоров сразу (только когда номер пришёл В ЭТОЙ правке).
@@ -584,9 +589,8 @@ export async function updateStaffMember(actor: StaffActor, targetId: string, raw
     void ensureExtensionRecording(rest.sipExtension).catch(() => {});
   }
   // Назначили или сняли оператора — состав очереди и мобильное плечо СРАЗУ (20.09.2026).
-  if (rest.takesUnknownCalls !== undefined) {
+  if (!released && (rest.takesUnknownCalls !== undefined || (rest.sipExtension !== undefined && !target.sipExtension))) {
     void ensureAgentsInIncomingQueue().catch(() => {});
-    void syncAgentMobileFallback(targetId).catch(() => {});
   }
   if (rest.role !== undefined && rest.role !== target.role) {
     notice(actor, opts, "role", agent, `${roleName(target.role)} → ${roleName(agent.role)}${resetOverrides ? ", личные права сброшены" : ""}`);
@@ -1025,6 +1029,7 @@ export async function deleteStaffMember(actor: StaffActor, targetId: string, opt
     const deleted = await prisma.agent.delete({ where: { id: targetId } });
     invalidateAgentAccess(deleted.id);
     closeStreamsForAgent(deleted.id);
+    await releaseIncomingExtension(deleted);
     // Поля Настроек хранят id строкой, без внешнего ключа (G4, 02.10.2026).
     await clearAgentFromSettingsAndAlarm(deleted.id, deleted.fullName, "deactivate").catch((err) =>
       console.error(`[agents] снятие удалённого ${deleted.fullName} из Настроек не выполнено:`, err)

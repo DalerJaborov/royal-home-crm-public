@@ -326,6 +326,40 @@ describe("Поиск записи ВХОДЯЩЕГО разговора", () => 
     direction: "incoming" as const,
   };
 
+  it("два входящих ждут каждый свой файл, WAV и MP3 заняты вместе", async () => {
+    const config = { baseUrl: "http://station.test", token: "test" };
+    const first = QUEUE_NAME.replace("q-1000-", "in-");
+    const second = first.replace("181630", "181730").replace(".84.wav", ".85.mp3");
+    const next = { ...incomingSearch, startedAt: new Date(STARTED_AT.getTime() + 60_000),
+      answeredAt: undefined, channelId: "1786108584.85" };
+    stubPbx({ listing: [first] });
+    expect(await findRecording(next, config)).toBeNull();
+    stubPbx({ listing: [first, second] });
+    expect(await findRecording(incomingSearch, config)).toBeNull();
+    expect(await findRecording(next, config)).toBe(`2026/08/07/${second}`);
+    const id = await newInteraction();
+    await prisma.interaction.update({ where: { id }, data: { recordingUrl: `2026/08/07/${first}` } });
+    stubPbx({ listing: [first.replace(".wav", ".mp3")] });
+    expect(await findRecording(incomingSearch, config)).toBeNull();
+  });
+  it("два параллельных повтора не делят одну запись", async () => {
+    const ids = await Promise.all([newInteraction(), newInteraction()]);
+    stubPbx({ listing: [QUEUE_NAME.replace(".wav", ".mp3")] });
+    const results = await Promise.allSettled(ids.map(interactionId => runRecordingSearchRetryAttempt({
+      interactionId,
+      search: {
+        startedAt: STARTED_AT.toISOString(), channelId: "1786108584.84", direction: "incoming",
+        agentExtension: null, clientPhone: CLIENT_PHONE, answeredAt: null,
+      },
+      durationSec: 30,
+    })));
+    expect(results.filter(r => r.status === "fulfilled")).toHaveLength(1);
+    await waitForTranscriptions();
+    expect(await prisma.interaction.count({ where: { id: { in: ids }, recordingUrl: { not: null } } })).toBe(1);
+    expect(transcribeCalls).toHaveLength(1);
+  });
+
+
   it("находится по номеру звонящего и времени — без внутреннего номера агента", async () => {
     stubPbx({ listing: [QUEUE_NAME] });
     const found = await findRecording(incomingSearch, { baseUrl: "http://ари", token: "т" });
@@ -585,7 +619,7 @@ describe("Запись разговора: путь от станции до к�
     expect(await pendingTranscriptionRetries()).toBe(1);
 
     await resetCallRecordings();
-    stubPbx();
+    stubPbx({ listing: [RECORDING_NAME.replace(".84.", ".85.")] });
     transcribeFailed = false;
     const silentId = await newInteraction();
     await ingestCallRecording({ interactionId: silentId, search });
@@ -627,7 +661,7 @@ describe("Запись разговора: путь от станции до к�
     // А когда поставщик всё ещё лежит — попытка бросает, и очередь ретраит по лесенке.
     transcribeResult = null;
     transcribeFailed = true;
-    stubPbx();
+    stubPbx({ listing: [RECORDING_NAME.replace(".84.", ".86.")] });
     const failedAgain = await newInteraction();
     await ingestCallRecording({ interactionId: failedAgain, search });
     await waitForTranscriptions();

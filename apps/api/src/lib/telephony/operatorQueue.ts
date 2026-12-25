@@ -73,6 +73,8 @@ export interface QueueMemberRow {
   iface: string;
   /** Внутренний номер, вынутый из записи выше. */
   extension: string;
+  memberName?: string;
+  membership?: string;
 }
 
 /**
@@ -105,7 +107,8 @@ export async function readQueueMembers(
     const iface = packet.location ?? packet.stateinterface ?? "";
     const extension = extensionFromMemberLocation(iface);
     if (!extension) continue;
-    members.push({ queue: packet.queue ?? "", iface, extension });
+    members.push({ queue: packet.queue ?? "", iface, extension,
+      membership: packet.membership, memberName: packet.membername ?? packet.name });
   }
   return { ok: true, members };
 }

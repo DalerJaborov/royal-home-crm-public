@@ -150,17 +150,12 @@ export function recordingFetchConfig(): RecordingFetchConfig | null {
  * номер клиента, внутренний номер агента и минута начала; имя файла у FreePBX
  * выглядит так:
  *   out-<номер клиента>-<внутренний агента>-<ГГГГММДД>-<ЧЧММСС>-<uniqueid>.mp3
- * Совпасть всем трём у чужого разговора невозможно — для этого тот же агент должен
- * в ту же минуту звонить тому же клиенту.
- *
- * У ВХОДЯЩЕГО внутреннего номера в имени нет: разговор пишет очередь, а не оператор
- * (`q-<очередь>-<номер звонящего>-<ГГГГММДД>-<ЧЧММСС>-<uniqueid>`). Признаков два —
- * номер звонящего и минута; номер при этом приходит с кодом страны, поэтому
- * сравнивается по девятизначному хвосту (см. nameHasClientNumber).
+ * 25.12.2026. У входящих сверяем идентификатор канала в конце имени файла.
  */
 export interface RecordingSearch {
   /** Когда звонок начался — по нему берётся каталог дня и окно поиска. */
   startedAt: Date;
+  channelId?: string;
   /**
    * Внутренний номер агента (1004) — ТОЛЬКО У ИСХОДЯЩИХ.
    *
@@ -276,10 +271,7 @@ async function listRecordingDir(dir: string, config: RecordingFetchConfig): Prom
  * Ищет файл записи для конкретного звонка. Возвращает путь относительно каталога
  * записей или null, если подходящего нет (запись выключена, недозвон, ротация).
  *
- * Для ИСХОДЯЩИХ признаков три: номер клиента, внутренний номер агента и минута —
- * совпасть всем трём у чужого разговора невозможно. Для ВХОДЯЩИХ внутреннего номера
- * в имени нет (пишет очередь, а не оператор), поэтому признаков два: номер звонящего
- * и минута.
+ * 25.12.2026. У входящего сверяем UNIQUEID. Без него нужен один свободный файл.
  *
  * КАТАЛОГИ СМЕЖНЫХ СУТОК. Станция раскладывает записи по местному времени Душанбе, и
  * разговор, начатый в 23:58, лежит уже в файле следующего дня — а искали его только
@@ -302,7 +294,9 @@ export async function findRecording(search: RecordingSearch, config: RecordingFe
 
   const allowedPrefixes = search.direction === "incoming" ? INCOMING_RECORDING_PREFIXES : OUTGOING_RECORDING_PREFIXES;
 
-  let best: { path: string; distance: number; dir: string; name: string; names: string[] } | null = null;
+  const candidates = new Map<string, string>();
+  const incomingId = search.direction === "incoming" ? search.channelId : undefined;
+  const exact = new Set<string>();
   for (const dir of dirs) {
     const names = await listRecordingDir(dir, config);
     for (const name of names) {
@@ -317,11 +311,23 @@ export async function findRecording(search: RecordingSearch, config: RecordingFe
       if (at === null) continue;
       const distance = Math.min(...anchors.map((a) => Math.abs(at - a)));
       if (distance > SEARCH_WINDOW_MS) continue;
-      if (!best || distance < best.distance) best = { path: `${dir}/${name}`, distance, dir, name, names };
+      const relative = dir + "/" + completeSibling(name, names);
+      const key = recordingKey(relative);
+      if (incomingId && key.endsWith("-" + incomingId)) exact.add(key);
+      else if (incomingId && (name.startsWith("in-") ||
+        (/^\d+\.\d+$/.test(incomingId) && /-\d+\.\d+$/.test(key)))) continue;
+      candidates.set(key, relative);
     }
   }
-  if (!best) return null;
-  return `${best.dir}/${completeSibling(best.name, best.names)}`;
+  if (!candidates.size || exact.size > 1) return null;
+  const paths = [...candidates].filter(([key]) => !exact.size || exact.has(key)).map(([, path]) => path);
+  const used = await prisma.interaction.findMany({
+    where: { recordingUrl: { in: paths.flatMap(path => [path, ...siblingPaths(path)]) } },
+    select: { recordingUrl: true },
+  });
+  const taken = new Set(used.map(row => recordingKey(row.recordingUrl!)));
+  const free = paths.filter(path => !taken.has(recordingKey(path)));
+  return free.length === 1 ? free[0] : null;
 }
 
 /**
@@ -521,10 +527,14 @@ export function contentTypeFor(path: string): string {
  * спрашивает соседнее расширение сама, а найденный путь запоминает
  * (см. routes/interactions.ts), чтобы второй раз не искать.
  */
+function recordingKey(path: string): string {
+  return path.slice(0, path.lastIndexOf("."));
+}
+
 function siblingPaths(relativePath: string): string[] {
   const dot = relativePath.lastIndexOf(".");
   if (dot <= 0) return [];
-  const base = relativePath.slice(0, dot);
+  const base = recordingKey(relativePath);
   const ext = relativePath.slice(dot + 1).toLowerCase();
   // mp3 первым: сжатие — то, что происходит с записью почти всегда.
   return ["mp3", "wav", "ogg", "gsm"].filter((e) => e !== ext).map((e) => `${base}.${e}`);
@@ -833,6 +843,7 @@ export async function ingestCallRecording(params: IngestRecordingParams): Promis
   const { channelId, interactionId, durationSec } = params;
   const absolutePath = params.recordingPath ?? (channelId ? pendingPaths.get(channelId) : undefined);
   if (channelId) forgetRecordingPath(channelId);
+  if (params.search && channelId) params = { ...params, search: { ...params.search, channelId } };
 
   const config = recordingFetchConfig();
   if (!config) return { ok: false, reason: "PBX_RECORDINGS_URL не задан" };
@@ -1133,13 +1144,29 @@ async function finalizeFoundRecording(
 
     // Путь на станции сохраняется ДО расшифровки: запись уже доступна из карточки,
     // даже если Gemini сегодня молчит.
-    await prisma.interaction.update({
-      where: { id: interactionId },
-      data: {
-        recordingUrl: relative,
-        recordingDurationSec: typeof durationSec === "number" ? Math.max(0, Math.round(durationSec)) : null,
-      },
+    // 25.12.2026. Поиск и повтор могут забрать один файл одновременно, в разных форматах.
+    const claimed = await prisma.$transaction(async tx => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${recordingKey(relative)}, 0))`;
+      const used = await tx.interaction.findFirst({
+        where: { recordingUrl: { in: [relative, ...siblingPaths(relative)] } }, select: { id: true },
+      });
+      if (used) return false;
+      const saved = await tx.interaction.updateMany({
+        where: { id: interactionId, recordingUrl: null },
+        data: {
+          recordingUrl: relative,
+          recordingDurationSec: typeof durationSec === "number" ? Math.max(0, Math.round(durationSec)) : null,
+        },
+      });
+      return saved.count > 0;
     });
+    if (!claimed) {
+      await prisma.interaction.updateMany({
+        where: { id: interactionId, recordingUrl: null, transcriptionStage: "SEARCHING" },
+        data: { transcriptionStage: null },
+      });
+      return { ok: false, deferred: true, reason: "запись уже привязана" };
+    }
 
     /**
      * НЕ ПЛАТИМ ДОРОГОЙ МОДЕЛИ ЗА ГУДКИ (17.12.2026, разбор счёта Google: выход Pro $105 за месяц,
@@ -1785,6 +1812,7 @@ type RecordingSearchRetryPayload = {
   interactionId: string;
   search: {
     startedAt: string;
+    channelId?: string;
     agentExtension: string | null;
     clientPhone: string;
     answeredAt: string | null;
@@ -1841,6 +1869,7 @@ async function scheduleRecordingSearchRetry(
     interactionId,
     search: {
       startedAt: search.startedAt.toISOString(),
+      ...(search.channelId ? { channelId: search.channelId } : {}),
       agentExtension: search.agentExtension ?? null,
       clientPhone: search.clientPhone,
       answeredAt: search.answeredAt ? search.answeredAt.toISOString() : null,
@@ -1885,7 +1914,7 @@ export async function runRecordingSearchRetryAttempt(payload: RecordingSearchRet
 
   const interaction = await prisma.interaction.findUnique({
     where: { id: interactionId },
-    select: { recordingUrl: true },
+    select: { recordingUrl: true, incomingCalls: { select: { channelId: true }, take: 1 } },
   });
   // Запись уже нашлась сама (обычный путь или postfactum-восстановление) —
   // повторный поиск не нужен и не должен ничего перезаписывать.
@@ -1893,6 +1922,7 @@ export async function runRecordingSearchRetryAttempt(payload: RecordingSearchRet
 
   const search: RecordingSearch = {
     startedAt: new Date(payload.search.startedAt),
+    channelId: payload.search.channelId ?? interaction.incomingCalls[0]?.channelId,
     agentExtension: payload.search.agentExtension ?? undefined,
     clientPhone: payload.search.clientPhone,
     answeredAt: payload.search.answeredAt ? new Date(payload.search.answeredAt) : undefined,
@@ -1979,6 +2009,7 @@ export async function recoverInterruptedTranscriptionStages(): Promise<{ cleared
       recordingDurationSec: true,
       transcript: true,
       client: { select: { phone: true } },
+      incomingCalls: { select: { channelId: true, phone: true, startedAt: true }, take: 1 },
       agent: { select: { sipExtension: true } },
     },
     // Потолок на всякий случай: зависших стадий штуки, а не тысячи. Если их
@@ -2036,24 +2067,17 @@ export async function recoverInterruptedTranscriptionStages(): Promise<{ cleared
      * ВХОДЯЩЕМУ ДОБАВОЧНЫЙ НЕ ПЕРЕДАЁМ. В имени файла очереди его нет вовсе
      * (разговор пишет очередь, а не оператор — см. шапку findRecording), и
      * строгое требование добавочного отбросило бы ЕДИНСТВЕННЫЙ верный файл.
-     * Направление читаем по тексту записи: её пишет incomingCalls.ts и только он.
+     * 25.12.2026. Направление берём из журнала. Текст оставлен для старых записей.
      */
-    const incoming = call.notes.startsWith(INCOMING_CALL_NOTE_PREFIX);
+    const source = call.incomingCalls[0];
+    const incoming = !!source || call.notes.startsWith(INCOMING_CALL_NOTE_PREFIX);
     await scheduleRecordingSearchRetry(
       call.id,
       {
-        // Начало разговора: у исходящего это момент заведения заготовки, у
-        // входящего — момент записи итога, то есть конец разговора. И то и
-        // другое ложится в пятиминутное окно поиска (SEARCH_WINDOW_MS) для
-        // любого разговора вменяемой длины; у совсем длинного входящего файл
-        // может не найтись, и это честно закончится строкой в журнале.
-        startedAt: call.createdAt,
-        clientPhone: call.client.phone,
+        channelId: source?.channelId,
+        startedAt: source?.startedAt ?? call.createdAt,
+        clientPhone: source?.phone ?? call.client.phone,
         agentExtension: incoming ? undefined : (call.agent?.sipExtension ?? undefined),
-        // Направление обязательно с #651: без него догоняющий поиск подшил бы
-        // входящему соседнюю ИСХОДЯЩУЮ запись того же клиента — та же подмена,
-        // ради которой поле и заведено. Признак тот же, что у agentExtension
-        // выше: текст записи пишет incomingCalls.ts только для входящих.
         direction: incoming ? "incoming" : "outgoing",
       },
       call.recordingDurationSec ?? undefined

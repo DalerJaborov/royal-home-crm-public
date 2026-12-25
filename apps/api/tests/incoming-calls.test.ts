@@ -336,6 +336,24 @@ describe("Журнал входящих", () => {
     }
   });
 
+  it("пропущенный не закрывается своей записью и несостоявшимся набором", async () => {
+    const { missedWithoutCallbackIds } = await import("../src/lib/telephony/missedCallEscalation.js");
+    const channelId = `in-${runId}-missed`;
+    await ring(channelId, clientPhone.slice(-9));
+    await new Promise(resolve => setTimeout(resolve, 25));
+    await hangup(channelId);
+    const record = await prisma.incomingCall.findUniqueOrThrow({ where: { channelId } });
+    expect(record.interactionId).toBeTruthy();
+    const missing = () => missedWithoutCallbackIds(record.startedAt, { id: record.id });
+    expect(await missing()).toEqual([record.id]);
+    for (const callAttempt of [null, "CANCELLED", "AGENT_NO_PICKUP", "NO_ANSWER", "TALKED"]) {
+      await prisma.interaction.create({ data: {
+        clientId, agentId, type: "CALL", notes: "Проверка перезвона", agentLeg: "extension", callAttempt,
+      } });
+      expect(await missing()).toEqual(callAttempt === "TALKED" ? [] : [record.id]);
+    }
+  });
+
   it("ответ ОЧЕРЕДИ ответом не считается: без соединения с оператором звонок пропущен", async () => {
     const channelId = `in-${runId}-3`;
     await ring(channelId, clientPhone.slice(-9));
