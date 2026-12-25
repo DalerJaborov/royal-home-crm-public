@@ -139,6 +139,7 @@ export const DIRECTOR_STEP_LABELS: Readonly<Record<PhraseKey, string>> = {
   catalog_nearest: "ответ по каталогу: точно такого нет, ближайший объект",
   catalog_none: "ответ по каталогу: под запрос сейчас ничего нет",
   catalog_none_budget: "ответ по каталогу: под названную сумму ничего нет, ближайшее намного дороже",
+  catalog_districts: "ответ по каталогу: в каких районах сейчас есть варианты",
   catalog_unknown: "ответ «что есть под ваш запрос, скажет специалист» (каталог не ответил или выключен)",
   developer_answer: "ответ на «вы строите дома?» — мы агентство, помогаем купить и продать",
   other_person_ask: "просьба номера ДРУГОГО человека, которого клиент советует",
@@ -281,7 +282,7 @@ const PLACEHOLDER_WORDS: Readonly<Record<string, string>> = {
   brand: "имя компании", percent: "процент комиссии", missing: "чего не хватает", phone: "номер телефона",
   id: "номер объекта", price: "цена объекта", where: "куда агент напишет", list: "список вакансий",
   position: "должность", from: "начало рабочего дня", to: "конец рабочего дня", place: "район объекта",
-  wish: "удобное клиенту время", facts: "факты объекта из карточки",
+  wish: "удобное клиенту время", facts: "факты объекта из карточки", districts: "районы, где есть варианты",
 };
 
 export type DirectorRuleTextCheck =
@@ -551,6 +552,7 @@ export function sampleVars(language: OperatorLanguage): Record<string, PhraseVar
     // Адрес офиса — настоящий, из одного места (фраза office_address, аудит личек 09.12.2026).
     address: officeStreetAddress(language),
     missing: ["rooms", "district"],
+    districts: language === "tg" ? ["Сино", "Фирдавсӣ"] : ["Сино", "Фирдавси"],
     where: "WHATSAPP",
     list: [language === "tg" ? "агенти фурӯш" : "агент по продажам"],
     position: language === "tg" ? "агенти фурӯш" : "агент по продажам",
