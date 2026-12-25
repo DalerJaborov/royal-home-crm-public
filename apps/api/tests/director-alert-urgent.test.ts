@@ -102,7 +102,7 @@ describe("Очередь тревог: колокольчик сразу, пуш
     expect(row?.urgent).toBe(true);
 
     await flushDirectorAlertQueue(OFF_WINDOW_NOW);
-    const pushed = ownPush(tag);
+    const pushed = ownDevicePush(tag);
     expect(pushed).toBeDefined();
     expect((pushed![1] as { level?: string }).level).toBe("CRITICAL");
     const note = await prisma.notification.findFirst({ where: { agentId: directorId, tag } });
@@ -110,9 +110,9 @@ describe("Очередь тревог: колокольчик сразу, пуш
     const closed = await prisma.pendingDirectorAlert.findFirst({ where: { tag } });
     expect(closed?.sentAt).not.toBeNull();
 
-    sendPushToAgents.mockClear();
+    sendDevicePushToAgents.mockClear();
     await flushDirectorAlertQueue(new Date(OFF_WINDOW_NOW.getTime() + 60_000));
-    expect(ownPush(tag)).toBeUndefined();
+    expect(ownDevicePush(tag)).toBeUndefined();
   });
 
   it("уровень CRITICAL без severity — НЕ срочно: антифрод и сторож номеров владелец сам отправил в окно", async () => {
@@ -171,7 +171,7 @@ describe("Ночной звонок — только «бот молчит»", (
     await enqueueDirectorAlert({ title: "Бот остановился", body: "тест", tag, recipientRoles: ["DIRECTOR"], realtime: true });
     expect(await prisma.pendingDirectorAlert.findFirst({ where: { tag } })).toMatchObject({ realtime: true, urgent: true });
     await flushDirectorAlertQueue(new Date("2026-11-10T20:00:00Z")); // 01:00 Душанбе
-    expect((ownPush(tag)?.[1] as { realtime?: boolean } | undefined)?.realtime).toBe(true);
+    expect((ownDevicePush(tag)?.[1] as { realtime?: boolean } | undefined)?.realtime).toBe(true);
     await prisma.pendingDirectorAlert.deleteMany({ where: { tag } });
     await prisma.notification.deleteMany({ where: { tag } });
   });

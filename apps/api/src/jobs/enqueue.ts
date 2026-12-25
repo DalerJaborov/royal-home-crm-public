@@ -1,6 +1,7 @@
 import type { Prisma } from "../generated/prisma/client.js";
-import { prisma } from "../db.js";
+import { prisma, type TxClient } from "../db.js";
 import { isPultModuleEnabled } from "../lib/pultModules.js";
+import { enqueueLatest } from "./enqueueLatest.js";
 import { pultModuleOfJob } from "./jobModules.js";
 import { logSystemError } from "../lib/systemError.js";
 import { isPrivateBackgroundJob } from "../lib/backgroundJobPrivacy.js";
@@ -34,7 +35,8 @@ export async function enqueueBackgroundJob(input: {
   dedupeKey?: string;
   /** Отложенный старт; по умолчанию — сейчас. */
   runAt?: Date;
-}): Promise<EnqueueResult> {
+  coalesceLatest?: boolean;
+}, tx?: TxClient): Promise<EnqueueResult> {
   const privateJob = isPrivateOperation() || await isPrivateBackgroundJob(input).catch(() => true);
   if (privateJob && input.payload && typeof input.payload === "object" && !Array.isArray(input.payload)) input = { ...input, payload: { ...input.payload, investigationOnly: true } };
   return withInvestigationPrivacy(privateJob, async () => {
@@ -58,9 +60,16 @@ export async function enqueueBackgroundJob(input: {
     maxAttempts: input.maxAttempts,
   };
   try {
-    await prisma.backgroundJob.create({ data });
+    const db = tx ?? prisma;
+    if (input.coalesceLatest && input.dedupeKey) {
+      await enqueueLatest(db, {
+        type: input.type, dedupeKey: input.dedupeKey, maxAttempts: input.maxAttempts,
+        payload: input.payload,
+      });
+    } else await db.backgroundJob.create({ data });
     return { enqueued: true };
   } catch (err) {
+    if (tx) throw err;
     if ((err as { code?: string }).code !== "P2002" || !input.dedupeKey) {
       const message = err instanceof Error ? err.message : String(err);
       console.error("[jobs] постановка задания:", message);

@@ -273,3 +273,26 @@ describe("clipCompressJob — побеждает последний файл", (
     expect(after.clipVideoPendingInput).toBeNull();
   });
 });
+
+it("сбой уборки и поздний отказ сохраняют готовый MP4", async () => {
+  const inputFilename = `incoming-last-${runId}`;
+  const outputFilename = `ready-last-${runId}.mp4`;
+  const old = `old-last-${runId}.mp4`;
+  const previousUrl = `/uploads/video/${old}`;
+  const property = await makeProperty({ clipVideoStatus: "PROCESSING", clipVideoPendingInput: inputFilename, clipVideoUrl: previousUrl });
+  const payload = { propertyId: property.id, inputFilename, outputFilename, previousUrl, sizeBytes: 1, durationSec: 5 };
+  const previous = path.join(uploadsDir, "video", old);
+  await fs.mkdir(previous);
+  await writeVideoFile(clipVideoDir, inputFilename);
+  try {
+    await clipCompressJob.run(payload, { attempt: 2 });
+    await clipCompressJob.onGiveUp(payload);
+    expect(await prisma.property.findUniqueOrThrow({ where: { id: property.id } })).toMatchObject({
+      clipVideoStatus: "READY", clipVideoUrl: `/uploads/video/${outputFilename}`,
+    });
+    expect(await exists(path.join(clipVideoDir, outputFilename))).toBe(true);
+  } finally {
+    await fs.rmdir(previous);
+    await fs.rm(path.join(clipVideoDir, outputFilename), { force: true });
+  }
+});

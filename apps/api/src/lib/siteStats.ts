@@ -1,7 +1,9 @@
+import { cronSkipped } from "./cronTickContext.js";
+import { markCronTickFailed } from "./cronHeartbeat.js";
 import { z } from "zod";
 import { Prisma } from "../generated/prisma/client.js";
 import { prisma } from "../db.js";
-import { DUSHANBE_OFFSET_MS } from "./dushanbeTime.js";
+import { DUSHANBE_OFFSET_MS, dushanbeStartOfToday } from "./dushanbeTime.js";
 
 /**
  * СТАТИСТИКА САЙТА ROYALHOME.TJ В CRM (24.09.2026, Dan: «забыли добавить к
@@ -73,12 +75,14 @@ export type SiteStatsResult =
   | { ok: true; hours: number; days: number; unmatched: number }
   | { ok: false; error: string; notConfigured?: true; siteNotDeployed?: true };
 
-/** Окно сбора: месяц, если ещё ничего не собрано, иначе двое суток. */
+// 25.12.2026. После простоя захватываем весь последний неполный день в пределах месяца.
 export async function siteStatsWindow(now: Date = new Date()): Promise<{ since: Date; until: Date }> {
   const until = new Date(Math.ceil(now.getTime() / HOUR_MS) * HOUR_MS);
-  const any = await prisma.siteVisitHour.findFirst({ select: { hourStart: true } });
-  const back = any ? SITE_STATS_REGULAR_HOURS * HOUR_MS : SITE_STATS_BACKFILL_DAYS * DAY_MS;
-  return { since: new Date(until.getTime() - back), until };
+  const latest = await prisma.siteVisitHour.findFirst({ orderBy: { hourStart: "desc" }, select: { hourStart: true } });
+  const earliest = until.getTime() - SITE_STATS_BACKFILL_DAYS * DAY_MS;
+  const regular = until.getTime() - SITE_STATS_REGULAR_HOURS * HOUR_MS;
+  const resume = latest ? dushanbeStartOfToday(latest.hourStart).getTime() : earliest;
+  return { since: new Date(Math.max(earliest, Math.min(regular, resume))), until };
 }
 
 /** Сайт отвечает 404 — там ещё нет правки #30. Не поломка CRM, а ожидание выката
@@ -187,14 +191,17 @@ export async function storeSiteStats(data: SiteStatsResponse): Promise<{ hours: 
 /** Сбор раз в час (крон `site-stats`). Не бросает — отказ возвращает текстом. */
 export async function collectSiteStats(now: Date = new Date()): Promise<SiteStatsResult> {
   if (!siteStatsConfigured()) {
-    return { ok: false, error: "Связь с сайтом не настроена. Обратитесь к администратору.", notConfigured: true };
+    return cronSkipped<SiteStatsResult>("off", "сайт не настроен", { ok: false, error: "Связь с сайтом не настроена. Обратитесь к администратору.", notConfigured: true });
   }
   try {
     const { since, until } = await siteStatsWindow(now);
     const data = await fetchSiteStats(since, until);
     return { ok: true, ...(await storeSiteStats(data)) };
   } catch (err) {
-    if (err instanceof SiteStatsNotDeployedError) return { ok: false, error: err.message, siteNotDeployed: true };
+    if (err instanceof SiteStatsNotDeployedError) {
+      return cronSkipped<SiteStatsResult>("off", "ожидание выката сайта", { ok: false, error: err.message, siteNotDeployed: true });
+    }
+    markCronTickFailed("Статистика сайта", err);
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
 }

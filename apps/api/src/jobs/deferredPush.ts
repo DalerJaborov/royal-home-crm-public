@@ -46,7 +46,7 @@ export const deferredPushJob: JobHandler<z.infer<typeof schema>> = {
   // короткая: смысл «в начале рабочего дня» теряется к обеду.
   backoff: (attempt) => Math.min(2 ** attempt, 8) * 60_000,
   async run(payload) {
-    await deliverPushToAgents(payload.agentIds, payload.payload as Parameters<typeof deliverPushToAgents>[1]);
+    await deliverPushToAgents(payload.agentIds, payload.payload as Parameters<typeof deliverPushToAgents>[1], { retryTransient: true });
   },
   async onGiveUp(payload) {
     await logSystemError(

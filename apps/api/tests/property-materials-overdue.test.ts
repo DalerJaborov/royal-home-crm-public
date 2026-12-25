@@ -4,7 +4,7 @@ import { waitFor, waitForSettled } from "./helpers/waitFor.js";
 const sendPushToAgents = vi.fn(async () => 1);
 vi.mock("../src/push.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/push.js")>()),
-  sendPushToAgents }));
+  sendPushToAgents, sendDevicePushToAgents: sendPushToAgents }));
 // Пуш руководству теперь идёт через общую очередь алармов (07.09.2026, часы
 // алармов) — тест не должен плавать в зависимости от часа реального прогона.
 vi.mock("../src/lib/workingHours.js", async (importOriginal) => ({

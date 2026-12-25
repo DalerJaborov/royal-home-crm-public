@@ -146,9 +146,9 @@ function endpointHost(endpoint: string): string {
  * где по факту отправки ставится отметка «предупреждали»: без ключей VAPID или без
  * единой подписки функция молча выходила, а вызывающий считал, что всё отправлено.
  */
-async function deliverToSubscriptions(subs: PushSubscriptionRow[], payload: PushPayload): Promise<number> {
+async function deliverToSubscriptions(subs: PushSubscriptionRow[], payload: PushPayload, retryTransient = false): Promise<number> {
   if (subs.length === 0) return 0;
-  return deliverBodyToSubscriptions(subs, fitWireBody(wirePayload(payload)));
+  return deliverBodyToSubscriptions(subs, fitWireBody(wirePayload(payload)), retryTransient);
 }
 
 /**
@@ -164,7 +164,8 @@ export async function sendLoginCodePush(subs: PushSubscriptionRow[], wire: Recor
   return deliverBodyToSubscriptions(subs, JSON.stringify(wire));
 }
 
-async function deliverBodyToSubscriptions(subs: PushSubscriptionRow[], body: string): Promise<number> {
+async function deliverBodyToSubscriptions(subs: PushSubscriptionRow[], body: string, retryTransient = false): Promise<number> {
+  let transient = false;
 
   const results = await Promise.all(
     subs.map(async (sub) => {
@@ -173,6 +174,7 @@ async function deliverBodyToSubscriptions(subs: PushSubscriptionRow[], body: str
         return 1;
       } catch (err) {
         const statusCode = (err as { statusCode?: number }).statusCode;
+        if (!statusCode || statusCode === 408 || statusCode === 429 || statusCode >= 500) transient = true;
         if (statusCode === 404 || statusCode === 410) {
           await prisma.pushSubscription.delete({ where: { id: sub.id } }).catch(() => {});
         } else {
@@ -198,7 +200,9 @@ async function deliverBodyToSubscriptions(subs: PushSubscriptionRow[], body: str
       }
     })
   );
-  return results.reduce<number>((sum, n) => sum + n, 0);
+  const delivered = results.reduce<number>((sum, n) => sum + n, 0);
+  if (retryTransient && !delivered && transient) throw new Error("Пуш-сервис временно недоступен");
+  return delivered;
 }
 
 /**
@@ -397,7 +401,7 @@ async function sendPushToAgentsSameText(agentIds: string[], payload: PushPayload
  * Снаружи этого модуля звать напрямую нельзя ничему, кроме того обработчика:
  * иначе пуш пройдёт мимо и ленты, и тихих часов.
  */
-export async function deliverPushToAgents(agentIds: string[], payload: PushPayload): Promise<number> {
+export async function deliverPushToAgents(agentIds: string[], payload: PushPayload, options?: { retryTransient: boolean }): Promise<number> {
   agentIds = await filterInvestigationRecipients(agentIds, payload);
   if (!configured || agentIds.length === 0) return 0;
   // Только действующим сотрудникам (23.09.2026): отключённому уволенному на
@@ -408,7 +412,7 @@ export async function deliverPushToAgents(agentIds: string[], payload: PushPaylo
     include: { agent: { select: { pushMuted: true, pushDisabled: true } } },
   });
   const allowed = subs.filter((sub) => !sub.agent.pushDisabled && !isMuted(payload, sub.agent.pushMuted));
-  return deliverToSubscriptions(allowed, payload);
+  return deliverToSubscriptions(allowed, payload, options?.retryTransient);
 }
 
 /**

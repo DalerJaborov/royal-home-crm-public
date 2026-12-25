@@ -7,8 +7,9 @@ import {
   type Role,
 } from "@royal-home/shared";
 import { prisma } from "../db.js";
-import { sendDevicePushToAgents, sendPushToAgents } from "../push.js";
-import { createNotifications } from "./notifications.js";
+import { sendDevicePushToAgents } from "../push.js";
+import { publishNotificationNew } from "./livePublish.js";
+import { createNotificationsStrict } from "./notifications.js";
 import { isQuietHour, quietDecision, quietHoursDisabledByEnv, quietHoursEndAfter } from "./pushQuietHours.js";
 import { isWithinAlarmHours, isWithinWorkingHours } from "./workingHours.js";
 import { findAgentsWithPermission } from "./recipients.js";
@@ -195,11 +196,12 @@ async function deliverByTelegram(item: QueueRow, recipients: string[], sendTeleg
 }
 
 /** Срочная строка: дойти до человека или честно остаться в очереди. true: дошла. */
-async function deliverUrgent(item: QueueRow, recipients: string[], push: (agentId: string) => Promise<number>, now: Date, sendTelegram: AlarmTelegramSender | null): Promise<boolean> {
+async function deliverUrgent(item: QueueRow, recipients: string[], push: (agentId: string) => Promise<number>, clock: () => Date, sendTelegram: AlarmTelegramSender | null): Promise<boolean> {
   // Захват: пока эта отправка идёт, второй проход (или второй процесс) строку не возьмёт.
+  const lease = new Date(clock().getTime() + DELIVERY_CLAIM_MS);
   const claimed = await prisma.pendingDirectorAlert.updateMany({
     where: { id: item.id, sentAt: null, nextPushAt: item.nextPushAt },
-    data: { nextPushAt: new Date(now.getTime() + DELIVERY_CLAIM_MS), feedAt: item.feedAt ?? now },
+    data: { nextPushAt: lease },
   });
   if (claimed.count === 0) return false;
   /**
@@ -211,8 +213,11 @@ async function deliverUrgent(item: QueueRow, recipients: string[], push: (agentI
   const waiting = () => recipients.filter((id) => !delivered.has(id));
   const directors = (await prisma.agent.findMany({ where: { id: { in: recipients }, role: "DIRECTOR", isActive: true }, select: { id: true } })).map((a) => a.id);
   const done = () => (directors.length > 0 ? directors : recipients).some((id) => delivered.has(id));
-  const close = (deliveredVia: string) =>
-    prisma.pendingDirectorAlert.update({ where: { id: item.id }, data: { sentAt: now, deliveredVia, deliveredAgentIds: [...delivered] } });
+  const owner = { id: item.id, sentAt: null, nextPushAt: lease };
+  const close = async (deliveredVia: string) =>
+    (await prisma.pendingDirectorAlert.updateMany({
+      where: owner, data: { sentAt: clock(), deliveredVia, deliveredAgentIds: [...delivered] },
+    })).count === 1;
 
   await Promise.all(
     waiting().map(async (id) => {
@@ -224,15 +229,14 @@ async function deliverUrgent(item: QueueRow, recipients: string[], push: (agentI
     })
   );
   if (done()) {
-    await close("push");
-    return true;
+    return close("push");
   }
   const attempts = item.pushAttempts + 1;
   if (attempts >= TELEGRAM_AFTER_ATTEMPTS && sendTelegram) {
+    if (!(await prisma.pendingDirectorAlert.findFirst({ where: owner, select: { id: true } }))) return false;
     for (const id of await deliverByTelegram(item, waiting(), sendTelegram)) delivered.add(id);
     if (done()) {
-      await close("telegram");
-      return true;
+      return close("telegram");
     }
   }
   if (attempts >= TELEGRAM_AFTER_ATTEMPTS) {
@@ -242,9 +246,10 @@ async function deliverUrgent(item: QueueRow, recipients: string[], push: (agentI
       { dedupKey: "director-alert-undelivered" }
     );
   }
+  const now = clock();
   const giveUp = now.getTime() - item.createdAt.getTime() > FAILED_ROW_GIVE_UP_MS;
-  await prisma.pendingDirectorAlert.update({
-    where: { id: item.id },
+  await prisma.pendingDirectorAlert.updateMany({
+    where: owner,
     data: {
       pushAttempts: attempts,
       deliveredAgentIds: [...delivered],
@@ -271,6 +276,8 @@ async function deliverUrgent(item: QueueRow, recipients: string[], push: (agentI
  * Возвращает число строк, по которым ушёл пуш.
  */
 export async function flushDirectorAlertQueue(now: Date = new Date(), sendTelegram: AlarmTelegramSender | null = null): Promise<number> {
+  const startedAt = Date.now();
+  const clock = () => new Date(now.getTime() + (Date.now() - startedAt));
   const inWindow = await isWithinAlarmHours(now);
 
   const pending = await prisma.pendingDirectorAlert.findMany({
@@ -355,13 +362,12 @@ export async function flushDirectorAlertQueue(now: Date = new Date(), sendTelegr
   // Ночь (lib/pushQuietHours.ts): срочная не звонит и ждёт 08:00 в этой же очереди, а не отдельным заданием: иначе итог
   // утреннего звонка никто бы не проверил. Часы раздачи спрашиваем у базы только ночью, как и транспорт.
   const workdayOpen = !quietHoursDisabledByEnv() && isQuietHour(now) ? await isWithinWorkingHours(now) : false;
-  const startedAt = Date.now();
   let sent = 0;
   for (const item of pending) {
+    const available = { id: item.id, sentAt: null, nextPushAt: item.nextPushAt };
     try {
-      if (item.urgent && item.feedAt && Date.now() - startedAt > DELIVERY_BUDGET_MS) continue;
       if (item.urgent && (await supersededByNewer(item))) {
-        await prisma.pendingDirectorAlert.update({ where: { id: item.id }, data: { sentAt: now, deliveredVia: "superseded" } });
+        await prisma.pendingDirectorAlert.updateMany({ where: available, data: { sentAt: now, deliveredVia: "superseded" } });
         continue;
       }
       const { resolved, filtered: recipients } = await resolveRecipients(item);
@@ -370,11 +376,11 @@ export async function flushDirectorAlertQueue(now: Date = new Date(), sendTelegr
         // получателя, но не дольше FAILED_ROW_GIVE_UP_MS, иначе строки копились бы
         // и забивали выборку в 200 штук.
         if (now.getTime() - item.createdAt.getTime() > FAILED_ROW_GIVE_UP_MS) {
-          await prisma.pendingDirectorAlert.update({ where: { id: item.id }, data: { sentAt: now, ...(item.urgent ? { deliveredVia: "none" } : {}) } });
+          await prisma.pendingDirectorAlert.updateMany({ where: available, data: { sentAt: now, ...(item.urgent ? { deliveredVia: "none" } : {}) } });
         }
         continue;
       }
-      let pushNow = item.urgent ? !item.nextPushAt || item.nextPushAt.getTime() <= now.getTime() : inWindow;
+      const pushNow = item.urgent ? !item.nextPushAt || item.nextPushAt.getTime() <= now.getTime() : inWindow;
       let holdUntil: Date | null = null;
       if (recipients.length > 0) {
         // Лента (Notification.kind) принимает любую строку — исторически сюда
@@ -385,34 +391,27 @@ export async function flushDirectorAlertQueue(now: Date = new Date(), sendTelegr
         // безопасный запасной вариант "oversight", если пришло что-то чужое —
         // это семейство алармов и так «контроль руководителя» по смыслу.
         const pushKind = isPushKind(item.kind) ? item.kind : "oversight";
-        // ВАЖНО: sendPushToAgents САМА пишет в ленту тем же payload (см.
-        // push.ts:212-221, void createNotifications внутри, ровно тот же приём,
-        // что и у остальных алармов CRM: явный await ниже — чтобы тесты видели
-        // Notification сразу, а вызов sendPushToAgents всё равно допишет её
-        // же строку вторым проходом). БЕЗ TAG это было бы не «лишний count»,
-        // а ДВЕ РАЗНЫЕ СТРОКИ (без tag createNotifications всегда вставляет
-        // новую, upsertByTag не при делах) — часть исторических вызовов,
-        // например lib/financeAutomation.ts, tag никогда не задавала. Поэтому
-        // здесь ГАРАНТИРУЕМ tag сами (id строки очереди, если вызывающий код
-        // свой не передал) — тогда оба прохода бьют в один и тот же
-        // (agentId, tag) и upsertByTag схлопывает их в одну строку.
         const tag = item.tag ?? `director-alert-${item.id}`;
         if (!item.feedAt) {
-          await createNotifications(recipients, {
-            kind: item.kind ?? "oversight",
-            // Уровень пролежал в очереди вместе с алармом: разбор ночного
-            // накопления не имеет права понизить срочность до умолчания.
-            level: notificationLevelOf(item.kind, item.level),
-            title: item.title,
-            body: item.body,
-            url: item.url,
-            tag,
+          // 25.12.2026. Отметка и колокольчик фиксируются вместе, в том числе при закрытии эпизода.
+          const written = await prisma.$transaction(async (tx) => {
+            const claimed = await tx.pendingDirectorAlert.updateMany({
+              where: { ...available, feedAt: null }, data: { feedAt: clock() },
+            });
+            if (!claimed.count) return false;
+            await createNotificationsStrict(recipients, {
+              kind: item.kind ?? "oversight",
+              level: notificationLevelOf(item.kind, item.level),
+              title: item.title, body: item.body, url: item.url, tag,
+            }, tx);
+            return true;
           });
+          if (!written) continue;
+          publishNotificationNew(recipients);
         }
         if (pushNow) {
           const payload = {
             kind: pushKind,
-            // Тот же уровень и в проходе ленты, который делает сам sendPushToAgents.
             level: notificationLevelOf(item.kind, item.level),
             title: item.title,
             body: item.body,
@@ -420,27 +419,24 @@ export async function flushDirectorAlertQueue(now: Date = new Date(), sendTelegr
             tag,
             ...(item.realtime ? { realtime: true } : {}),
           };
-          // Колокольчик записан в ЭТОТ проход — прежний путь (лента + пуш одним вызовом).
-          // Записан раньше, вне окна, — только звонок: иначе прочитанная вечером строка
-          // утром снова стала бы непрочитанной с «повтором» (см. sendDevicePushToAgents).
-          const push = (to: string[]) => (item.feedAt ? sendDevicePushToAgents(to, payload) : sendPushToAgents(to, payload));
+          const push = (to: string[]) => sendDevicePushToAgents(to, payload);
           const quiet = item.urgent ? quietDecision(payload, now, workdayOpen) : "send";
           if (item.urgent && quiet === "send") {
-            if (await deliverUrgent(item, recipients, (id) => push([id]), now, sendTelegram)) sent++;
+            if (Date.now() - startedAt >= DELIVERY_BUDGET_MS) continue;
+            if (await deliverUrgent(item, recipients, (id) => push([id]), clock, sendTelegram)) sent++;
             continue; // строку уже закрыл или отложил deliverUrgent
           }
           if (quiet === "drop") {
             // К утру теряет смысл: остаётся колокольчик (то же решение, что у транспорта).
-            await prisma.pendingDirectorAlert.update({ where: { id: item.id }, data: { feedAt: item.feedAt ?? now, sentAt: now, deliveredVia: "bell" } });
+            await prisma.pendingDirectorAlert.updateMany({ where: available, data: { sentAt: clock(), deliveredVia: "bell" } });
             continue;
           }
           if (quiet === "defer") {
-            pushNow = false;
             holdUntil = quietHoursEndAfter(now);
           } else {
             // «К сведению»: один звонок без повторов. Строку закрываем ДО отправки: проход, наложившийся на
             // зависший (overlapSafe в cron.ts), второй раз её не пошлёт.
-            const own = await prisma.pendingDirectorAlert.updateMany({ where: { id: item.id, sentAt: null }, data: { feedAt: item.feedAt ?? now, sentAt: now } });
+            const own = await prisma.pendingDirectorAlert.updateMany({ where: { id: item.id, sentAt: null }, data: { sentAt: clock() } });
             if (own.count > 0) {
               void push(recipients).catch((err) => console.error("[directorAlertQueue] push:", err));
               sent++;
@@ -451,10 +447,11 @@ export async function flushDirectorAlertQueue(now: Date = new Date(), sendTelegr
       }
       // Колокольчик записан (или писать некому, кроме исключённого) — второй раз не пишем.
       // Пуш ждёт окна — строка остаётся в очереди с sentAt: null.
-      await prisma.pendingDirectorAlert.update({
-        where: { id: item.id },
-        data: pushNow ? { feedAt: item.feedAt ?? now, sentAt: now } : { feedAt: item.feedAt ?? now, ...(holdUntil ? { nextPushAt: holdUntil } : {}) },
-      });
+      if (holdUntil || !recipients.length) {
+        await prisma.pendingDirectorAlert.updateMany({
+          where: available, data: holdUntil ? { nextPushAt: holdUntil } : { sentAt: clock() },
+        });
+      }
     } catch (err) {
       console.error("[directorAlertQueue] доставка строки очереди:", err);
       // Свежую строку оставляем в очереди: временный отказ БД не должен молча терять
@@ -463,7 +460,7 @@ export async function flushDirectorAlertQueue(now: Date = new Date(), sendTelegr
       // поломанная запись (например неожиданное значение в recipientRoles)
       // блокировала бы себя же на каждом проходе очереди навсегда, засоряя журнал.
       if (now.getTime() - item.createdAt.getTime() > FAILED_ROW_GIVE_UP_MS) {
-        await prisma.pendingDirectorAlert.update({ where: { id: item.id }, data: { sentAt: now, ...(item.urgent ? { deliveredVia: "none" } : {}) } }).catch(() => {});
+        await prisma.pendingDirectorAlert.updateMany({ where: available, data: { sentAt: now, ...(item.urgent ? { deliveredVia: "none" } : {}) } }).catch(() => {});
       }
     }
   }

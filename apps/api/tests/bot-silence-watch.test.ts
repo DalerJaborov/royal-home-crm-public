@@ -376,6 +376,7 @@ describe("runBotSilenceWatchTick: на базе", () => {
     expect(await runBotSilenceWatchTick(at(7 * 60 * MIN))).toEqual({ action: "close", alerted: false });
     expect((await prisma.botSilenceIncident.findUniqueOrThrow({ where: { id: incident.id } })).recoveredAt).not.toBeNull();
     expect(await alertsOf(`bot-silence-ok-${incident.id}`)).toHaveLength(0);
+    expect((await alertsOf(`bot-silence-${incident.id}`))[0].deliveredVia).toBe("resolved");
   });
 
   it("рубильник сторожа выключен — сторож молчит", async () => {
@@ -416,6 +417,29 @@ describe("runBotSilenceWatchTick: на базе", () => {
       await botAnswered("INSTAGRAM", -70 * MIN);
       for (const ms of [-30, -25, -20]) await waitingChat({ waitMs: ms * MIN, heldCode: "round_limit" });
     }
+
+    it("восстановление гасит колокольчик и повтор старой тревоги", async () => {
+      const { flushDirectorAlertQueue } = await import("../src/lib/directorAlertQueue.js");
+      const push = vi.spyOn(await import("../src/push.js"), "sendDevicePushToAgents").mockResolvedValue(0);
+      await silentChannel();
+      await runBotSilenceWatchTick(T);
+      const { id } = await openIncident();
+      const tag = `bot-silence-${id}`;
+      try {
+        await flushDirectorAlertQueue(T);
+        expect((await alertsOf(tag))[0]).toMatchObject({ sentAt: null, pushAttempts: 1 });
+        await botAnswered("INSTAGRAM", 3 * MIN);
+        expect((await runBotSilenceWatchTick(at(5 * MIN))).action).toBe("recover");
+        push.mockClear().mockResolvedValue(1);
+        await flushDirectorAlertQueue(at(6 * MIN));
+        expect(push.mock.calls.some(([, p]) => p.tag === tag)).toBe(false);
+        expect((await alertsOf(tag))[0].deliveredVia).toBe("resolved");
+        expect(await prisma.notification.findFirst({ where: { tag, agentId: agentIds[0] } })).toMatchObject({ read: true, retiredAt: at(5 * MIN) });
+      } finally {
+        push.mockRestore();
+        await prisma.notification.deleteMany({ where: { tag: { in: [tag, `bot-silence-ok-${id}`] } } });
+      }
+    });
 
     it("открытие эпизода: тот же текст директору и администратору, не руководителю и не агенту, не без Telegram и не выключенному", async () => {
       await silentChannel();

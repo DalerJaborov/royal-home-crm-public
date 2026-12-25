@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 const sendPushToAgent = vi.fn(async () => 1);
 vi.mock("../src/push.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/push.js")>()),
-  sendPushToAgent, sendPushToAgents: sendPushToAgent }));
+  sendPushToAgent, sendPushToAgents: sendPushToAgent, sendDevicePushToAgents: sendPushToAgent }));
 // По умолчанию (крон) уведомление уходит в очередь алармов (07.09.2026) —
 // тест не должен плавать в зависимости от часа реального прогона.
 vi.mock("../src/lib/workingHours.js", async (importOriginal) => ({

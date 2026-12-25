@@ -113,11 +113,7 @@ const KEEP_DONE_DAYS = 7;
 const UNKNOWN_TYPE_DELAY_MS = 10 * 60_000;
 
 export async function claimBatch(): Promise<BackgroundJob[]> {
-  // Подбор зависшего RUNNING СЧИТАЕТСЯ попыткой (аудит №4): джоб, роняющий сам
-  // процесс (OOM на ffmpeg), не доходит до catch и раньше ретраился вечно —
-  // каждые 15 минут новый захват, maxAttempts не наступал никогда. Теперь такой
-  // захват доращивает attempts, и runOne отправит перебравшего в GIVEN_UP.
-  //
+  // 25.12.2026. У старых захватов старт неизвестен, считаем попытку во избежание дубля.
   // dedupeKey ЖИВЁТ ДО КОНЦА ЛЕСТНИЦЫ ПОПЫТОК (13.09.2026, задание docs/TASKS.md
   // строка 273), а не снимается на первом захвате. Раньше ключ обнулялся здесь
   // же, при переходе в RUNNING — и у заданий с долгой лестницей (ai-reply-retry:
@@ -154,7 +150,8 @@ export async function claimBatch(): Promise<BackgroundJob[]> {
       FOR UPDATE SKIP LOCKED
     )
     UPDATE "BackgroundJob" SET status = 'RUNNING', "lockedAt" = now(), "lockedBy" = ${hostname()}, "updatedAt" = now(),
-      attempts = attempts + (CASE WHEN status = 'RUNNING' THEN 1 ELSE 0 END)
+      attempts = attempts + (CASE WHEN status = 'RUNNING' AND "attemptStarted" IS NOT FALSE THEN 1 ELSE 0 END),
+      "attemptStarted" = false
     WHERE id IN (
       SELECT id FROM heavy UNION ALL SELECT id FROM light
     )
@@ -196,7 +193,7 @@ async function writeJobOutcome(
   coalesceLatest?: boolean,
 ): Promise<boolean> {
   if (!coalesceLatest) {
-    await prisma.backgroundJob.update({ where: { id: job.id }, data });
+    await prisma.backgroundJob.update({ where: activeLease(job), data });
     return true;
   }
   const lease = activeLease(job);
@@ -237,8 +234,8 @@ async function recordOutcome(
     try {
       return await writeJobOutcome(job, data, coalesceLatest);
     } catch (err) {
-      // Строки уже нет: записывать некуда, и это не сбой базы.
-      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2025") return true;
+      // 25.12.2026. Строка удалена или аренда уже у другого исполнителя.
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2025") return false;
       if (i >= OUTCOME_RETRY_DELAYS_MS.length) throw err;
       await new Promise((resolve) => setTimeout(resolve, OUTCOME_RETRY_DELAYS_MS[i]));
     }
@@ -292,22 +289,13 @@ async function runOne(job: BackgroundJob): Promise<void> {
     await closeDoneUnrecorded(done);
     return;
   }
-  if (jobHandlerOf(job.type)?.coalesceLatest) {
-    // Re-read the desired payload before starting, and never refresh a replaced lease.
-    const [refreshed] = await prisma.backgroundJob.updateManyAndReturn({
-      where: activeLease(job),
-      data: { lockedAt: new Date() },
-    });
-    if (!refreshed) return;
-    job = refreshed;
-  }
   return withInvestigationPrivacy(await isPrivateBackgroundJob(job).catch(() => true), () => runOneInContext(job));
 }
 async function runOneInContext(job: BackgroundJob): Promise<void> {
   const handler = jobHandlerOf(job.type);
   if (!handler) {
     await prisma.backgroundJob.update({
-      where: { id: job.id },
+      where: activeLease(job),
       data: { status: "PENDING", runAt: new Date(Date.now() + UNKNOWN_TYPE_DELAY_MS), lockedAt: null, lockedBy: null },
     });
     return;
@@ -341,12 +329,18 @@ async function runOneInContext(job: BackgroundJob): Promise<void> {
     }, handler.coalesceLatest);
     return;
   }
-  // Свежий лизинг перед стартом: партия исполняется последовательно, и джоб в
-  // хвосте мог прождать дольше STUCK_RUNNING_MIN — без обновления lockedAt его
-  // «подобрал» бы следующий тик, пока этот только начинает.
-  if (!handler.coalesceLatest) {
-    await prisma.backgroundJob.update({ where: { id: job.id }, data: { lockedAt: new Date() } }).catch(() => {});
-  }
+  // 25.12.2026. Без сохранённого старта под своей арендой обработчик запускать нельзя.
+  const [started] = await prisma.backgroundJob.updateManyAndReturn({
+    where: { ...activeLease(job), attemptStarted: false },
+    data: { lockedAt: new Date(), attemptStarted: true },
+  });
+  if (!started) return;
+  // 25.12.2026. Пока ждали, новая ревизия могла стать приватной.
+  const privateRevision = !!handler.coalesceLatest && await isPrivateBackgroundJob(started).catch(() => true);
+  return withInvestigationPrivacy(privateRevision, () => runStarted(started, handler));
+}
+
+async function runStarted(job: BackgroundJob, handler: NonNullable<ReturnType<typeof jobHandlerOf>>): Promise<void> {
   let done = false;
   try {
     const payload = handler.schema.parse(job.payload);
@@ -437,11 +431,12 @@ export async function runCustomerJobsTick(lane: CustomerJobLane): Promise<number
             OR (status = 'RUNNING' AND "lockedAt" < now() - make_interval(mins => ${STUCK_RUNNING_MIN}::int)))
         ORDER BY "runAt", id LIMIT 1 FOR UPDATE SKIP LOCKED
       ) UPDATE "BackgroundJob" AS job SET status = 'RUNNING', "lockedAt" = now(), "lockedBy" = ${hostname()}, "updatedAt" = now(),
-        attempts = job.attempts + (CASE WHEN job.status = 'RUNNING' THEN 1 ELSE 0 END)
+        attempts = job.attempts + (CASE WHEN job.status = 'RUNNING' AND job."attemptStarted" IS NOT FALSE THEN 1 ELSE 0 END),
+        "attemptStarted" = false
       FROM chosen WHERE job.id = chosen.id RETURNING job.*`;
     if (!job) return 0;
     if (stopping) {
-      await prisma.backgroundJob.updateMany({ where: { id: job.id, status: "RUNNING" },
+      await prisma.backgroundJob.updateMany({ where: activeLease(job),
         data: { status: "PENDING", lockedAt: null, lockedBy: null } });
       return 0;
     }
@@ -466,7 +461,7 @@ export async function runBackgroundJobsTick(): Promise<number> {
     // минуту), а не подбор зависших через пятнадцать.
     await prisma.backgroundJob
       .updateMany({
-        where: { id: { in: postponed.map((j) => j.id) } },
+        where: { OR: postponed.map(activeLease) },
         data: { status: "PENDING", lockedAt: null, lockedBy: null },
       })
       .catch((err) => console.error("[jobs] возврат тяжёлых заданий:", err instanceof Error ? err.message : err));
@@ -491,7 +486,7 @@ export async function runBackgroundJobsTick(): Promise<number> {
         const rest = batch.slice(index);
         await prisma.backgroundJob
           .updateMany({
-            where: { id: { in: rest.map((j) => j.id) }, status: "RUNNING" },
+            where: { OR: rest.map(activeLease) },
             data: { status: "PENDING", lockedAt: null, lockedBy: null },
           })
           .catch((err) =>

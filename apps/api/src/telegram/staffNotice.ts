@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { ALWAYS_ON_KINDS, PUSH_KINDS, isMutablePushKind, type PushKind } from "@royal-home/shared";
 import { Prisma } from "../generated/prisma/client.js";
 import { prisma } from "../db.js";
@@ -127,19 +128,13 @@ export async function sendStaffNotice(input: StaffNoticeInput): Promise<StaffNot
   const pages = rawPages.map((p) => maskPhonesInHtmlForViewer(p, view));
   const rows = (input.buttons ?? []).map((row) => row.map((b) => ({ ...b, text: maskPhonesForViewer(b.text, view) })));
   if (isMutablePushKind(input.kind)) rows.push(muteButton(input.kind));
+  let lastId: number | null = null;
   try {
-    let lastId: number | null = null;
     if (input.deliver) lastId = messageIdOf(await input.deliver(chatId, rows, (text) => maskPhonesInHtmlForViewer(text, view)));
     else for (const [i, page] of pages.entries()) {
       const last = i === pages.length - 1;
       lastId = messageIdOf(await sendHtmlMessage(chatId, page, undefined, last && rows.length ? rows : undefined));
     }
-    if (keys.length) {
-      await attachNoticeMessage(keys, chatId, lastId);
-    } else {
-      await prisma.staffNotice.create({ data: { agentId: input.agentId, kind: input.kind, chatId, messageId: lastId ?? 0, subject: input.subject } });
-    }
-    return "sent";
   } catch (err) {
     await releaseNoticeKeys(keys).catch(() => undefined);
     void logSystemError("telegram", `Сообщение помощницы (${input.kind}) не доставлено: ${describeError(err)}`, {
@@ -147,6 +142,21 @@ export async function sendStaffNotice(input: StaffNoticeInput): Promise<StaffNot
     });
     return "failed";
   }
+
+  // 25.12.2026. После отправки повторяем только запись квитанции, ключ не освобождаем.
+  const receipt = { id: randomUUID(), agentId: input.agentId, kind: input.kind, chatId, messageId: lastId ?? 0, subject: input.subject };
+  const saveReceipt = async () => {
+    if (keys.length) await attachNoticeMessage(keys, chatId, lastId);
+    else await prisma.staffNotice.create({ data: receipt });
+  };
+  try {
+    await saveReceipt().catch(saveReceipt);
+  } catch (err) {
+    void logSystemError("telegram", `Не записана квитанция Telegram (${input.kind}): ${describeError(err)}`, {
+      dedupKey: `staff-notice-receipt:${input.kind}`,
+    });
+  }
+  return "sent";
 }
 
 /** Журнал рассылок хранится 90 дней: дальше ни «ответом на сообщение», ни ключ повода не нужны. */
