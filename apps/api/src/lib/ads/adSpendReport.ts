@@ -1,6 +1,6 @@
 import type { AdPlatform } from "../../generated/prisma/client.js";
 import { prisma } from "../../db.js";
-import { dushanbeWallClock } from "../dushanbeTime.js";
+import { dushanbeDateString, dushanbeWallClock } from "../dushanbeTime.js";
 import { adSpendToTjsCents, centsToTjs, fromCents, loadMoneyContext, toCents, type MoneyContext } from "../money.js";
 import type { AdSpendSharedAds } from "@royal-home/shared";
 import { adsOfPropertiesWhere, allocateCents, loadAdAllocations } from "./adAllocation.js";
@@ -103,8 +103,20 @@ function monthBounds(month: string): { from: Date; to: Date } {
  *  переключатель периода на все вкладки, и «по объектам» слушается его же. */
 export type AdSpendRange = string | { from: Date; to: Date };
 
+/**
+ * Колонка дня — DATE, время база отбрасывает (25.12.2026). Начало суток Душанбе это 19:00 UTC накануне,
+ * поэтому граница-момент молча добавляла к отчёту вчерашний день: Шабнам назвала «за сегодня» сумму двух
+ * дней. Любая граница сводится к своему дню по Душанбе; полночь UTC (так шлют экраны) остаётся собой.
+ */
+const spendDay = (at: Date): Date => new Date(`${dushanbeDateString(at)}T00:00:00.000Z`);
+
 function rangeBounds(range: AdSpendRange): { from: Date; to: Date } {
-  return typeof range === "string" ? monthBounds(range) : range;
+  return typeof range === "string" ? monthBounds(range) : { from: spendDay(range.from), to: spendDay(range.to) };
+}
+
+/** Последние N дней вместе с сегодняшним: 1 — только сегодня. */
+export function adSpendLastDays(days: number, now: Date = new Date()): { from: Date; to: Date } {
+  return { from: spendDay(new Date(now.getTime() - (days - 1) * 86_400_000)), to: spendDay(now) };
 }
 
 /** «YYYY-MM» дня — под этим ключом кэшируется ИИ-разбор. */
