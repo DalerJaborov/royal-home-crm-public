@@ -16,10 +16,10 @@
   "paths": 835,
   "cron": 176,
   "jobs": 40,
-  "conditions": 4815,
-  "untranslatedUnique": 600,
-  "untranslatedTotal": 749,
-  "partialUnique": 1279,
+  "conditions": 4838,
+  "untranslatedUnique": 601,
+  "untranslatedTotal": 750,
+  "partialUnique": 1284,
   "translatedShare": 84
  },
  "untranslated": [
@@ -45,6 +45,7 @@
   "!(await automationSwitchOn(\"shabnamVideoStatsSnapshotEnabled\"))",
   "!(await automationSwitchOn(\"trashReturnOnMessageEnabled\").catch(() => true))",
   "!(await automationSwitchOn(\"welcomeChainEnabled\"))",
+  "!(await callbackDialAllowed(c))",
   "!(await claimNotice(key))",
   "!(await claimRun(id))",
   "!(await deleteNarrationMusicTrack(id.data))",
@@ -415,6 +416,7 @@
   "expires - Date.now() > REFRESH_BEFORE_EXPIRY_MS",
   "expiresAt - Date.now() > THREADS_REFRESH_BEFORE_EXPIRY_MS",
   "f.installation.id === row.endpointScopeId && f.source.id === row.originalNativeId && f.sourceRevision === row…",
+  "failing && (await coveredByOwnAlarm(name))",
   "feed.lastLines.some((line) => liveTopicBlocked(line))",
   "fieldChanges.length > 0 && (data.status === undefined || data.status === existing.status)",
   "finalStatus !== \"INTERVIEW\" || !finalAt || finalAt.getTime() <= Date.now()",
@@ -573,7 +575,6 @@
   "shootingDate > new Date(cutoff.getTime() - downMs)",
   "shouldCountOwnerReportView(link.id)",
   "shown !== existing.fullName && parsed.data.fullName.trim() === shown.trim()",
-  "silent && alertedAt > lastSeen && now - alertedAt < REALERT_MS",
   "skipPassiveTelegramUpdate(update)",
   "skipped[0]?.reason === \"calling\"",
   "skipped[0]?.reason === \"not_found\"",
@@ -70181,6 +70182,12 @@
          "c": []
         },
         {
+         "t": "если size больше 0",
+         "k": "if",
+         "a": [],
+         "c": []
+        },
+        {
          "t": "если postponed количество больше 0",
          "k": "if",
          "a": [],
@@ -71058,8 +71065,8 @@
          "c": []
         },
         {
-         "t": "внутри этого шага",
-         "k": "do",
+         "t": "и так по каждому",
+         "k": "loop",
          "a": [],
          "c": [
           {
@@ -71068,14 +71075,23 @@
            "a": [],
            "c": [],
            "more": true
+          },
+          {
+           "t": "если это чужой телефон",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "если !(await callbackDialAllowed(c))",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "raw": "!(await callbackDialAllowed(c))",
+           "more": true
           }
          ]
-        },
-        {
-         "t": "если нет: oldest",
-         "k": "if",
-         "a": [],
-         "c": []
         }
        ]
       },
@@ -74501,40 +74517,75 @@
          "a": [],
          "c": [
           {
-           "t": "если нет: молчащие и нет: unfinished",
+           "t": "если нет: молчащие и нет: unfinished и есть последний ошибка и started at больше получилось at и нет: последний skip причина",
            "k": "if",
            "a": [],
            "c": [],
            "more": true
           },
           {
-           "t": "если silent && alertedAt > lastSeen && now - alertedAt < REALERT_MS",
+           "t": "если нет: молчащие и нет: unfinished и нет: failing",
            "k": "if",
            "a": [],
            "c": [],
-           "raw": "silent && alertedAt > lastSeen && now - alertedAt < REALERT_MS",
            "more": true
           },
           {
-           "t": "если есть unfinished и разосланных тревог at больше started at",
+           "t": "если failing && (await coveredByOwnAlarm(name))",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "raw": "failing && (await coveredByOwnAlarm(name))",
+           "more": true
+          }
+         ]
+        },
+        {
+         "t": "если open количество больше сводка over",
+         "k": "if",
+         "a": [],
+         "c": [
+          {
+           "t": "если open due количество больше 0",
            "k": "if",
            "a": [],
            "c": [],
            "more": true
-          },
+          }
+         ]
+        },
+        {
+         "t": "иначе",
+         "k": "else",
+         "a": [],
+         "c": [
+          {
+           "t": "и так по каждому",
+           "k": "loop",
+           "a": [],
+           "c": [],
+           "more": true
+          }
+         ]
+        },
+        {
+         "t": "и так по каждому",
+         "k": "loop",
+         "a": [],
+         "c": [
           {
            "t": "запись в журнал ошибок",
            "k": "do",
            "a": [],
            "c": []
-          },
-          {
-           "t": "если нет: private cron",
-           "k": "if",
-           "a": [],
-           "c": [],
-           "more": true
-          },
+          }
+         ]
+        },
+        {
+         "t": "если told количество больше 0",
+         "k": "if",
+         "a": [],
+         "c": [
           {
            "t": "меняет: cron heartbeat",
            "k": "do",
@@ -74542,6 +74593,12 @@
            "c": []
           }
          ]
+        },
+        {
+         "t": "если resolved больше 0 и open количество — «0»",
+         "k": "if",
+         "a": [],
+         "c": []
         }
        ]
       },
@@ -77121,8 +77178,29 @@
        ]
       },
       {
-       "t": "если есть ответ и нет: завершить (ответ)",
+       "t": "если нет: ответ",
        "k": "if",
+       "a": [],
+       "c": [
+        {
+         "t": "внутри этого шага",
+         "k": "do",
+         "a": [],
+         "c": [
+          {
+           "t": "если есть tick",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "t": "иначе если нет: завершить (ответ)",
+       "k": "elseif",
        "a": [],
        "c": [
         {
@@ -77189,21 +77267,23 @@
        "raw": "inNightFullCrawlWindow()"
       },
       {
-       "t": "внутри этого шага",
-       "k": "do",
+       "t": "если есть failure",
+       "k": "if",
        "a": [],
        "c": [
         {
-         "t": "если есть идёт сейчас",
-         "k": "if",
+         "t": "внутри этого шага",
+         "k": "do",
          "a": [],
-         "c": []
-        },
-        {
-         "t": "пробует сделать",
-         "k": "try",
-         "a": [],
-         "c": []
+         "c": [
+          {
+           "t": "если есть tick",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          }
+         ]
         }
        ]
       }
@@ -77281,6 +77361,46 @@
          ]
         }
        ]
+      },
+      {
+       "t": "внутри этого шага",
+       "k": "do",
+       "a": [],
+       "c": [
+        {
+         "t": "если нет: цифры",
+         "k": "if",
+         "a": [],
+         "c": []
+        }
+       ]
+      },
+      {
+       "t": "если есть failure",
+       "k": "if",
+       "a": [],
+       "c": [
+        {
+         "t": "внутри этого шага",
+         "k": "do",
+         "a": [],
+         "c": [
+          {
+           "t": "если есть tick",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "t": "если есть stopped",
+       "k": "if",
+       "a": [],
+       "c": []
       }
      ]
     },
@@ -77341,8 +77461,29 @@
        ]
       },
       {
-       "t": "если есть ответ и нет: завершить",
+       "t": "если нет: ответ",
        "k": "if",
+       "a": [],
+       "c": [
+        {
+         "t": "внутри этого шага",
+         "k": "do",
+         "a": [],
+         "c": [
+          {
+           "t": "если есть tick",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "t": "иначе если нет: завершить",
+       "k": "elseif",
        "a": [],
        "c": [
         {
@@ -86569,11 +86710,17 @@
          "a": [],
          "c": [
           {
-           "t": "если есть enqueued",
+           "t": "если нет: enqueued",
            "k": "if",
            "a": [],
            "c": [],
            "more": true
+          },
+          {
+           "t": "меняет: клиент",
+           "k": "do",
+           "a": [],
+           "c": []
           }
          ]
         }

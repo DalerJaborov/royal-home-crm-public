@@ -7,6 +7,7 @@ import { buildAdSpendReport } from "../../../lib/ads/adSpendReport.js";
 import { dushanbeDateString, dushanbeDateTimeString } from "../../../lib/dushanbeTime.js";
 import { matchConfidence, platformName, type MatchReason } from "../../../lib/market/ownMatch.js";
 import { findOverpricedPropertiesCached } from "../../../lib/market/overpriced.js";
+import { staleDataNote } from "../../../lib/market/sourceFreshness.js";
 import { WEAK_CALL_SCORE } from "../../../lib/shabnamRoles/callCoach.js";
 import { compareMarket, type OwnerMethod } from "../../../lib/shabnamRoles/marketCompare.js";
 import { sendMarketCards } from "../../../lib/shabnamRoles/marketCards.js";
@@ -352,6 +353,7 @@ export const getMarketWatchTool: AssistantReadToolPlugin = {
         property: `${formatPropertyCode(i.shortId)} ${propertyTextFor(i.title, actor)}`,
         askingTjs: i.askingPriceTjs, marketTjs: i.estimatedPriceTjs, diffPercent: i.diffPercent, segment: i.basis, n: i.sampleSize,
       })),
+      ...(await staleDataNote()),
       note: "Цены объявлений, не сделок. Сегмент меньше 8 объявлений не сравниваем.",
     };
   },
@@ -436,7 +438,7 @@ export const compareMarketTool: AssistantReadToolPlugin = {
     if (sendCards && res.all.medianPerSqmTjs != null) {
       cards = (await sendMarketCards(actor.id, res).catch(() => false)) ? "Карточки отправлены в личку." : "Карточки отправить не вышло (нет Telegram или выключено).";
     }
-    return { ...res, cards, methodsHint: ((["flag", "crm", "strict"] as OwnerMethod[]).join(", ")) };
+    return { ...res, ...(await staleDataNote()), cards, methodsHint: ((["flag", "crm", "strict"] as OwnerMethod[]).join(", ")) };
   },
 };
 

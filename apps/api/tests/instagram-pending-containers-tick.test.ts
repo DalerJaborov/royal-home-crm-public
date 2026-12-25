@@ -101,7 +101,8 @@ beforeEach(() => {
   vi.useRealTimers();
   pendingFindMany.mockReset();
   pendingUpdate.mockReset().mockResolvedValue({});
-  pendingUpdateMany.mockReset().mockResolvedValue({ count: 0 });
+  // Захват строки проходом удался; кто ему помешал, задаёт сам тест.
+  pendingUpdateMany.mockReset().mockResolvedValue({ count: 1 });
   propertyFindMany
     .mockReset()
     .mockImplementation(async (args: { where: { id: { in: string[] } } }) => args.where.id.in.map((id) => ({ id })));
@@ -373,6 +374,18 @@ describe("runInstagramPendingContainersTick (прочее)", () => {
     expect(result).toEqual({ published: 0, rejected: 0, expired: 0, cancelled: 0 });
     expect(fetchMock).not.toHaveBeenCalled();
     expect(pendingUpdate).not.toHaveBeenCalled();
+  });
+
+  it("пока проход шёл, строку взял другой — захват не удался, к Meta не ходим (25.12.2026)", async () => {
+    const fetchMock = vi.fn(async () => jsonResponse({ status_code: "FINISHED" }));
+    vi.stubGlobal("fetch", fetchMock);
+    pendingFindMany.mockResolvedValueOnce([row()]);
+    pendingUpdateMany.mockResolvedValueOnce({ count: 0 });
+
+    const result = await runInstagramPendingContainersTick();
+
+    expect(result.published).toBe(0);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("свежесозданный контейнер (без lastCheckedAt) — тоже не трогаем: его только что создал живой запрос", async () => {

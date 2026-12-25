@@ -27,7 +27,7 @@
  * «operator_busy» до выката, а исход звонка не дописал бы никто.
  */
 
-import { isForeignPhone } from "@royal-home/shared";
+import { isForeignPhone, REDIAL_MAX_DIALS } from "@royal-home/shared";
 import { prisma } from "../../db.js";
 import { logSystemError } from "../systemError.js";
 import { logTimeline } from "../timeline.js";
@@ -42,6 +42,9 @@ import {
 } from "./ariClient.js";
 import { beginOrigination, CALLBACK_CALL_NOTE_PREFIX, endOrigination, hasLiveCall, trackCall } from "./callTracker.js";
 import { pressOneWhisper, type PressOneDial } from "./redialPressOne.js";
+import { REDIAL_OPERATOR_NO_PICKUP_RETRY_MS } from "./redialSchedule.js";
+
+export { CALLBACK_CALL_NOTE_PREFIX };
 
 /** Итог попытки — коротким кодом: по нему решают, оставлять ли запрос в очереди. */
 export type CallbackConnectOutcome =
@@ -52,6 +55,7 @@ export type CallbackConnectOutcome =
   | "not_dialable"
   | "off_hours"
   | "closed"
+  | "too_soon"
   | "failed";
 
 /**
@@ -160,6 +164,38 @@ export async function dialOperatorThenClient(input: {
   return { outcome: "connected", interactionId };
 }
 
+/** Запас на разницу часов приложения и базы: между двумя наборами одной просьбы не меньше десяти минут. */
+const DIAL_CLOCK_SLACK_MS = 60_000;
+
+/**
+ * МОЖНО ЛИ НАБРАТЬ ПРОСЬБУ (СНОВА) (25.12.2026, аудит часть 5, №8).
+ *
+ * «Соединяю» значит только «станция приняла команду»: дежурный трубку ещё не снял (по замеру 17–18.12 он не снимал её
+ * в 11 наборах из 13). Раньше просьба закрывалась в этот миг, и клиент оставался без звонка и без следа. Теперь её
+ * закрывает итог разговора (closeSettledCallbackRequests), а сюда попадает вопрос «не рано ли набирать ещё раз»:
+ *  - не чаще паузы REDIAL_OPERATOR_NO_PICKUP_RETRY_MS и не больше REDIAL_MAX_DIALS наборов, дальше просьба ждёт
+ *    человека в баннере;
+ *  - повторяем, только если точно известно, что до клиента не дошло (дежурный не снял, отбой). Итога нет (просьба без
+ *    карточки, процесс перезапустился) — вслепую второй раз не звоним: возможно, с клиентом уже поговорили.
+ */
+export async function callbackDialAllowed(
+  request: { clientId: string | null; lastDialAt: Date | null; dialAttempts: number },
+  now: Date = new Date()
+): Promise<boolean> {
+  if (!request.lastDialAt) return true;
+  if (request.dialAttempts >= REDIAL_MAX_DIALS) return false;
+  if (now.getTime() - request.lastDialAt.getTime() < REDIAL_OPERATOR_NO_PICKUP_RETRY_MS) return false;
+  // Станция не приняла ни одной команды: дозвона не было, повтор безопасен.
+  if (request.dialAttempts === 0) return true;
+  if (!request.clientId) return false;
+  const last = await prisma.interaction.findFirst({
+    where: { clientId: request.clientId, type: "CALL", notes: { startsWith: CALLBACK_CALL_NOTE_PREFIX }, createdAt: { gte: new Date(request.lastDialAt.getTime() - DIAL_CLOCK_SLACK_MS) } },
+    orderBy: { createdAt: "desc" },
+    select: { callAttempt: true },
+  });
+  return last?.callAttempt === "AGENT_NO_PICKUP" || last?.callAttempt === "CANCELLED";
+}
+
 /**
  * Пытается соединить один запрос с дежурным оператором.
  *
@@ -173,6 +209,7 @@ export async function connectCallbackToOperator(requestId: string): Promise<Call
     if (!request || request.doneAt) return "closed";
     // Просьба из переписки — не оператору (22.09.2026), она ждёт агента в очереди.
     if (!isOperatorCallbackChannel(request.channel)) return "no_operator";
+    if (!(await callbackDialAllowed(request))) return "too_soon";
 
     // Вне рабочего времени не звоним никому: клиенту обещано «в рабочее время»,
     // и ночной звонок оператору разбудил бы его ради гудков.
@@ -219,6 +256,14 @@ export async function connectCallbackToOperator(requestId: string): Promise<Call
       // открытой в баннере — человек свяжется с клиентом перепиской.
       if (isForeignPhone(phone)) return "not_dialable";
 
+      // Время набора пишем ДО команды станции и условно: второй параллельный вызов по той же просьбе увидит чужую
+      // отметку и не наберёт, а сбой базы после набора не приведёт к повтору каждые 10 минут.
+      const claimed = await prisma.callbackRequest.updateMany({
+        where: { id: request.id, doneAt: null, lastDialAt: request.lastDialAt },
+        data: { lastDialAt: new Date(), dialAttempts: { increment: 1 } },
+      });
+      if (claimed.count === 0) return "too_soon";
+
       const dialed = await dialOperatorThenClient({
         operator,
         phone,
@@ -226,15 +271,12 @@ export async function connectCallbackToOperator(requestId: string): Promise<Call
         topic: request.topic,
         callerName: client?.fullName ?? "Клиент из переписки",
       });
-      if (dialed.outcome !== "connected") return dialed.outcome;
-
-      // Запрос закрывается фактом соединения: разговор уже идёт, и его след — в
-      // хронологии звонков, а не в очереди просьб.
-      await prisma.callbackRequest.updateMany({
-        where: { id: request.id, doneAt: null },
-        data: { doneAt: new Date(), doneById: operator.id },
-      });
-
+      if (dialed.outcome !== "connected") {
+        // Станция не набрала: предел наборов это не тратит, пауза остаётся.
+        await prisma.callbackRequest.updateMany({ where: { id: request.id }, data: { dialAttempts: { decrement: 1 } } });
+        return dialed.outcome;
+      }
+      // Просьба остаётся открытой: закроет её итог разговора (closeSettledCallbackRequests), а не гудок в трубке.
       return "connected";
     } finally {
       endOrigination(operator.id);
@@ -268,12 +310,13 @@ export async function autoConnectDueCallback(): Promise<CallbackConnectOutcome |
     // звонят вообще, даже если клиент попросил (см. OPERATOR_CALLBACK_CHANNELS).
     where: {
       doneAt: null,
+      dialAttempts: { lt: REDIAL_MAX_DIALS },
       byClientRequest: true,
       requestedAt: { gte: new Date(Date.now() - AUTO_CONNECT_MAX_AGE_MS) },
       channel: { in: [...OPERATOR_CALLBACK_CHANNELS] },
     },
     orderBy: { requestedAt: "asc" },
-    select: { id: true, clientId: true, phone: true },
+    select: { id: true, clientId: true, phone: true, lastDialAt: true, dialAttempts: true },
     // Небольшой запас: карточка могла уехать в Корзину, пока просьба ждала
     // очереди (27.08.2026) — без этого крон дозванивался бы до удалённых людей.
     // CallbackRequest.clientId — обычная строка без relation (см. schema.prisma),
@@ -298,11 +341,13 @@ export async function autoConnectDueCallback(): Promise<CallbackConnectOutcome |
    * автодозвон его пропускает: иначе он, самый старый, занимал бы каждый тик
    * двое суток и очередь за ним не двигалась бы вовсе.
    */
-  const oldest = candidates.find((c) => {
-    if (c.clientId && !livePhones.has(c.clientId)) return false;
+  for (const c of candidates) {
+    if (c.clientId && !livePhones.has(c.clientId)) continue;
     const phone = c.phone?.trim() || (c.clientId ? livePhones.get(c.clientId) : undefined);
-    return !isForeignPhone(phone);
-  });
-  if (!oldest) return "idle";
-  return connectCallbackToOperator(oldest.id);
+    if (isForeignPhone(phone)) continue;
+    // Набранная недавно или исчерпавшая попытки просьба ждёт человека и очередь за собой не держит.
+    if (!(await callbackDialAllowed(c))) continue;
+    return connectCallbackToOperator(c.id);
+  }
+  return "idle";
 }

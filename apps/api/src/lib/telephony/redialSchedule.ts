@@ -9,6 +9,10 @@ import { dushanbeNextOccurrence, isWithinDushanbeWindow } from "../dushanbeTime.
 
 const MINUTE_MS = 60 * 1000;
 
+/** Дежурный не снял трубку: попытка клиента не тратится, пробуем снова через это время. Набор при этом
+ *  входит в общий предел REDIAL_MAX_DIALS. Одна пауза и пропущенным, и просьбам «перезвоните». */
+export const REDIAL_OPERATOR_NO_PICKUP_RETRY_MS = 10 * 60 * 1000;
+
 /**
  * КОГДА СЛЕДУЮЩАЯ ПОПЫТКА (чистая функция). `from` + пауза; если выпало вне рабочего окна по
  * Душанбе (UTC+5), то на ближайшее начало окна. Окно «HH:MM» как в Settings.workHoursStart/End.

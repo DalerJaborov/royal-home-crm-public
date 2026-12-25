@@ -160,6 +160,35 @@ describe("Реактивация старых клиентов пачкой", ()
     expect(later).not.toBeNull();
   });
 
+  /**
+   * ЗАДАНИЯ ИСПОЛНЕНЫ КАК В ЖИЗНИ (25.12.2026, аудит часть 5, №7). Соседняя проверка выше ходит по заданиям, которые
+   * никто не выполнял. В жизни очередь снимает ключ при любом итоге и через неделю удаляет строку: история «кому уже
+   * писали», прочитанная из ключа, всегда была пустой.
+   */
+  it("задание исполнено (ключ снят) и вычищено из очереди: ту же карточку через неделю не выбираем, а срок спустя выбираем", async () => {
+    const client = await makeClient({ status: "COLD" });
+    const jobs = (weekKey: string) => prisma.backgroundJob.count({ where: { type: "client-reactivation", payload: { equals: { clientId: client.id, weekKey } } } });
+    await runReactivationCampaignTick(NOW);
+    expect(await jobs("2026-09-14")).toBe(1);
+    await prisma.backgroundJob.updateMany({ where: { type: "client-reactivation" }, data: { status: "DONE", dedupeKey: null } });
+    await runReactivationCampaignTick(new Date("2026-09-21T05:00:00Z"));
+    expect(await jobs("2026-09-21")).toBe(0);
+    await prisma.backgroundJob.deleteMany({ where: { type: "client-reactivation" } });
+    await runReactivationCampaignTick(new Date("2026-09-28T05:00:00Z"));
+    expect(await jobs("2026-09-28")).toBe(0);
+    const afterTerm = new Date(NOW.getTime() + 63 * 86_400_000);
+    await runReactivationCampaignTick(afterTerm);
+    expect(await jobs(reactivationWeekKey(afterTerm))).toBe(1);
+    await prisma.backgroundJob.deleteMany({ where: { type: "client-reactivation" } });
+  });
+
+  it("отметки на карточке нет, но сообщение в хронологии есть (писали до 25.12 или карточку слили): не выбираем", async () => {
+    const client = await makeClient({ status: "COLD" });
+    await prisma.interaction.create({ data: { clientId: client.id, type: "SYSTEM", actorKind: "SYSTEM", notes: "[reactivation] Реактивация: сообщение отправлено", createdAt: new Date(NOW.getTime() - 7 * 86_400_000) } });
+    await runReactivationCampaignTick(NOW);
+    expect(await prisma.backgroundJob.count({ where: { dedupeKey: `reactivation:${client.id}:2026-09-14` } })).toBe(0);
+  });
+
   it("размер пачки ограничивает число поставленных заданий за один тик", async () => {
     await prisma.settings.update({ where: { id: "singleton" }, data: { reactivationBatchSize: 1 } });
     const a = await makeClient({ status: "COLD" });

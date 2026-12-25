@@ -2,7 +2,7 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 835,
-  "forks": 4854,
+  "forks": 4877,
   "mounts": 93,
   "cron": 176,
   "jobs": 40,
@@ -42103,7 +42103,15 @@
     },
     {
      "k": "do",
-     "t": "res.json(await findSegmentsCached(parsed.data));",
+     "t": "const [segments, staleSources] = await Promise.all([findSegmentsCached(parsed.data), loadStaleSources().catch…",
+     "a": [
+      "зовёт findSegmentsCached()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.json({ ...segments, staleSources } satisfies MarketSegmentsResponse);",
      "a": [
       "ответ 200"
      ],
@@ -79143,7 +79151,7 @@
          "c": [
           {
            "k": "do",
-           "t": "return false;",
+           "t": "return null;",
            "a": [
             "дословно из кода"
            ],
@@ -79153,7 +79161,7 @@
         },
         {
          "k": "do",
-         "t": "await tx.somonMonitor.update({ where: { id: \"singleton\" }, data: { sourceStopped: false, sourceFailures: 0, s…",
+         "t": "await tx.somonMonitor.update({ where: { id: \"singleton\" }, data: { sourceStopped: false, sourceStoppedAt: nul…",
          "a": [
           "меняет в базе: somonMonitor"
          ],
@@ -79175,6 +79183,14 @@
          "c": []
         }
        ]
+      },
+      {
+       "k": "do",
+       "t": "await resolveSomonStop(recovered.stoppedAt);",
+       "a": [
+        "зовёт resolveSomonStop()"
+       ],
+       "c": []
       },
       {
        "k": "do",
@@ -79526,7 +79542,7 @@
       },
       {
        "k": "do",
-       "t": "res.json({ enabled: state?.enabled ?? false, sourceStopped: state?.sourceStopped ?? false, identityReady, bas…",
+       "t": "res.json({ enabled: state?.enabled ?? false, sourceStopped: state?.sourceStopped ?? false, sourceStoppedAt: s…",
        "a": [
         "ответ 200"
        ],
@@ -94905,6 +94921,21 @@
          ]
         },
         {
+         "k": "if",
+         "t": "doneUnrecorded.size > 0",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "await flushDoneUnrecorded();",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
          "k": "do",
          "t": "const claimed = await claimBatch();",
          "a": [
@@ -96741,7 +96772,7 @@
        "c": [
         {
          "k": "do",
-         "t": "const candidates = await prisma.callbackRequest.findMany({ where: { doneAt: null, byClientRequest: true, requ…",
+         "t": "const candidates = await prisma.callbackRequest.findMany({ where: { doneAt: null, dialAttempts: { lt: REDIAL_…",
          "a": [
           "читает в базе: callbackRequest"
          ],
@@ -96771,8 +96802,8 @@
          "c": []
         },
         {
-         "k": "do",
-         "t": "const oldest = candidates.find((c)",
+         "k": "loop",
+         "t": "для каждого: const c of candidates",
          "a": [],
          "c": [
           {
@@ -96782,38 +96813,53 @@
            "c": [
             {
              "k": "do",
-             "t": "return false;",
+             "t": "continue;",
              "a": [
-              "дословно из кода"
+              "переходит к следующему"
              ],
              "c": []
             }
            ]
-          }
-         ]
-        },
-        {
-         "k": "if",
-         "t": "!oldest",
-         "a": [],
-         "c": [
+          },
+          {
+           "k": "if",
+           "t": "isForeignPhone(phone)",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "continue;",
+             "a": [
+              "переходит к следующему"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "!(await callbackDialAllowed(c))",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "continue;",
+             "a": [
+              "переходит к следующему"
+             ],
+             "c": []
+            }
+           ]
+          },
           {
            "k": "do",
-           "t": "return \"idle\";",
+           "t": "return connectCallbackToOperator(c.id);",
            "a": [
-            "дословно из кода"
+            "зовёт connectCallbackToOperator()"
            ],
            "c": []
           }
          ]
-        },
-        {
-         "k": "do",
-         "t": "return connectCallbackToOperator(oldest.id);",
-         "a": [
-          "зовёт connectCallbackToOperator()"
-         ],
-         "c": []
         }
        ],
        "from": "autoConnectDueCallback() — apps/api/src/lib/telephony/callbackConnect.ts"
@@ -101646,7 +101692,7 @@
      "c": [
       {
        "k": "do",
-       "t": "const sent = await flushDirectorAlertQueue();",
+       "t": "const sent = await flushDirectorAlertQueue(new Date(), sendAlarmTelegram);",
        "a": [
         "зовёт flushDirectorAlertQueue()"
        ],
@@ -101661,7 +101707,7 @@
         },
         {
          "k": "do",
-         "t": "const pending = await prisma.pendingDirectorAlert.findMany({ where: inWindow ? { sentAt: null } : { sentAt: n…",
+         "t": "const pending = await prisma.pendingDirectorAlert.findMany({ where: { sentAt: null, OR: [{ feedAt: null }, { …",
          "a": [
           "читает в базе: pendingDirectorAlert"
          ],
@@ -101703,6 +101749,44 @@
            "c": [
             {
              "k": "if",
+             "t": "item.urgent && item.feedAt && Date.now() - startedAt > DELIVERY_BUDGET_MS",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "continue;",
+               "a": [
+                "переходит к следующему"
+               ],
+               "c": []
+              }
+             ]
+            },
+            {
+             "k": "if",
+             "t": "item.urgent && (await supersededByNewer(item))",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "await prisma.pendingDirectorAlert.update({ where: { id: item.id }, data: { sentAt: now, deliveredVia: \"supers…",
+               "a": [
+                "меняет в базе: pendingDirectorAlert"
+               ],
+               "c": []
+              },
+              {
+               "k": "do",
+               "t": "continue;",
+               "a": [
+                "переходит к следующему"
+               ],
+               "c": []
+              }
+             ]
+            },
+            {
+             "k": "if",
              "t": "resolved.length === 0",
              "a": [],
              "c": [
@@ -101713,7 +101797,7 @@
                "c": [
                 {
                  "k": "do",
-                 "t": "await prisma.pendingDirectorAlert.update({ where: { id: item.id }, data: { sentAt: now } });",
+                 "t": "await prisma.pendingDirectorAlert.update({ where: { id: item.id }, data: { sentAt: now, ...(item.urgent ? { d…",
                  "a": [
                   "меняет в базе: pendingDirectorAlert"
                  ],
@@ -101758,11 +101842,111 @@
                "c": [
                 {
                  "k": "do",
-                 "t": "void (item.feedAt ? sendDevicePushToAgents(recipients, payload) : sendPushToAgents(recipients, payload)).catc…",
+                 "t": "const push = ()",
                  "a": [
                   "push-уведомление"
                  ],
                  "c": []
+                },
+                {
+                 "k": "do",
+                 "t": "const quiet = item.urgent ? quietDecision(payload, now, workdayOpen) : \"send\";",
+                 "a": [
+                  "зовёт quietDecision()"
+                 ],
+                 "c": []
+                },
+                {
+                 "k": "if",
+                 "t": "item.urgent && quiet === \"send\"",
+                 "a": [],
+                 "c": [
+                  {
+                   "k": "do",
+                   "t": "if (await deliverUrgent(item, recipients, push, now, sendTelegram)) sent++;",
+                   "a": [
+                    "дословно из кода"
+                   ],
+                   "c": []
+                  },
+                  {
+                   "k": "do",
+                   "t": "continue;",
+                   "a": [
+                    "дословно из кода"
+                   ],
+                   "c": []
+                  }
+                 ]
+                },
+                {
+                 "k": "if",
+                 "t": "quiet === \"drop\"",
+                 "a": [],
+                 "c": [
+                  {
+                   "k": "do",
+                   "t": "await prisma.pendingDirectorAlert.update({ where: { id: item.id }, data: { feedAt: item.feedAt ?? now, sentAt…",
+                   "a": [
+                    "дословно из кода"
+                   ],
+                   "c": []
+                  },
+                  {
+                   "k": "do",
+                   "t": "continue;",
+                   "a": [
+                    "дословно из кода"
+                   ],
+                   "c": []
+                  }
+                 ]
+                },
+                {
+                 "k": "if",
+                 "t": "quiet === \"defer\"",
+                 "a": [],
+                 "c": [
+                  {
+                   "k": "do",
+                   "t": "pushNow = false;",
+                   "a": [
+                    "дословно из кода"
+                   ],
+                   "c": []
+                  },
+                  {
+                   "k": "do",
+                   "t": "holdUntil = quietHoursEndAfter(now);",
+                   "a": [
+                    "дословно из кода"
+                   ],
+                   "c": []
+                  }
+                 ]
+                },
+                {
+                 "k": "else",
+                 "t": "иначе",
+                 "a": [],
+                 "c": [
+                  {
+                   "k": "do",
+                   "t": "const own = await prisma.pendingDirectorAlert.updateMany({ where: { id: item.id, sentAt: null }, data: { feed…",
+                   "a": [
+                    "дословно из кода"
+                   ],
+                   "c": []
+                  },
+                  {
+                   "k": "do",
+                   "t": "if (own.count > 0) { void push().catch((err) => console.error(\"[directorAlertQueue] push:\", err)); sent++; } …",
+                   "a": [
+                    "дословно из кода"
+                   ],
+                   "c": []
+                  }
+                 ]
                 }
                ]
               }
@@ -101798,7 +101982,7 @@
              "c": [
               {
                "k": "do",
-               "t": "await prisma.pendingDirectorAlert.update({ where: { id: item.id }, data: { sentAt: now } }).catch(()",
+               "t": "await prisma.pendingDirectorAlert.update({ where: { id: item.id }, data: { sentAt: now, ...(item.urgent ? { d…",
                "a": [
                 "меняет в базе: pendingDirectorAlert"
                ],
@@ -104500,9 +104684,55 @@
           },
           {
            "k": "if",
-           "t": "!silent && !unfinished",
+           "t": "!silent && !unfinished && row?.lastError && startedAt > okAt && !row.lastSkipReason",
            "a": [],
            "c": [
+            {
+             "k": "do",
+             "t": "const gap = scheduleGapMs(meta, new Date(startedAt));",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            },
+            {
+             "k": "do",
+             "t": "rare = gap >= RARE_GAP_MS;",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "!silent && !unfinished && !failing",
+           "a": [],
+           "c": [
+            {
+             "k": "if",
+             "t": "alertedAt && okAt > alertedAt",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "await resolveCriticalAlarm(cronAlarmTag(name));",
+               "a": [
+                "зовёт resolveCriticalAlarm()"
+               ],
+               "c": []
+              },
+              {
+               "k": "do",
+               "t": "await prisma.cronHeartbeat.updateMany({ where: { name }, data: { alertedAt: null } }).catch(()",
+               "a": [
+                "меняет в базе: cronHeartbeat"
+               ],
+               "c": []
+              }
+             ]
+            },
             {
              "k": "do",
              "t": "continue;",
@@ -104515,22 +104745,7 @@
           },
           {
            "k": "if",
-           "t": "silent && alertedAt > lastSeen && now - alertedAt < REALERT_MS",
-           "a": [],
-           "c": [
-            {
-             "k": "do",
-             "t": "continue;",
-             "a": [
-              "переходит к следующему"
-             ],
-             "c": []
-            }
-           ]
-          },
-          {
-           "k": "if",
-           "t": "unfinished && alertedAt > startedAt",
+           "t": "failing && (await coveredByOwnAlarm(name))",
            "a": [],
            "c": [
             {
@@ -104545,40 +104760,136 @@
           },
           {
            "k": "do",
-           "t": "const privateCron = isPrivateCron(name);",
+           "t": "const plain = cronPlainText(name);",
            "a": [
-            "зовёт isPrivateCron()"
+            "зовёт cronPlainText()"
            ],
            "c": []
           },
           {
            "k": "do",
-           "t": "await logSystemError(privateCron ? \"investigation\" : \"cron\", message);",
+           "t": "const since = okAt ? `с ${dushanbeDateString(new Date(okAt)).split(\"-\").reverse().join(\".\")}` : \"давно\";",
            "a": [
-            "запись в журнал ошибок"
+            "зовёт dushanbeDateString()"
            ],
            "c": []
-          },
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "open.length > SUMMARY_OVER",
+         "a": [],
+         "c": [
           {
            "k": "if",
-           "t": "!privateCron",
+           "t": "openDue.length > 0",
+           "a": [],
+           "c": [
+            {
+             "k": "if",
+             "t": "await raiseCronSummary(open)",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "told = [...told, ...open];",
+               "a": [
+                "дословно из кода"
+               ],
+               "c": []
+              }
+             ]
+            },
+            {
+             "k": "elseif",
+             "t": "urgentNew.length > 0 && (await raiseCronSummary(urgentNew, { tag: CRON_SUMMARY_NEW_ALARM_TAG, everyMs: HOUR, …",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "told = [...told, ...urgentNew];",
+               "a": [
+                "дословно из кода"
+               ],
+               "c": []
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "k": "else",
+         "t": "иначе",
+         "a": [],
+         "c": [
+          {
+           "k": "loop",
+           "t": "для каждого: const p of openDue",
            "a": [],
            "c": [
             {
              "k": "do",
-             "t": "await raiseCriticalAlarm({ tag: `cron-silent:${name}`, title: silent ? \"Фоновая задача замолчала\" : \"Фоновая …",
+             "t": "await raiseCriticalAlarm({ tag: cronAlarmTag(p.name), title: p.title, body: p.body, everyMs: REALERT_MS });",
              "a": [
               "зовёт raiseCriticalAlarm()"
              ],
              "c": []
             }
            ]
+          }
+         ]
+        },
+        {
+         "k": "loop",
+         "t": "для каждого: const p of told",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "if (p.due) await logSystemError(isPrivateCron(p.name) ? \"investigation\" : \"cron\", p.message);",
+           "a": [
+            "запись в журнал ошибок"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "told.length > 0",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "await prisma.cronHeartbeat.updateMany({ where: { name: { in: told.map((p)",
+           "a": [
+            "меняет в базе: cronHeartbeat"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "resolved > 0 && open.length === 0",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "await resolveCriticalAlarm(CRON_SUMMARY_ALARM_TAG);",
+           "a": [
+            "зовёт resolveCriticalAlarm()"
+           ],
+           "c": []
           },
           {
            "k": "do",
-           "t": "await prisma.cronHeartbeat .updateMany({ where: { name }, data: { alertedAt: new Date() } }) .catch(()",
+           "t": "await resolveCriticalAlarm(CRON_SUMMARY_NEW_ALARM_TAG);",
            "a": [
-            "меняет в базе: cronHeartbeat"
+            "зовёт resolveCriticalAlarm()"
            ],
            "c": []
           }
@@ -107072,11 +107383,26 @@
             },
             {
              "k": "do",
-             "t": "await prisma.pendingInstagramContainer.update({ where: { id: row.id }, data: { lastCheckedAt: new Date() } });",
+             "t": "const mine = await prisma.pendingInstagramContainer.updateMany({ where: { id: row.id, status: \"PENDING\", last…",
              "a": [
               "меняет в базе: pendingInstagramContainer"
              ],
              "c": []
+            },
+            {
+             "k": "if",
+             "t": "mine.count === 0",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "continue;",
+               "a": [
+                "переходит к следующему"
+               ],
+               "c": []
+              }
+             ]
             },
             {
              "k": "if",
@@ -111556,7 +111882,47 @@
       },
       {
        "k": "if",
-       "t": "result && !result.complete",
+       "t": "!result",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "markCronTickFailed(\"Полный обход Paydo не начался\", new Error(\"идёт другой обход рынка, замок занят\"));",
+         "a": [
+          "зовёт markCronTickFailed()"
+         ],
+         "c": [
+          {
+           "k": "do",
+           "t": "console.error(`[cron] ${label}:`, reason);",
+           "a": [
+            "пишет строку в журнал сервера"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "tick",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "tick.failure = `${label}: ${reason}`.slice(0, 500);",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ],
+         "from": "markCronTickFailed() — apps/api/src/lib/cronHeartbeat.ts"
+        }
+       ]
+      },
+      {
+       "k": "elseif",
+       "t": "!result.complete",
        "a": [],
        "c": [
         {
@@ -111680,58 +112046,52 @@
       },
       {
        "k": "do",
-       "t": "await runPaydoIncremental();",
+       "t": "const failure = paydoIncrementalFailure(await runPaydoIncremental());",
        "a": [
-        "зовёт runPaydoIncremental()"
+        "зовёт paydoIncrementalFailure()"
        ],
+       "c": [],
+       "from": "paydoIncrementalFailure() — apps/api/src/lib/market/crawlOutcome.ts"
+      },
+      {
+       "k": "if",
+       "t": "failure",
+       "a": [],
        "c": [
         {
-         "k": "if",
-         "t": "running",
-         "a": [],
+         "k": "do",
+         "t": "markCronTickFailed(\"Инкремент Paydo не собрал объявления\", failure);",
+         "a": [
+          "зовёт markCronTickFailed()"
+         ],
          "c": [
           {
            "k": "do",
-           "t": "return null;",
+           "t": "console.error(`[cron] ${label}:`, reason);",
            "a": [
-            "дословно из кода"
+            "пишет строку в журнал сервера"
            ],
            "c": []
-          }
-         ]
-        },
-        {
-         "k": "try",
-         "t": "пробует",
-         "a": [],
-         "c": [
+          },
           {
-           "k": "do",
-           "t": "const locked = await withMarketCrawlLock((lock)",
-           "a": [
-            "зовёт withMarketCrawlLock()"
-           ],
-           "c": []
+           "k": "if",
+           "t": "tick",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "tick.failure = `${label}: ${reason}`.slice(0, 500);",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
           }
-         ]
-        },
-        {
-         "k": "finally",
-         "t": "в любом случае",
-         "a": [],
-         "c": [
-          {
-           "k": "do",
-           "t": "running = false;",
-           "a": [
-            "дословно из кода"
-           ],
-           "c": []
-          }
-         ]
+         ],
+         "from": "markCronTickFailed() — apps/api/src/lib/cronHeartbeat.ts"
         }
-       ],
-       "from": "runPaydoIncremental() — apps/api/src/lib/market/paydoIncremental.ts"
+       ]
       }
      ]
     },
@@ -111819,7 +112179,7 @@
       },
       {
        "k": "do",
-       "t": "await runSomonIncremental();",
+       "t": "const stats = await runSomonIncremental();",
        "a": [
         "зовёт runSomonIncremental()"
        ],
@@ -111945,6 +112305,104 @@
         }
        ],
        "from": "runSomonIncremental() — apps/api/src/lib/market/somonIncremental.ts"
+      },
+      {
+       "k": "do",
+       "t": "const stopped = await isSomonSourceStopped();",
+       "a": [
+        "зовёт isSomonSourceStopped()"
+       ],
+       "c": [
+        {
+         "k": "do",
+         "t": "const state = await prisma.somonMonitor.findUnique({ where: { id: \"singleton\" }, select: { sourceStopped: tru…",
+         "a": [
+          "читает в базе: somonMonitor"
+         ],
+         "c": []
+        }
+       ],
+       "from": "isSomonSourceStopped() — apps/api/src/lib/somonLeads/sourceBudgetStore.ts"
+      },
+      {
+       "k": "do",
+       "t": "const failure = somonIncrementalFailure(stats, stopped);",
+       "a": [
+        "зовёт somonIncrementalFailure()"
+       ],
+       "c": [
+        {
+         "k": "if",
+         "t": "!stats",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return sourceStopped ? \"источник Somon остановлен, объявления не собираются\" : null;",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ],
+       "from": "somonIncrementalFailure() — apps/api/src/lib/market/crawlOutcome.ts"
+      },
+      {
+       "k": "if",
+       "t": "failure",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "markCronTickFailed(\"Инкремент Somon не собрал объявления\", failure);",
+         "a": [
+          "зовёт markCronTickFailed()"
+         ],
+         "c": [
+          {
+           "k": "do",
+           "t": "console.error(`[cron] ${label}:`, reason);",
+           "a": [
+            "пишет строку в журнал сервера"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "tick",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "tick.failure = `${label}: ${reason}`.slice(0, 500);",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ],
+         "from": "markCronTickFailed() — apps/api/src/lib/cronHeartbeat.ts"
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "stopped",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "await (await import(\"./lib/somonLeads/sourceStop.js\")).alarmSomonStopped();",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
       }
      ]
     },
@@ -112071,7 +112529,47 @@
       },
       {
        "k": "if",
-       "t": "result && !result.somon.complete",
+       "t": "!result",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "markCronTickFailed(\"Полный обход Somon не начался\", new Error(\"идёт другой обход рынка, замок занят\"));",
+         "a": [
+          "зовёт markCronTickFailed()"
+         ],
+         "c": [
+          {
+           "k": "do",
+           "t": "console.error(`[cron] ${label}:`, reason);",
+           "a": [
+            "пишет строку в журнал сервера"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "tick",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "tick.failure = `${label}: ${reason}`.slice(0, 500);",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ],
+         "from": "markCronTickFailed() — apps/api/src/lib/cronHeartbeat.ts"
+        }
+       ]
+      },
+      {
+       "k": "elseif",
+       "t": "!result.somon.complete",
        "a": [],
        "c": [
         {
@@ -134545,31 +135043,7 @@
         },
         {
          "k": "do",
-         "t": "const cutoffKey = reactivationWeekKey(cutoff);",
-         "a": [
-          "зовёт reactivationWeekKey()"
-         ],
-         "c": []
-        },
-        {
-         "k": "do",
-         "t": "const recentJobs = await prisma.backgroundJob.findMany({ where: { type: \"client-reactivation\", createdAt: { g…",
-         "a": [
-          "читает в базе: backgroundJob"
-         ],
-         "c": []
-        },
-        {
-         "k": "do",
-         "t": "const recentlyOffered = [ ...new Set( recentJobs .map((j)",
-         "a": [
-          "зовёт parseReactivationKey()"
-         ],
-         "c": []
-        },
-        {
-         "k": "do",
-         "t": "const candidates = await prisma.client.findMany({ where: { AND: [reactivationCandidateWhere(cutoff), ...(rece…",
+         "t": "const candidates = await prisma.client.findMany({ where: { AND: [reactivationCandidateWhere(cutoff), notRecen…",
          "a": [
           "читает в базе: client"
          ],
@@ -134628,18 +135102,26 @@
           },
           {
            "k": "if",
-           "t": "result.enqueued",
+           "t": "!result.enqueued",
            "a": [],
            "c": [
             {
              "k": "do",
-             "t": "enqueued += 1;",
+             "t": "continue;",
              "a": [
-              "дословно из кода"
+              "переходит к следующему"
              ],
              "c": []
             }
            ]
+          },
+          {
+           "k": "do",
+           "t": "await prisma.client.update({ where: { id: client.id }, data: { reactivationAttemptAt: now } });",
+           "a": [
+            "меняет в базе: client"
+           ],
+           "c": []
           }
          ]
         }

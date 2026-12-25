@@ -2022,7 +2022,8 @@ export function startCronJobs() {
       try {
         const { runMarketFullCrawl } = await import("./lib/market/nightly.js");
         const result = await runMarketFullCrawl();
-        if (result && !result.somon.complete) {
+        if (!result) markCronTickFailed("Полный обход Somon не начался", new Error("идёт другой обход рынка, замок занят"));
+        else if (!result.somon.complete) {
           markCronTickFailed("Полный обход Somon неполный", new Error(`причина ${result.somon.stopReason ?? "неизвестна"}, страниц ${result.somon.pages}`));
         }
       } catch (err) {
@@ -2050,7 +2051,8 @@ export function startCronJobs() {
       try {
         const { runPaydoFullCrawl } = await import("./lib/market/nightly.js");
         const result = await runPaydoFullCrawl();
-        if (result && !result.complete) {
+        if (!result) markCronTickFailed("Полный обход Paydo не начался", new Error("идёт другой обход рынка, замок занят"));
+        else if (!result.complete) {
           markCronTickFailed("Полный обход Paydo неполный", new Error(`причина ${result.stopReason ?? "неизвестна"}, страниц ${result.pages}`));
         }
       } catch (err) {
@@ -2081,7 +2083,9 @@ export function startCronJobs() {
         const { inNightFullCrawlWindow } = await import("./lib/market/nightly.js");
         if (inNightFullCrawlWindow()) return;
         const { runPaydoIncremental } = await import("./lib/market/paydoIncremental.js");
-        await runPaydoIncremental();
+        const { paydoIncrementalFailure } = await import("./lib/market/crawlOutcome.js");
+        const failure = paydoIncrementalFailure(await runPaydoIncremental());
+        if (failure) markCronTickFailed("Инкремент Paydo не собрал объявления", failure);
       } catch (err) {
         markCronTickFailed("Ошибка инкремента Paydo", err);
       }
@@ -2108,7 +2112,14 @@ export function startCronJobs() {
         const { inNightFullCrawlWindow } = await import("./lib/market/nightly.js");
         if (inNightFullCrawlWindow()) return;
         const { runSomonIncremental } = await import("./lib/market/somonIncremental.js");
-        await runSomonIncremental();
+        const { somonIncrementalFailure } = await import("./lib/market/crawlOutcome.js");
+        const { isSomonSourceStopped } = await import("./lib/somonLeads/sourceBudgetStore.js");
+        const stats = await runSomonIncremental();
+        const stopped = await isSomonSourceStopped();
+        const failure = somonIncrementalFailure(stats, stopped);
+        if (failure) markCronTickFailed("Инкремент Somon не собрал объявления", failure);
+        // Подстраховка: остановка была до этой выкладки, её тревога не встала в очередь или о ней забыли на неделю.
+        if (stopped) await (await import("./lib/somonLeads/sourceStop.js")).alarmSomonStopped();
       } catch (err) {
         markCronTickFailed("Ошибка инкремента Somon", err);
       }
@@ -3146,12 +3157,14 @@ export function startCronJobs() {
    */
   scheduleTracked("director-alert-queue-flush", "* * * * *", async () => {
     try {
-      const sent = await flushDirectorAlertQueue();
+      const { sendAlarmTelegram } = await import("./telegram/alarmTelegram.js");
+      const sent = await flushDirectorAlertQueue(new Date(), sendAlarmTelegram);
       if (sent > 0) console.log(`[cron] Очередь алармов руководству: доставлено ${sent}`);
     } catch (err) {
       reportCronTickError("Ошибка очереди алармов руководству", err);
     }
-  });
+    // Строки захватываются до отправки: завис один проход, следующий всё равно доставит тревоги.
+  }, undefined, undefined, { overlapSafe: true });
 
   /** Дозвон до нового клиента обязателен (24.12.2026, lib/mustReach.ts): открыть, закрыть по факту, вечерняя сводка. */
   scheduleTracked("must-reach", "*/5 * * * *", async () => {
@@ -3753,7 +3766,7 @@ export function startCronJobs() {
     } catch (err) {
       reportCronTickError("Ошибка сторожа пульса", err);
     }
-  });
+  }, undefined, undefined, { overlapSafe: true });
 
   /** Сторож копий: нет удачной выгрузки наружу дольше 26 часов или последний прогон
    *  вида провалился (lib/backupFreshness.ts). Раньше отчёт бэкапа оседал строкой на экране. */

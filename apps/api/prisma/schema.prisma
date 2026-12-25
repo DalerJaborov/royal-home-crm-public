@@ -1187,6 +1187,10 @@ model CallbackRequest {
   /// Кто и когда закрыл: позвонил или пометил неактуальным.
   doneAt         DateTime?
   doneById       String?
+  /// Когда трубку дежурного по этой просьбе набирали в последний раз и сколько раз (25.12.2026): повтор набора
+  /// не чаще паузы, просьба закрывается итогом разговора, а не фактом набора (telephony/callbackConnect.ts).
+  lastDialAt     DateTime?
+  dialAttempts   Int       @default(0)
 
   @@index([doneAt, requestedAt])
 }
@@ -1910,6 +1914,13 @@ model PendingDirectorAlert {
   /// null — ещё в очереди. Заполнено — сборщик уже разобрал эту строку
   /// (доставил либо получателей не нашлось — оба случая закрывают запись).
   sentAt               DateTime?
+  /// ДОСТАВКА СРОЧНОЙ ТРЕВОГИ (25.12.2026): сколько раз пробовали и дошли до нуля устройств, и не раньше какого
+  /// времени пробовать снова. Закрывает строку только доставка, а не попытка.
+  pushAttempts         Int       @default(0)
+  nextPushAt           DateTime?
+  /// Чем дошло: push | telegram | bell (только колокольчик) | superseded (заменена новой) | resolved (поломка
+  /// прошла сама) | none (сутки не дошла ни одним каналом, видно в «Состоянии функций»). null у старых строк.
+  deliveredVia         String?
   /// СРОЧНАЯ ТРЕВОГА (14.11.2026, аудит скрытых механизмов №1): канал или ключ
   /// умер, щит остановил бота, кончились минуты робота, автоответчик — пуш уходит
   /// сразу, мимо часов алармов. false — «к сведению»: пуш ждёт окна.
@@ -4257,6 +4268,9 @@ model Client {
   /// (routes/clients/reactivationOffers.ts). Оба поля гасятся вместе — принял он
   /// или отказался, ждать больше нечего.
   reactivationOfferedToAgentId String?
+  /// Когда рассылка старым клиентам последний раз бралась за эту карточку (25.12.2026): «кому уже писали» хранит
+  /// карточка, а не ключ задания, который очередь снимает по завершении (lib/reactivationCampaign.ts).
+  reactivationAttemptAt     DateTime?
   reactivationOfferedToAgent   Agent?    @relation("ReactivationOfferAgent", fields: [reactivationOfferedToAgentId], references: [id], onDelete: SetNull)
   reactivationOfferedAt        DateTime?
 
@@ -10695,6 +10709,8 @@ model CronHeartbeat {
   lastOkAt       DateTime?
   /// Текст последней ошибки (обрезан) — быстрая диагностика без грепа логов.
   lastError      String?
+  /// С какого момента задача падает подряд (сбрасывает успех): возраст поломки для задач без единого успеха.
+  failingSince   DateTime?
   /// Последний пропуск тика из-за выключенного модуля пульта (lib/pultModules.ts):
   /// сторож считает его признаком жизни, а не молчанием.
   lastSkippedAt  DateTime?
@@ -12078,6 +12094,9 @@ model SomonMonitor {
   sourceStopped       Boolean  @default(false)
   sourceFailures      Int      @default(0)
   sourceLastFailureAt DateTime?
+  /// Когда и почему источник остановлен (25.12.2026): тревога руководству и экран называют причину. Снятие очищает.
+  sourceStoppedAt     DateTime?
+  sourceStopReason    String?
   /// Мягкая дозапись ключа автора записям до появления SomonSeenAdvert.sellerKey: следующая
   /// страница выдачи для прохода «только дописать ключ» (без новых записей и без сброса
   /// baseline). null — проход не нужен или завершён (discoveryStore.rekeySellerPage).

@@ -11,7 +11,7 @@ import { beginOrigination, endOrigination, hasLiveCall } from "./callTracker.js"
 import { AUTO_CONNECT_MAX_AGE_MS, dialOperatorThenClient, loadDutyOperator } from "./callbackConnect.js";
 import { isCompanyPhone } from "./missedCallFollowup.js";
 import { phoneTail } from "../clientPhones.js";
-import { computeNextAttemptAt } from "./redialSchedule.js";
+import { computeNextAttemptAt, REDIAL_OPERATOR_NO_PICKUP_RETRY_MS } from "./redialSchedule.js";
 import { outboundRedialRecentlyDialed } from "./redialCrossQueue.js";
 import { mustReachTaskBusy } from "../mustReachTask.js";
 
@@ -49,9 +49,7 @@ export const REDIAL_JUNK_QUIET_MS = 7 * 24 * 60 * 60 * 1000;
 /** После закрытой серии новую для того же номера не начинаем так долго. */
 export const REDIAL_RESERIES_COOLDOWN_MS = 12 * 60 * 60 * 1000;
 
-/** Дежурный не снял трубку: попытка клиента не тратится, пробуем снова через это время. Набор при этом
- *  входит в общий предел REDIAL_MAX_DIALS. */
-export const REDIAL_OPERATOR_NO_PICKUP_RETRY_MS = 10 * 60 * 1000;
+export { REDIAL_OPERATOR_NO_PICKUP_RETRY_MS };
 
 /** Запас к началу звонка при поиске голосового сообщения. */
 export const VOICEMAIL_SLACK_MS = 5 * 60 * 1000;

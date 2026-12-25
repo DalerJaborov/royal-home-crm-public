@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **835**. Развилок в самих путях: **2682**; вместе с задачами по расписанию и фоновыми заданиями — **4854**. Модулей: **93**.
+Путей: **835**. Развилок в самих путях: **2682**; вместе с задачами по расписанию и фоновыми заданиями — **4877**. Модулей: **93**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -9297,7 +9297,9 @@
 - если !parsed.success
   - return res.status(400).json({ error: "Неверные параметры", details: parsed.error.flatten() });
     · ответ 400 — «Неверные параметры»
-- res.json(await findSegmentsCached(parsed.data));
+- const [segments, staleSources] = await Promise.all([findSegmentsCached(parsed.data), loadStaleSources().catch…
+  · зовёт findSegmentsCached()
+- res.json({ ...segments, staleSources } satisfies MarketSegmentsResponse);
   · ответ 200
 
 ## /api/v1/market/matches
@@ -17974,13 +17976,15 @@
     - const state = await tx.somonMonitor.findUnique({ where: { id: "singleton" } });
       · читает в базе: somonMonitor
     - если !state?.sourceStopped || (state.requestLeaseUntil && state.requestLeaseUntil > new Date())
-      - return false;
+      - return null;
         · дословно из кода
-    - await tx.somonMonitor.update({ where: { id: "singleton" }, data: { sourceStopped: false, sourceFailures: 0, s…
+    - await tx.somonMonitor.update({ where: { id: "singleton" }, data: { sourceStopped: false, sourceStoppedAt: nul…
       · меняет в базе: somonMonitor
   - если !recovered
     - return res.status(409).json({ error: "Источник не остановлен или запрос ещё выполняется" });
       · ответ 409 — «Источник не остановлен или запрос ещё выполняется»
+  - await resolveSomonStop(recovered.stoppedAt);
+    · зовёт resolveSomonStop()
   - logAudit(req, "SOMON_SOURCE_RECOVERED", "SomonMonitor", "singleton");
     · зовёт logAudit()
   - return res.json({ ok: true });
@@ -18064,7 +18068,7 @@
     - identityReady = !!state?.contactKeyFingerprint && state.contactKeyFingerprint === somonKeyFingerprint();
       · зовёт somonKeyFingerprint()
   - если сорвалось
-  - res.json({ enabled: state?.enabled ?? false, sourceStopped: state?.sourceStopped ?? false, identityReady, bas…
+  - res.json({ enabled: state?.enabled ?? false, sourceStopped: state?.sourceStopped ?? false, sourceStoppedAt: s…
     · ответ 200
 - если сорвалось
   - next(error);
@@ -21265,6 +21269,9 @@
     - если stopping
       - return 0;
         · дословно из кода
+    - если doneUnrecorded.size > 0
+      - await flushDoneUnrecorded();
+        · дословно из кода
     - const claimed = await claimBatch();
       · зовёт claimBatch()
     - если postponed.length > 0
@@ -21656,22 +21663,25 @@
 - пробует
   - const outcome = await autoConnectDueCallback();
     · зовёт autoConnectDueCallback()
-    - const candidates = await prisma.callbackRequest.findMany({ where: { doneAt: null, byClientRequest: true, requ…
+    - const candidates = await prisma.callbackRequest.findMany({ where: { doneAt: null, dialAttempts: { lt: REDIAL_…
       · читает в базе: callbackRequest
     - если candidates.length === 0
       - return "idle";
         · дословно из кода
     - const livePhones = clientIds.length ? new Map( ( await prisma.client.findMany({ where: { id: { in: clientIds …
       · читает в базе: client
-    - const oldest = candidates.find((c)
+    - для каждого: const c of candidates
       - если c.clientId && !livePhones.has(c.clientId)
-        - return false;
-          · дословно из кода
-    - если !oldest
-      - return "idle";
-        · дословно из кода
-    - return connectCallbackToOperator(oldest.id);
-      · зовёт connectCallbackToOperator()
+        - continue;
+          · переходит к следующему
+      - если isForeignPhone(phone)
+        - continue;
+          · переходит к следующему
+      - если !(await callbackDialAllowed(c))
+        - continue;
+          · переходит к следующему
+      - return connectCallbackToOperator(c.id);
+        · зовёт connectCallbackToOperator()
   - если outcome === "connected"
     - console.log("[cron] Обратный звонок: клиент соединён с дежурным оператором");
       · пишет строку в журнал сервера
@@ -22704,11 +22714,11 @@
 ### director-alert-queue-flush — * * * * *
 
 - пробует
-  - const sent = await flushDirectorAlertQueue();
+  - const sent = await flushDirectorAlertQueue(new Date(), sendAlarmTelegram);
     · зовёт flushDirectorAlertQueue()
     - const inWindow = await isWithinAlarmHours(now);
       · зовёт isWithinAlarmHours()
-    - const pending = await prisma.pendingDirectorAlert.findMany({ where: inWindow ? { sentAt: null } : { sentAt: n…
+    - const pending = await prisma.pendingDirectorAlert.findMany({ where: { sentAt: null, OR: [{ feedAt: null }, { …
       · читает в базе: pendingDirectorAlert
     - если pending.length === 0
       - return 0;
@@ -22718,9 +22728,17 @@
       · запись в журнал ошибок
     - для каждого: const item of pending
       - пробует
+        - если item.urgent && item.feedAt && Date.now() - startedAt > DELIVERY_BUDGET_MS
+          - continue;
+            · переходит к следующему
+        - если item.urgent && (await supersededByNewer(item))
+          - await prisma.pendingDirectorAlert.update({ where: { id: item.id }, data: { sentAt: now, deliveredVia: "supers…
+            · меняет в базе: pendingDirectorAlert
+          - continue;
+            · переходит к следующему
         - если resolved.length === 0
           - если now.getTime() - item.createdAt.getTime() > FAILED_ROW_GIVE_UP_MS
-            - await prisma.pendingDirectorAlert.update({ where: { id: item.id }, data: { sentAt: now } });
+            - await prisma.pendingDirectorAlert.update({ where: { id: item.id }, data: { sentAt: now, ...(item.urgent ? { d…
               · меняет в базе: pendingDirectorAlert
           - continue;
             · переходит к следующему
@@ -22729,15 +22747,37 @@
             - await createNotifications(recipients, { kind: item.kind ?? "oversight", level: notificationLevelOf(item.kind,…
               · зовёт createNotifications()
           - если pushNow
-            - void (item.feedAt ? sendDevicePushToAgents(recipients, payload) : sendPushToAgents(recipients, payload)).catc…
+            - const push = ()
               · push-уведомление
+            - const quiet = item.urgent ? quietDecision(payload, now, workdayOpen) : "send";
+              · зовёт quietDecision()
+            - если item.urgent && quiet === "send"
+              - if (await deliverUrgent(item, recipients, push, now, sendTelegram)) sent++;
+                · дословно из кода
+              - continue;
+                · дословно из кода
+            - если quiet === "drop"
+              - await prisma.pendingDirectorAlert.update({ where: { id: item.id }, data: { feedAt: item.feedAt ?? now, sentAt…
+                · дословно из кода
+              - continue;
+                · дословно из кода
+            - если quiet === "defer"
+              - pushNow = false;
+                · дословно из кода
+              - holdUntil = quietHoursEndAfter(now);
+                · дословно из кода
+            - иначе
+              - const own = await prisma.pendingDirectorAlert.updateMany({ where: { id: item.id, sentAt: null }, data: { feed…
+                · дословно из кода
+              - if (own.count > 0) { void push().catch((err) => console.error("[directorAlertQueue] push:", err)); sent++; } …
+                · дословно из кода
         - await prisma.pendingDirectorAlert.update({ where: { id: item.id }, data: pushNow ? { feedAt: item.feedAt ?? n…
           · меняет в базе: pendingDirectorAlert
       - если сорвалось
         - console.error("[directorAlertQueue] доставка строки очереди:", err);
           · пишет строку в журнал сервера
         - если now.getTime() - item.createdAt.getTime() > FAILED_ROW_GIVE_UP_MS
-          - await prisma.pendingDirectorAlert.update({ where: { id: item.id }, data: { sentAt: now } }).catch(()
+          - await prisma.pendingDirectorAlert.update({ where: { id: item.id }, data: { sentAt: now, ...(item.urgent ? { d…
             · меняет в базе: pendingDirectorAlert
   - если sent > 0
     - console.log(`[cron] Очередь алармов руководству: доставлено ${sent}`);
@@ -23315,24 +23355,49 @@
     - для каждого: const [name, meta] of expected
       - const expectedNextRun = nextCronRun(meta.expr, new Date(lastSeen), meta.timezone);
         · зовёт nextCronRun()
-      - если !silent && !unfinished
+      - если !silent && !unfinished && row?.lastError && startedAt > okAt && !row.lastSkipReason
+        - const gap = scheduleGapMs(meta, new Date(startedAt));
+          · дословно из кода
+        - rare = gap >= RARE_GAP_MS;
+          · дословно из кода
+      - если !silent && !unfinished && !failing
+        - если alertedAt && okAt > alertedAt
+          - await resolveCriticalAlarm(cronAlarmTag(name));
+            · зовёт resolveCriticalAlarm()
+          - await prisma.cronHeartbeat.updateMany({ where: { name }, data: { alertedAt: null } }).catch(()
+            · меняет в базе: cronHeartbeat
         - continue;
           · переходит к следующему
-      - если silent && alertedAt > lastSeen && now - alertedAt < REALERT_MS
+      - если failing && (await coveredByOwnAlarm(name))
         - continue;
           · переходит к следующему
-      - если unfinished && alertedAt > startedAt
-        - continue;
-          · переходит к следующему
-      - const privateCron = isPrivateCron(name);
-        · зовёт isPrivateCron()
-      - await logSystemError(privateCron ? "investigation" : "cron", message);
-        · запись в журнал ошибок
-      - если !privateCron
-        - await raiseCriticalAlarm({ tag: `cron-silent:${name}`, title: silent ? "Фоновая задача замолчала" : "Фоновая …
+      - const plain = cronPlainText(name);
+        · зовёт cronPlainText()
+      - const since = okAt ? `с ${dushanbeDateString(new Date(okAt)).split("-").reverse().join(".")}` : "давно";
+        · зовёт dushanbeDateString()
+    - если open.length > SUMMARY_OVER
+      - если openDue.length > 0
+        - если await raiseCronSummary(open)
+          - told = [...told, ...open];
+            · дословно из кода
+        - иначе если urgentNew.length > 0 && (await raiseCronSummary(urgentNew, { tag: CRON_SUMMARY_NEW_ALARM_TAG, everyMs: HOUR, …
+          - told = [...told, ...urgentNew];
+            · дословно из кода
+    - иначе
+      - для каждого: const p of openDue
+        - await raiseCriticalAlarm({ tag: cronAlarmTag(p.name), title: p.title, body: p.body, everyMs: REALERT_MS });
           · зовёт raiseCriticalAlarm()
-      - await prisma.cronHeartbeat .updateMany({ where: { name }, data: { alertedAt: new Date() } }) .catch(()
+    - для каждого: const p of told
+      - if (p.due) await logSystemError(isPrivateCron(p.name) ? "investigation" : "cron", p.message);
+        · запись в журнал ошибок
+    - если told.length > 0
+      - await prisma.cronHeartbeat.updateMany({ where: { name: { in: told.map((p)
         · меняет в базе: cronHeartbeat
+    - если resolved > 0 && open.length === 0
+      - await resolveCriticalAlarm(CRON_SUMMARY_ALARM_TAG);
+        · зовёт resolveCriticalAlarm()
+      - await resolveCriticalAlarm(CRON_SUMMARY_NEW_ALARM_TAG);
+        · зовёт resolveCriticalAlarm()
   - если alerts
     - console.log(`[cron] Сторож пульса: тревог поднято ${alerts}`);
       · пишет строку в журнал сервера
@@ -23860,8 +23925,11 @@
         - если !publisher.ok
           - continue;
             · переходит к следующему
-        - await prisma.pendingInstagramContainer.update({ where: { id: row.id }, data: { lastCheckedAt: new Date() } });
+        - const mine = await prisma.pendingInstagramContainer.updateMany({ where: { id: row.id, status: "PENDING", last…
           · меняет в базе: pendingInstagramContainer
+        - если mine.count === 0
+          - continue;
+            · переходит к следующему
         - если status.status === "IN_PROGRESS"
           - continue;
             · переходит к следующему
@@ -24817,7 +24885,15 @@
     - в любом случае
       - paydoRunning = false;
         · дословно из кода
-  - если result && !result.complete
+  - если !result
+    - markCronTickFailed("Полный обход Paydo не начался", new Error("идёт другой обход рынка, замок занят"));
+      · зовёт markCronTickFailed()
+      - console.error(`[cron] ${label}:`, reason);
+        · пишет строку в журнал сервера
+      - если tick
+        - tick.failure = `${label}: ${reason}`.slice(0, 500);
+          · дословно из кода
+  - иначе если !result.complete
     - markCronTickFailed("Полный обход Paydo неполный", new Error(`причина ${result.stopReason ?? "неизвестна"}, ст…
       · зовёт markCronTickFailed()
       - console.error(`[cron] ${label}:`, reason);
@@ -24843,17 +24919,16 @@
   - если inNightFullCrawlWindow()
     - return;
       · дальше не идёт, ничего не меняя
-  - await runPaydoIncremental();
-    · зовёт runPaydoIncremental()
-    - если running
-      - return null;
-        · дословно из кода
-    - пробует
-      - const locked = await withMarketCrawlLock((lock)
-        · зовёт withMarketCrawlLock()
-    - в любом случае
-      - running = false;
-        · дословно из кода
+  - const failure = paydoIncrementalFailure(await runPaydoIncremental());
+    · зовёт paydoIncrementalFailure()
+  - если failure
+    - markCronTickFailed("Инкремент Paydo не собрал объявления", failure);
+      · зовёт markCronTickFailed()
+      - console.error(`[cron] ${label}:`, reason);
+        · пишет строку в журнал сервера
+      - если tick
+        - tick.failure = `${label}: ${reason}`.slice(0, 500);
+          · дословно из кода
 - если сорвалось
   - markCronTickFailed("Ошибка инкремента Paydo", err);
     · зовёт markCronTickFailed()
@@ -24872,7 +24947,7 @@
   - если inNightFullCrawlWindow()
     - return;
       · дальше не идёт, ничего не меняя
-  - await runSomonIncremental();
+  - const stats = await runSomonIncremental();
     · зовёт runSomonIncremental()
     - если running
       - return null;
@@ -24897,6 +24972,26 @@
     - в любом случае
       - running = false;
         · дословно из кода
+  - const stopped = await isSomonSourceStopped();
+    · зовёт isSomonSourceStopped()
+    - const state = await prisma.somonMonitor.findUnique({ where: { id: "singleton" }, select: { sourceStopped: tru…
+      · читает в базе: somonMonitor
+  - const failure = somonIncrementalFailure(stats, stopped);
+    · зовёт somonIncrementalFailure()
+    - если !stats
+      - return sourceStopped ? "источник Somon остановлен, объявления не собираются" : null;
+        · дословно из кода
+  - если failure
+    - markCronTickFailed("Инкремент Somon не собрал объявления", failure);
+      · зовёт markCronTickFailed()
+      - console.error(`[cron] ${label}:`, reason);
+        · пишет строку в журнал сервера
+      - если tick
+        - tick.failure = `${label}: ${reason}`.slice(0, 500);
+          · дословно из кода
+  - если stopped
+    - await (await import("./lib/somonLeads/sourceStop.js")).alarmSomonStopped();
+      · дословно из кода
 - если сорвалось
   - markCronTickFailed("Ошибка инкремента Somon", err);
     · зовёт markCronTickFailed()
@@ -24923,7 +25018,15 @@
     - в любом случае
       - somonRunning = false;
         · дословно из кода
-  - если result && !result.somon.complete
+  - если !result
+    - markCronTickFailed("Полный обход Somon не начался", new Error("идёт другой обход рынка, замок занят"));
+      · зовёт markCronTickFailed()
+      - console.error(`[cron] ${label}:`, reason);
+        · пишет строку в журнал сервера
+      - если tick
+        - tick.failure = `${label}: ${reason}`.slice(0, 500);
+          · дословно из кода
+  - иначе если !result.somon.complete
     - markCronTickFailed("Полный обход Somon неполный", new Error(`причина ${result.somon.stopReason ?? "неизвестна…
       · зовёт markCronTickFailed()
       - console.error(`[cron] ${label}:`, reason);
@@ -29724,13 +29827,7 @@
       · зовёт reactivationCutoff()
     - const weekKey = reactivationWeekKey(now);
       · зовёт reactivationWeekKey()
-    - const cutoffKey = reactivationWeekKey(cutoff);
-      · зовёт reactivationWeekKey()
-    - const recentJobs = await prisma.backgroundJob.findMany({ where: { type: "client-reactivation", createdAt: { g…
-      · читает в базе: backgroundJob
-    - const recentlyOffered = [ ...new Set( recentJobs .map((j)
-      · зовёт parseReactivationKey()
-    - const candidates = await prisma.client.findMany({ where: { AND: [reactivationCandidateWhere(cutoff), ...(rece…
+    - const candidates = await prisma.client.findMany({ where: { AND: [reactivationCandidateWhere(cutoff), notRecen…
       · читает в базе: client
     - если candidates.length === 0
       - return { enqueued: 0, skipped: null };
@@ -29743,9 +29840,11 @@
     - для каждого: const client of eligible
       - const result = await enqueueBackgroundJob({ type: "client-reactivation", payload: { clientId: client.id, week…
         · зовёт enqueueBackgroundJob()
-      - если result.enqueued
-        - enqueued += 1;
-          · дословно из кода
+      - если !result.enqueued
+        - continue;
+          · переходит к следующему
+      - await prisma.client.update({ where: { id: client.id }, data: { reactivationAttemptAt: now } });
+        · меняет в базе: client
   - если skipped === "disabled"
     - return;
       · дальше не идёт, ничего не меняя

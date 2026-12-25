@@ -67,6 +67,7 @@ import { crmPublicBase } from "./crmPublicUrl.js";
 import { signVideoDownloadToken } from "../auth/jwt.js";
 import { sendPushToAgent, sendPushToAgents } from "../push.js";
 import { enqueueBackgroundJob } from "../jobs/enqueue.js";
+import { latestJobsBySubject } from "../jobs/jobHistory.js";
 import {
   TIKTOK_PUBLISH_RETRY_JOB_TYPE,
   TIKTOK_PUBLISH_RETRY_MAX_ATTEMPTS,
@@ -2870,16 +2871,15 @@ export async function receiveEditedVideoFromFile(
  * иначе сейчас. Признак пропуска — задание завершилось ПОСЛЕ открытия ожидания.
  */
 export async function rearmPublishSkippedDuringManualWait(propertyId: string, manualSince: Date): Promise<boolean> {
-  const [property, job] = await Promise.all([
+  // Последнее задание по объекту, а не по ключу: у отработавшего (DONE) ключ снят, и поиск по нему всегда говорил «нет».
+  const [property, jobs] = await Promise.all([
     prisma.property.findUnique({
       where: { id: propertyId },
       select: { deletedAt: true, videoHandoffStatus: true, videoHandoffFinalPath: true, scheduledPublishAt: true, clipReviewStatus: true },
     }),
-    prisma.backgroundJob.findUnique({
-      where: { dedupeKey: videoHandoffPublishDedupeKey(propertyId) },
-      select: { status: true, updatedAt: true },
-    }),
+    latestJobsBySubject(VIDEO_HANDOFF_PUBLISH_JOB_TYPE, "propertyId", [propertyId]),
   ]);
+  const job = jobs.get(propertyId);
   if (!property || property.deletedAt || property.videoHandoffStatus !== "RECEIVED" || !property.videoHandoffFinalPath) return false;
   // Ролик ждёт проверки модератора (25.09.2026) — публикацию поставит только «Одобрить».
   if (property.clipReviewStatus === "PENDING") return false;

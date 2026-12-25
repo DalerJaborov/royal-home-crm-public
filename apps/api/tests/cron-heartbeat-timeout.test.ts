@@ -11,9 +11,11 @@ const { scheduleTracked } = heartbeat;
  * на await, замок `running` в scheduleTracked держался 75+ минут — следующие
  * срабатывания молча терялись, lastError оставался пуст.
  *
- * Проверяем: тик, который никогда не резолвится, по истечении таймаута пишет
- * в журнал (logSystemError → ErrorLog) и в lastError, снимает замок, а
- * следующее срабатывание расписания выполняется нормально.
+ * До 25.12.2026 лечение было «снять замок по таймауту и пустить следующий». Но
+ * старый проход жив: он дошлёт сообщение позже, и клиент получит его дважды
+ * (аудит CRM часть 5, №11). Теперь: таймаут пишет журнал и lastError, замок
+ * держится до настоящего конца прохода, а зависший дольше срока поднимает одну
+ * срочную тревогу. Процесс никто не перезапускает.
  */
 
 const NAME = "test-hang-tick";
@@ -22,55 +24,77 @@ afterAll(async () => {
   // Тик, снятый по таймауту, ставит срочную тревогу директору (14.11.2026): не оставляем её
   // в общей базе, иначе очередь тревог следующего файла доставит чужую строку.
   await prisma.pendingDirectorAlert.deleteMany({ where: { tag: { startsWith: "cron-silent:test-" } } });
-  await prisma.cronHeartbeat.deleteMany({ where: { name: { in: [NAME, "test-active-tick", "test-stopped-tick", "test-long-tick"] } } });
+  await prisma.cronHeartbeat.deleteMany({ where: { name: { in: [NAME, "test-active-tick", "test-stopped-tick", "test-long-tick", "test-overlap-tick"] } } });
   await prisma.errorLog.deleteMany({ where: { source: "cron", message: { contains: NAME } } });
   await prisma.$disconnect();
 });
 
 describe("scheduleTracked — таймаут зависшего тика", () => {
-  it("тик, который никогда не резолвится, снимается с замка по таймауту, следующий проходит", async () => {
+  it("старый проход жив: второй не стартует; завис надолго: одна срочная тревога; кончился: расписание идёт дальше", async () => {
     let calls = 0;
+    let release: () => void = () => {};
     const task = scheduleTracked(
       NAME,
       "*/30 * * * *", // расписание не важно — тик запускается вручную через task.execute()
       async () => {
         calls++;
-        if (calls === 1) {
-          // Никогда не резолвится — имитирует зависший await инцидента 09.09.
-          await new Promise(() => {});
-        }
+        if (calls === 1) await new Promise<void>((r) => { release = r; }); // зависший await инцидента 09.09
       },
       undefined,
       undefined,
-      { timeoutMs: 200 }
+      { timeoutMs: 200, hangAlarmMs: 1_500 }
     );
 
     try {
       // node-cron 4 (ScheduledTask.execute()) — публичный способ запустить
       // обработчик вручную, без ожидания реального срабатывания по расписанию.
-      // Не ждём промис: первый вызов имитирует зависший тик и не резолвится.
       void task.execute();
-      // Первый вызов зависает — ждём отметку о снятии, а не фиксированные 400 мс: на нагруженной
+      // Ждём отметку о таймауте, а не фиксированные 400 мс: на нагруженной
       // облачной машине запись в базу приходила позже, и тест краснел сам по себе (25.12.2026).
       const row = await waitFor(() => prisma.cronHeartbeat.findFirst({ where: { name: NAME, lastError: { not: null } } }), { timeoutMs: 8000 });
       expect(row?.lastError).toMatch(/не завершил тик/);
-
-      // Журнал и тревога пишутся ПОСЛЕ отметки пульса, на нагруженной машине позже 400 мс.
       const logged = await waitFor(() => prisma.errorLog.findFirst({ where: { source: "cron", message: { contains: NAME } } }), { timeoutMs: 8000 });
       expect(logged).not.toBeNull();
-      // Снятый по таймауту тик доходит до директора срочной тревогой (14.11.2026, №3).
-      const door = await waitFor(() => prisma.pendingDirectorAlert.findFirst({ where: { tag: `cron-silent:${NAME}` } }), { timeoutMs: 8000 });
-      expect(door).toMatchObject({ level: "CRITICAL", urgent: true });
 
-      // Замок снят — следующее срабатывание должно выполниться (calls растёт).
-      void task.execute();
-      await waitFor(async () => calls >= 2 || null, { timeoutMs: 8000 });
-      expect(calls).toBeGreaterThanOrEqual(2);
+      // Таймаут прошёл, проход жив: следующее срабатывание не начинается, иначе то же сообщение ушло бы дважды.
+      await task.execute();
+      expect(calls).toBe(1);
+
+      // Висит дольше срока: до директора доходит одна срочная тревога, словами.
+      const door = await waitFor(() => prisma.pendingDirectorAlert.findFirst({ where: { tag: `cron-silent:${NAME}` } }), { timeoutMs: 8000 });
+      expect(door).toMatchObject({ level: "CRITICAL", urgent: true, title: "Фоновая задача зависла" });
+
+      // Проход всё-таки кончился: в пульсе успех, расписание идёт дальше.
+      release();
+      await waitFor(() => prisma.cronHeartbeat.findFirst({ where: { name: NAME, lastOkAt: { not: null }, lastError: null } }), { timeoutMs: 8000 });
+      await task.execute();
+      expect(calls).toBe(2);
+      expect(await prisma.pendingDirectorAlert.count({ where: { tag: `cron-silent:${NAME}` } })).toBe(1);
     } finally {
+      release();
       // destroy, а не stop: в node-cron 4 задача остаётся в глобальном реестре
       // и держит таймер, из-за чего vitest не завершает процесс.
       await task.destroy();
     }
+  });
+
+  it("overlapSafe (очередь тревог, сторож пульса): замок снимается по таймауту, следующий проход идёт", async () => {
+    let calls = 0;
+    const task = scheduleTracked("test-overlap-tick", "*/30 * * * *", async () => { calls++; if (calls === 1) await new Promise(() => {}); }, undefined, undefined, { timeoutMs: 200, overlapSafe: true });
+    try {
+      await task.execute();
+      await task.execute();
+      expect(calls).toBe(2);
+    } finally {
+      await task.destroy();
+    }
+  });
+
+  it("overlapSafe есть только у двух тиков, без которых не дойдёт сама тревога", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync(new URL("../src/cron.ts", import.meta.url), "utf8");
+    const users = [...src.matchAll(/overlapSafe: true/g)].map((m) => [...src.slice(0, m.index).matchAll(/scheduleTracked\(\s*"([^"]+)"/g)].at(-1)![1]);
+    expect(users.sort()).toEqual(["director-alert-queue-flush", "heartbeat-watchdog"]);
   });
 });
 

@@ -28,7 +28,8 @@ import { PROPERTY_STATUS_LABEL_RU } from "./propertyAutoStatus.js";
 import { saleWithoutInstagramEligibility } from "./propertyCompleteEditing.js";
 import { propertyOwnerAgentId, propertyOwnerWhere } from "./propertyOwner.js";
 import { blockersForSale, saleBlockerCodes } from "./propertyPipeline.js";
-import { videoHandoffPublishDedupeKey } from "./videoHandoff.js";
+import { VIDEO_HANDOFF_PUBLISH_JOB_TYPE } from "./videoHandoff.js";
+import { latestJobsBySubject } from "../jobs/jobHistory.js";
 
 /** Сколько дней на этапе — уже «застрял» (решение по умолчанию задания волны 2: трое суток). */
 export const STUCK_BEFORE_SALE_MIN_DAYS = 3;
@@ -295,16 +296,8 @@ export async function listStuckBeforeSale(opts: {
 
   // Статус задания публикации — одним запросом на всю пачку, как у get_property_work_status по одному.
   const received = rows.filter((r) => r.status === "EDITING" && r.videoHandoffStatus === "RECEIVED" && r.videoHandoffFinalPath && r.videoHandoffReceivedAt);
-  const jobs = received.length
-    ? await prisma.backgroundJob.findMany({
-        where: {
-          dedupeKey: { in: received.map((r) => videoHandoffPublishDedupeKey(r.id)) },
-          status: { in: ["PENDING", "RUNNING", "GIVEN_UP", "SKIPPED"] },
-        },
-        select: { dedupeKey: true, status: true, updatedAt: true },
-      })
-    : [];
-  const jobByKey = new Map(jobs.map((j) => [j.dedupeKey, j]));
+  // Статус по предмету, а не по ключу: у сдавшегося задания ключ уже снят (jobs/jobHistory.ts).
+  const jobByProperty = await latestJobsBySubject(VIDEO_HANDOFF_PUBLISH_JOB_TYPE, "propertyId", received.map((r) => r.id));
 
   const montajerId = settings?.videoMontajerAgentId ?? null;
   const nameIds = new Set<string>(montajerId ? [montajerId] : []);
@@ -319,10 +312,10 @@ export async function listStuckBeforeSale(opts: {
   const ctx: StuckBeforeSaleContext = { now, names, montajerId, clipOwnerApprove: clipOwner.enabled };
 
   const items = rows.map((row): StuckBeforeSaleItem => {
-    const job = row.videoHandoffReceivedAt ? jobByKey.get(videoHandoffPublishDedupeKey(row.id)) : undefined;
+    const job = row.videoHandoffReceivedAt ? jobByProperty.get(row.id) : undefined;
     // Задание старше приёма ролика — от прошлого цикла, этот ролик оно не описывает (как в get_property_work_status).
-    const jobStatus = job && row.videoHandoffReceivedAt && job.updatedAt >= row.videoHandoffReceivedAt
-      ? (job.status as "PENDING" | "RUNNING" | "GIVEN_UP" | "SKIPPED")
+    const jobStatus = job && job.status !== "DONE" && row.videoHandoffReceivedAt && job.updatedAt >= row.videoHandoffReceivedAt
+      ? job.status
       : undefined;
     const verdict = describeStuckBeforeSale(row, ctx, jobStatus);
     const ownerAgentId = propertyOwnerAgentId(row);
