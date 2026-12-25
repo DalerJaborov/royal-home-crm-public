@@ -42,7 +42,7 @@ import { classifyCustomerPropertyFactIntent } from "../../lib/customerPropertyFa
 import { mentionsRudakiDistrict, RUDAKI_ANY_SOURCE } from "../../lib/serviceArea.js";
 import {
   OPERATOR_DETAIL_FIELDS, type OperatorCallbackTime, type OperatorContext, type OperatorDetails, type OperatorLanguage, type OperatorQuestion,
-  type OperatorFileCounts, type OperatorState, type OperatorVoice, type Understanding,
+  type OperatorCatalogQuery, type OperatorFileCounts, type OperatorState, type OperatorVoice, type Understanding,
 } from "./types.js";
 
 export interface OperatorTurnInput {
@@ -799,17 +799,42 @@ function codeFacts(input: OperatorTurnInput, ctx: OperatorContext) {
 }
 
 /** Сигналы хода (ai/operator/turnAsks.ts) в понимание: вопрос о ЭТОМ объекте — не вопрос к каталогу. */
-function turnAskFields(asks: OperatorTurnAsks | null, aboutThisProperty: boolean, propertyFacts: Understanding["propertyFacts"]): Partial<Understanding> {
+function turnAskFields(asks: OperatorTurnAsks | null, aboutThisProperty: boolean, propertyFacts: Understanding["propertyFacts"],
+  objectInTalk: boolean): Partial<Understanding> {
   if (!asks) return {};
   // «Подробнее» об объекте — не каталог; «бо таъмир» без объекта разговора — признак запроса, а не вопрос о карточке.
   const catalog = asks.catalogQuestion && !aboutThisProperty && propertyFacts !== "all";
   return { ...(catalog ? { catalogQuestion: true, ...(asks.catalogQuery ? { catalogQuery: asks.catalogQuery } : {}) } : {}),
+    ...(asks.districts && !(asks.districts.loose && objectInTalk) ? { districtsQuery: asks.districts.query } : {}),
     ...(asks.answerFirst ? { answerFirst: true } : {}), ...(asks.otherPersonContact ? { otherPersonContact: true } : {}),
     ...(asks.developerQuestion ? { developerQuestion: true } : {}), ...(asks.ownNumber ? { ownNumber: true } : {}),
     ...(asks.otherPersonName ? { otherPersonName: asks.otherPersonName } : {}),
     ...(asks.phoneSplit ? { otherPhones: asks.phoneSplit.other.slice(0, 3) } : {}),
     // «Рақамро баъд медиҳам», «дам номер друга» — о номере клиента, а не просьба нашего номера.
     ...(asks.answerFirst || asks.otherPersonContact ? { agencyPhoneQuestion: false } : {}) };
+}
+
+/** В разговоре есть конкретный объект: фокус или реклама объекта. */
+function objectInTalk(ctx: OperatorContext): boolean {
+  return !!ctx.focus || !!ctx.ad?.propertyId || ctx.ad?.topic === "property";
+}
+
+/** Спрашивать ли каталог о районах: не продавцу, не соискателю, не об аренде и не о другом городе (там прежний ответ). */
+export function districtsAsked(u: Understanding, state: OperatorState): OperatorCatalogQuery | null {
+  const other = (role: string | null) => role === "seller" || role === "job" || role === "rent";
+  if (!u.districtsQuery || other(u.role) || other(state.role) || u.officeQuestion || u.outsidePlace || state.outOfArea) return null;
+  return u.districtsQuery;
+}
+
+/**
+ * Каталог назвал районы наличия (25.12.2026): ход — вопрос к каталогу, а не «где работаете» и не «где этот объект».
+ * Единственное место, где ход меняется: без ответа каталога понимание остаётся прежним до буквы.
+ */
+export function districtsTurn(u: Understanding, query: OperatorCatalogQuery): Understanding {
+  const { district: _asked, ...details } = u.details;
+  const placeLabel = u.question === "area" || u.question === "property_other" || u.question === "other";
+  return { ...u, details, catalogQuestion: true, catalogQuery: query, placeQuestion: false, stockQuestion: false, aboutThisProperty: false,
+    ...(placeLabel ? { question: "none" as const } : {}) };
 }
 
 /** Код поверх роли: аренда и вакансия — запреты владельца, их не отменяет ни модель, ни запасной путь. */
@@ -890,7 +915,7 @@ export function understandFallback(input: OperatorTurnInput, state: OperatorStat
     // «Ман ҳам хона дорам, нархаш чанд?», «у меня в этом доме квартира, сколько стоит?» — своё жильё без слов продажи и покупки:
     // ни продавец, ни покупатель объекта — вопрос «купить или продать?» (третий круг ревью #345).
     ...(ownHouseOnly(role, code) ? { roleConflict: true } : {}),
-    ...turnAskFields(code.asks, aboutThisProperty, code.propertyFacts),
+    ...turnAskFields(code.asks, aboutThisProperty, code.propertyFacts, objectInTalk(ctx)),
   };
 }
 
@@ -1159,7 +1184,7 @@ export function understandingFromModel(raw: unknown, input: OperatorTurnInput, s
       propertyFacts: code.propertyFacts, priceAsked: code.priceAsked, statesNeed: code.statesNeed, whatsappContact: code.whatsappContact,
       roleByQuestion: roleByQuestion(role, question, code.own, code.questionSignal),
       // Код, а не модель: «есть за 400 000?» на рекламе модель метит «об этом объекте», а это вопрос к каталогу.
-      ...turnAskFields(code.asks, fallback.aboutThisProperty, code.propertyFacts),
+      ...turnAskFields(code.asks, fallback.aboutThisProperty, code.propertyFacts, objectInTalk(ctx)),
       details, hasDetails: Object.keys(details).length > 0 || fallback.hasDetails,
       phone: code.phone,
       phoneProblem: code.phoneProblem,
