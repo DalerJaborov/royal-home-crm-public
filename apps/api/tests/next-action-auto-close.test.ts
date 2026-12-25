@@ -138,7 +138,7 @@ describe("Автозакрытие старых подсказок клиент�
   // Живой случай 25.12.2026: 18 из 46 показов и встреч за 60 дней закрыты раньше своего времени обычным сообщением или звонком.
   it.each(["SHOWING", "MEETING"] as const)("%s на завтра и только что начавшийся сообщение клиенту не закрывает, давний закрывает", async (type) => {
     const appointment = (hours: number) => prisma.interaction.create({
-      data: { clientId, agentId, type, nextAction: "Показ объекта", nextActionDate: new Date(Date.now() + hours * 3600_000) },
+      data: { clientId, agentId, type, notes: "Назначено", nextAction: "Показ объекта", nextActionDate: new Date(Date.now() + hours * 3600_000) },
     });
     const [tomorrow, started, longAgo] = [await appointment(24), await appointment(-1), await appointment(-5)];
 
