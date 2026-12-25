@@ -103,9 +103,7 @@ export interface UpsertAutoTaskInput {
    *  запись (актуальное число дней/попыток), а не плодит вторую. */
   nextAction: string;
   nextActionDate: Date;
-  /** `notes` новой записи (если задачу придётся завести впервые). У обновления
-   *  существующей записи `notes` тоже подменяется этим текстом — так читающий
-   *  хронологию видит тот же текст, что и в самой задаче. */
+  /** 25.12.2026. При переносе обновляем текст только самостоятельной системной задачи. */
   notes: string;
   actor: TimelineActor;
   type?: InteractionType;
@@ -143,12 +141,16 @@ export async function upsertAutoTask(input: UpsertAutoTaskInput): Promise<Upsert
       ...(addressee && MUST_REACH_ABSORBED_KINDS.has(input.kind) ? taskAssigneeWhere(addressee) : {}),
     },
     orderBy: { createdAt: "desc" },
-    select: { id: true },
+    select: { id: true, type: true, actorKind: true },
   });
   if (existing) {
     await db.interaction.update({
       where: { id: existing.id },
-      data: { nextAction: input.nextAction, nextActionDate: input.nextActionDate, notes: input.notes },
+      data: {
+        nextAction: input.nextAction,
+        nextActionDate: input.nextActionDate,
+        ...(existing.type === "SYSTEM" && existing.actorKind === "SYSTEM" ? { notes: input.notes } : {}),
+      },
     });
     return { interactionId: existing.id, created: false };
   }

@@ -463,7 +463,7 @@
       "reason": "учтено при вводе сторожа: служебная библиотека"
     },
     "apps/api/src/lib/directorAlertQueue.ts": {
-      "count": 5,
+      "count": 4,
       "reason": "Заголовок тревоги руководству из очереди, не объект; в Telegram его маскирует дверь сотрудников"
     },
     "apps/api/src/lib/exchangeRateWatch.ts": {
@@ -1204,8 +1204,8 @@
       "reason": "Spread {...masked.property} — select только id/shortId/title, title сразу перекрыт maskPropertyTextForViewer"
     },
     "apps/api/src/routes/calls.ts": {
-      "danger": 3,
-      "reason": "учтено при вводе сторожа: ответ REST"
+      "danger": 4,
+      "reason": "ответ REST; расшифровка разговора идёт через phoneSafeText"
     },
     "apps/api/src/routes/clients/card.ts": {
       "danger": 11,

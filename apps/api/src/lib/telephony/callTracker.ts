@@ -204,10 +204,13 @@ export function getCall(channelId: string): ActiveCall | undefined {
 
 /** Звонок, который сейчас ведёт этот агент, — его и показывает интерфейс. */
 export function activeCallFor(agentId: string): ActiveCall | undefined {
+  let recent: ActiveCall | undefined;
   for (const call of calls.values()) {
-    if (call.agentId === agentId) return call;
+    if (call.agentId !== agentId) continue;
+    if (call.state !== "ended" && !call.retiring) return call;
+    recent = call;
   }
-  return undefined;
+  return recent;
 }
 
 /** Есть ли у агента звонок, который ещё не закончился, — тогда кнопки «Позвонить»

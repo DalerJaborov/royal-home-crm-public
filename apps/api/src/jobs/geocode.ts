@@ -19,17 +19,11 @@ import type { JobHandler } from "./registry.js";
  * Идемпотентность: повторный run просто пересчитает те же координаты — запись
  * lat/lng одинакова, удалённый объект пропускается updateMany-условием.
  *
- * АДРЕС БЕРЁТСЯ ИЗ БАЗЫ, А НЕ ИЗ ЗАДАНИЯ (24.09.2026). Ключ `geocode:{id}` занят,
- * пока задание ждёт, исполняется или идёт по лесенке повторов (jobs/enqueue.ts),
- * и вторая постановка в это время — пустая операция. Агент поправил адрес через
- * минуту после первого — задание просыпалось и честно геокодировало СТАРЫЙ адрес
- * из своего payload: точка вставала туда, откуда объект уже «переехал». Теперь
- * payload несёт только propertyId (address/districtName остались необязательными
- * ради строк, поставленных до правки, и скрипта scripts/geocode-coverage.ts), а
- * адрес и район читаются в момент исполнения.
+ * 25.12.2026. Адрес читается из карточки, смену ревизии отслеживает очередь.
  */
 const schema = z.object({
   propertyId: z.string(),
+  revision: z.string().uuid().optional(),
   address: z.string().nullish(),
   districtName: z.string().nullish(),
 });
@@ -40,6 +34,7 @@ export const GEOCODE_MAX_ATTEMPTS = 5;
 
 export const geocodeJob: JobHandler<z.infer<typeof schema>> = {
   type: "geocode",
+  coalesceLatest: true,
   schema,
   // Nominatim бесплатный и капризный: щадящая лесенка 2м → 8м → 18м → 32м.
   backoff: (attempt) => attempt * attempt * 2 * 60_000,
@@ -75,7 +70,19 @@ export const geocodeJob: JobHandler<z.infer<typeof schema>> = {
     // Но и не молчание (24.09.2026): объект остаётся без точки на карте, и
     // журнал — единственное место, где это видно. Запись одна на задание:
     // сюда попадаем только по успешному ответу провайдера, повтор не идёт.
+    async function stillCurrent() {
+      const now = await prisma.property.findUnique({
+        where: { id: payload.propertyId },
+        select: { address: true, districtId: true, deletedAt: true, lat: true, geocodedAt: true },
+      });
+      if (!now || now.deletedAt || (now.lat != null && now.geocodedAt == null)) return false;
+      if (now.address !== property?.address || now.districtId !== property?.districtId) {
+        throw new Error(`Адрес объекта ${payload.propertyId} сменился во время геокодирования — повтор по новому`);
+      }
+      return true;
+    }
     if (!result) {
+      if (!(await stillCurrent())) return;
       // КЛАСС «ЗАДАЧА АГЕНТУ, А НЕ ПОЛОМКА» (журнал 28.11.2026, объект №236: адрес «Район Рудакӣ, городок Сомониён»).
       // Поставить точку на карте может только тот, кто знает объект, — ему и идёт задача пушем со ссылкой на карточку.
       // Директору в журнал строка попадает, только если отвечающего агента нет (некому сказать).
@@ -125,21 +132,13 @@ export const geocodeJob: JobHandler<z.infer<typeof schema>> = {
         id: payload.propertyId,
         deletedAt: null,
         address: property.address,
+        districtId: property.districtId,
         OR: [{ lat: null }, { geocodedAt: { not: null } }],
       },
       data: { lat: result.lat, lng: result.lng, geocodedAt: new Date() },
     });
     if (written.count === 0) {
-      // Адрес сменился прямо во время запроса: вторая постановка ключом отбита
-      // (задание исполнялось), значит новый адрес — забота этого же задания.
-      // Бросаем — очередь повторит через бэкофф и прочтёт уже новый адрес.
-      const now = await prisma.property.findUnique({
-        where: { id: payload.propertyId },
-        select: { address: true, deletedAt: true },
-      });
-      if (now && !now.deletedAt && now.address !== property.address) {
-        throw new Error(`Адрес объекта ${payload.propertyId} сменился во время геокодирования — повтор по новому`);
-      }
+      await stillCurrent();
       return;
     }
     // Точка появилась или сменилась — сверить с реестром строек (25.11.2026). Объект из мастера часто создаётся без точки,

@@ -16,11 +16,11 @@
   "paths": 835,
   "cron": 176,
   "jobs": 40,
-  "conditions": 4843,
-  "untranslatedUnique": 604,
-  "untranslatedTotal": 753,
-  "partialUnique": 1293,
-  "translatedShare": 84
+  "conditions": 4835,
+  "untranslatedUnique": 600,
+  "untranslatedTotal": 749,
+  "partialUnique": 1289,
+  "translatedShare": 85
  },
  "untranslated": [
   "!(\"deal\" in outcome)",
@@ -100,7 +100,6 @@
   "!channel.name.startsWith(\"UnicastRTP/\") || ours.has(channel.id)",
   "!classifyFileName(file.area, path.basename(file.relPath))",
   "!client || (await resolveClientCardAccess(req, client)) !== \"full\"",
-  "!client || await resolveClientCardAccess(req, client) !== \"full\"",
   "!client || client.customerIntakeActionId !== actionId || client.deletedAt",
   "!client.requirementsNotes?.trim()",
   "!clientPropertyEligible(c, facts, money, policy)",
@@ -167,6 +166,7 @@
   "!propertyVideoFileExists(property.videoHandoffFinalPath)",
   "!publicPath.startsWith(\"/uploads/handoff/\")",
   "!publishedSourceCutoff(candidate, now)",
+  "!released && (rest.takesUnknownCalls !== undefined || (rest.sipExtension !== undefined && !target.sipExtensio…",
   "!result || typeof result.firstShot !== \"string\"",
   "!row || latest?.id !== row.id || !narrationFactsCurrent(row, p)",
   "!row || row.propertyId !== p.id || !(row.status === \"UNKNOWN\" || row.status === \"SENDING\" && row.claimStarted…",
@@ -374,7 +374,6 @@
   "dispatchLikelyInProgress(p.videoHandoffDispatchStartedAt, now)",
   "dropMetaLoginState(state) === \"assets\"",
   "entry.name.startsWith(\".tmp-\")",
-  "err && typeof err === \"object\" && \"code\" in err && err.code === \"P2025\"",
   "err instanceof AssistantActionError",
   "err instanceof ChunkedUploadError",
   "err instanceof ClientMergeOpenDealError",
@@ -469,7 +468,6 @@
   "next.address && next.address !== base.address",
   "nextCurrency && nextCurrency !== property.currency",
   "nightStart !== undefined && nightStart === nightEnd",
-  "now && !now.deletedAt && now.address !== property.address",
   "now - (lastClickByAgent.get(agentId) ?? 0) < MIN_GAP_MS",
   "now - (row.startedAt ?? row.updatedAt).getTime() > STUCK_ALERT_MS",
   "now - lastProgressWrite < 2_000",
@@ -503,7 +501,6 @@
   "path.dirname(path.resolve(full)) !== path.resolve(dir)",
   "path.dirname(path.resolve(full)) !== privateDirPath()",
   "payload.mp3Ladder === true && shouldWaitForCompressedRecording(relative, callEndedAtMs(search, payload.durati…",
-  "payload.reservedAt && reserved?.getTime() !== client.reactivationAttemptAt?.getTime()",
   "pendingDelayed(pending[0], new Date())",
   "phoneDigitProblem(digits)?.tajik",
   "photo.originalThumbUrl && photo.thumbUrl && photo.thumbUrl !== photo.originalThumbUrl",
@@ -544,7 +541,6 @@
   "req.agent!.role !== \"ADMIN\" && req.agent!.role !== \"DIRECTOR\" && (client.assignmentCompletedAt || client.dele…",
   "request?.kind !== \"PRICE_CHANGE\" || request.status !== \"PENDING\" || readPriceUndoGuard(request.payload)?.assi…",
   "requestedTail !== phoneTail(client.phone)",
-  "reserved && reactivationWeekKey(reserved) === payload.weekKey",
   "rest.phone !== undefined && rest.phone !== target.phone",
   "rest.phone && rest.phone !== existing.phone",
   "rest.role !== undefined && rest.role !== target.role",
@@ -13041,7 +13037,7 @@
        "c": []
       },
       {
-       "t": "если sip extension задан или телефон задан",
+       "t": "если sip extension задан или телефон задан или takes unknown звонки задан",
        "k": "if",
        "a": [],
        "c": []
@@ -13054,10 +13050,11 @@
        "raw": "typeof rest.sipExtension === \"string\""
       },
       {
-       "t": "если takes unknown звонки задан",
+       "t": "если !released && (rest.takesUnknownCalls !== undefined || (rest.sipExtension !== undefined && !target.sipExtensio…",
        "k": "if",
        "a": [],
-       "c": []
+       "c": [],
+       "raw": "!released && (rest.takesUnknownCalls !== undefined || (rest.sipExtension !== undefined && !target.sipExtensio…"
       },
       {
        "t": "если rest.role !== undefined && rest.role !== target.role",
@@ -16298,6 +16295,12 @@
      ]
     },
     {
+     "t": "если outgoing — «1»",
+     "k": "if",
+     "a": [],
+     "c": []
+    },
+    {
      "t": "если есть сотрудник",
      "k": "if",
      "a": [],
@@ -16901,7 +16904,7 @@
      "a": [],
      "c": [
       {
-       "t": "если нет: known tail и нет: matches extra",
+       "t": "если нет: карточка есть телефон",
        "k": "if",
        "a": [],
        "c": [
@@ -17802,8 +17805,21 @@
      "c": []
     },
     {
-     "t": "если есть сотрудник свой term и есть no ответ step и нет: передан выше и нет: следующий действие дата",
+     "t": "если есть redial applied",
      "k": "if",
+     "a": [],
+     "c": [
+      {
+       "t": "если есть назначить в new record",
+       "k": "if",
+       "a": [],
+       "c": []
+      }
+     ]
+    },
+    {
+     "t": "иначе если есть no ответ step и нет: передан выше и нет: следующий действие дата",
+     "k": "elseif",
      "a": [],
      "c": []
     },
@@ -17839,19 +17855,6 @@
            "c": []
           }
          ]
-        }
-       ]
-      },
-      {
-       "t": "если нет: сотрудник свой term и есть no ответ step и нет: передан выше",
-       "k": "if",
-       "a": [],
-       "c": [
-        {
-         "t": "если есть назначить в new record",
-         "k": "if",
-         "a": [],
-         "c": []
         }
        ]
       },
@@ -20895,19 +20898,6 @@
      ]
     },
     {
-     "t": "если есть удалён at",
-     "k": "if",
-     "a": [],
-     "c": [
-      {
-       "t": "отказ: такое уже есть",
-       "k": "do",
-       "a": [],
-       "c": []
-      }
-     ]
-    },
-    {
      "t": "если ownAgentId && existing.assignedAgentId !== ownAgentId",
      "k": "if",
      "a": [],
@@ -21072,31 +21062,11 @@
      "t": "все изменения разом: либо всё, либо ничего",
      "k": "do",
      "a": [
-      "меняет: клиент",
       "удаляет: клиент желаемое place",
-      "заводит: клиент желаемое place"
+      "заводит: клиент желаемое place",
+      "меняет: клиент"
      ],
      "c": [
-      {
-       "t": "меняет: клиент",
-       "k": "do",
-       "a": [],
-       "c": [
-        {
-         "t": "если err && typeof err === \"object\" && \"code\" in err && err.code === \"P2025\"",
-         "k": "if",
-         "a": [],
-         "c": [],
-         "raw": "err && typeof err === \"object\" && \"code\" in err && err.code === \"P2025\""
-        }
-       ]
-      },
-      {
-       "t": "если нет: claimed",
-       "k": "if",
-       "a": [],
-       "c": []
-      },
       {
        "t": "если желаемое places задан",
        "k": "if",
@@ -21150,16 +21120,9 @@
        "a": [],
        "c": [],
        "raw": "typeof data.phone === \"string\" && data.phone !== existing.phone"
-      }
-     ]
-    },
-    {
-     "t": "если нет: updated",
-     "k": "if",
-     "a": [],
-     "c": [
+      },
       {
-       "t": "отказ: такое уже есть",
+       "t": "меняет: клиент",
        "k": "do",
        "a": [],
        "c": []
@@ -32319,40 +32282,6 @@
        "k": "do",
        "a": [],
        "c": []
-      }
-     ]
-    },
-    {
-     "t": "если вид — «SHOWING» и (есть declined at или есть задача cancelled at)",
-     "k": "if",
-     "a": [],
-     "c": [
-      {
-       "t": "отказ: такое уже есть: «Показ отменён. Обновите календарь.»",
-       "k": "do",
-       "a": [],
-       "c": []
-      }
-     ]
-    },
-    {
-     "t": "если есть свой сотрудник и есть клиент",
-     "k": "if",
-     "a": [],
-     "c": [
-      {
-       "t": "если !client || await resolveClientCardAccess(req, client) !== \"full\"",
-       "k": "if",
-       "a": [],
-       "c": [
-        {
-         "t": "всё хорошо, отвечает данными",
-         "k": "do",
-         "a": [],
-         "c": []
-        }
-       ],
-       "raw": "!client || await resolveClientCardAccess(req, client) !== \"full\""
       }
      ]
     },
@@ -46466,12 +46395,6 @@
        "c": []
       },
       {
-       "t": "если нет: получилось (отправленных) и есть skipped",
-       "k": "if",
-       "a": [],
-       "c": []
-      },
-      {
        "t": "если нет: получилось (отправленных)",
        "k": "if",
        "a": [],
@@ -46485,13 +46408,7 @@
        ]
       },
       {
-       "t": "если есть dry запустить",
-       "k": "if",
-       "a": [],
-       "c": []
-      },
-      {
-       "t": "если нет: принят (отправленных)",
+       "t": "если статус не «SENT»",
        "k": "if",
        "a": [],
        "c": []
@@ -70713,6 +70630,13 @@
            "more": true
           },
           {
+           "t": "если есть open и (вид — «recover» или вид — «close»)",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
            "t": "если вид — «recover» и есть open",
            "k": "if",
            "a": [],
@@ -78134,6 +78058,13 @@
          "c": [
           {
            "t": "если есть карточка и нет: клиент",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "если есть клиент и нет: карточка есть телефон",
            "k": "if",
            "a": [],
            "c": [],
@@ -86713,24 +86644,17 @@
          "a": [],
          "c": [
           {
-           "t": "меняет: клиент",
-           "k": "do",
-           "a": [],
-           "c": []
-          },
-          {
-           "t": "если нет: количество",
-           "k": "if",
-           "a": [],
-           "c": [],
-           "more": true
-          },
-          {
            "t": "если нет: enqueued",
            "k": "if",
            "a": [],
            "c": [],
            "more": true
+          },
+          {
+           "t": "меняет: клиент",
+           "k": "do",
+           "a": [],
+           "c": []
           }
          ]
         }
@@ -88097,10 +88021,9 @@
          "raw": "privateJob && input.payload && typeof input.payload === \"object\" && !Array.isArray(input.payload)"
         },
         {
-         "t": "заводит: background задание",
+         "t": "меняет: background задание",
          "k": "do",
          "a": [
-          "меняет: background задание",
           "запись в журнал ошибок"
          ],
          "c": [
@@ -88728,39 +88651,10 @@
      "c": []
     },
     {
-     "t": "если payload.reservedAt && reserved?.getTime() !== client.reactivationAttemptAt?.getTime()",
+     "t": "если нет: still eligible",
      "k": "if",
      "a": [],
-     "c": [],
-     "raw": "payload.reservedAt && reserved?.getTime() !== client.reactivationAttemptAt?.getTime()"
-    },
-    {
-     "t": "внутри этого шага",
-     "k": "do",
-     "a": [],
-     "c": [
-      {
-       "t": "если reserved && reactivationWeekKey(reserved) === payload.weekKey",
-       "k": "if",
-       "a": [],
-       "c": [
-        {
-         "t": "внутри этого шага",
-         "k": "do",
-         "a": [],
-         "c": [
-          {
-           "t": "меняет: клиент",
-           "k": "do",
-           "a": [],
-           "c": []
-          }
-         ]
-        }
-       ],
-       "raw": "reserved && reactivationWeekKey(reserved) === payload.weekKey"
-      }
-     ]
+     "c": []
     },
     {
      "t": "внутри этого шага",
@@ -88787,12 +88681,6 @@
        "c": []
       }
      ]
-    },
-    {
-     "t": "если нет: возврат клиента включено",
-     "k": "if",
-     "a": [],
-     "c": []
     },
     {
      "t": "внутри этого шага",
@@ -88869,21 +88757,74 @@
        "t": "запись в журнал ошибок",
        "k": "do",
        "a": [],
-       "c": []
+       "c": [
+        {
+         "t": "если есть context и (есть ссылка или есть stack)",
+         "k": "if",
+         "a": [],
+         "c": []
+        },
+        {
+         "t": "если это private operation",
+         "k": "if",
+         "a": [],
+         "c": []
+        },
+        {
+         "t": "если source — «investigation»",
+         "k": "if",
+         "a": [],
+         "c": []
+        },
+        {
+         "t": "если сервер сейчас выключается",
+         "k": "if",
+         "a": [],
+         "c": []
+        },
+        {
+         "t": "пробует сделать",
+         "k": "try",
+         "a": [],
+         "c": [
+          {
+           "t": "если есть недавняя запись",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "заводит: запись в журнале ошибок",
+           "k": "do",
+           "a": [],
+           "c": []
+          },
+          {
+           "t": "если нет: quiet пульт",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "если нет: ever просмотрено и нет: молчащие",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          }
+         ]
+        },
+        {
+         "t": "если не получилось",
+         "k": "catch",
+         "a": [],
+         "c": []
+        }
+       ]
       }
      ]
-    },
-    {
-     "t": "если нет: still eligible",
-     "k": "if",
-     "a": [],
-     "c": []
-    },
-    {
-     "t": "если нет: возврат клиента включено (настройки)",
-     "k": "if",
-     "a": [],
-     "c": []
     },
     {
      "t": "если сообщение не ушло",
@@ -89079,81 +89020,66 @@
      "a": [],
      "c": [
       {
-       "t": "запись в журнал ошибок",
+       "t": "меняет: объект",
        "k": "do",
+       "a": [],
+       "c": []
+      },
+      {
+       "t": "если есть количество",
+       "k": "if",
        "a": [],
        "c": [
         {
-         "t": "если есть context и (есть ссылка или есть stack)",
-         "k": "if",
-         "a": [],
-         "c": []
-        },
-        {
-         "t": "если это private operation",
-         "k": "if",
-         "a": [],
-         "c": []
-        },
-        {
-         "t": "если source — «investigation»",
-         "k": "if",
-         "a": [],
-         "c": []
-        },
-        {
-         "t": "если сервер сейчас выключается",
-         "k": "if",
-         "a": [],
-         "c": []
-        },
-        {
-         "t": "пробует сделать",
-         "k": "try",
+         "t": "запись в журнал ошибок",
+         "k": "do",
          "a": [],
          "c": [
           {
-           "t": "если есть недавняя запись",
+           "t": "если есть context и (есть ссылка или есть stack)",
            "k": "if",
            "a": [],
            "c": [],
            "more": true
           },
           {
-           "t": "заводит: запись в журнале ошибок",
-           "k": "do",
-           "a": [],
-           "c": []
-          },
-          {
-           "t": "если нет: quiet пульт",
+           "t": "если это private operation",
            "k": "if",
            "a": [],
            "c": [],
            "more": true
           },
           {
-           "t": "если нет: ever просмотрено и нет: молчащие",
+           "t": "если source — «investigation»",
            "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "если сервер сейчас выключается",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "пробует сделать",
+           "k": "try",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "если не получилось",
+           "k": "catch",
            "a": [],
            "c": [],
            "more": true
           }
          ]
-        },
-        {
-         "t": "если не получилось",
-         "k": "catch",
-         "a": [],
-         "c": []
         }
        ]
-      },
-      {
-       "t": "меняет: объект",
-       "k": "do",
-       "a": [],
-       "c": []
       }
      ]
     }
@@ -92610,140 +92536,52 @@
      ]
     },
     {
-     "t": "если нет: ответ",
-     "k": "if",
-     "a": [],
-     "c": [
-      {
-       "t": "push-уведомление",
-       "k": "do",
-       "a": [],
-       "c": [
-        {
-         "t": "push-уведомление",
-         "k": "do",
-         "a": [],
-         "c": []
-        }
-       ]
-      },
-      {
-       "t": "если нет: told",
-       "k": "if",
-       "a": [],
-       "c": [
-        {
-         "t": "запись в журнал ошибок",
-         "k": "do",
-         "a": [],
-         "c": [
-          {
-           "t": "если есть context и (есть ссылка или есть stack)",
-           "k": "if",
-           "a": [],
-           "c": [],
-           "more": true
-          },
-          {
-           "t": "если это private operation",
-           "k": "if",
-           "a": [],
-           "c": [],
-           "more": true
-          },
-          {
-           "t": "если source — «investigation»",
-           "k": "if",
-           "a": [],
-           "c": [],
-           "more": true
-          },
-          {
-           "t": "если сервер сейчас выключается",
-           "k": "if",
-           "a": [],
-           "c": [],
-           "more": true
-          },
-          {
-           "t": "пробует сделать",
-           "k": "try",
-           "a": [],
-           "c": [],
-           "more": true
-          },
-          {
-           "t": "если не получилось",
-           "k": "catch",
-           "a": [],
-           "c": [],
-           "more": true
-          }
-         ]
-        }
-       ]
-      },
-      {
-       "t": "внутри этого шага",
-       "k": "do",
-       "a": [],
-       "c": [
-        {
-         "t": "пробует сделать",
-         "k": "try",
-         "a": [],
-         "c": [
-          {
-           "t": "если !(await loadRegistrySettings()).enabled",
-           "k": "if",
-           "a": [],
-           "c": [],
-           "raw": "!(await loadRegistrySettings()).enabled",
-           "more": true
-          }
-         ]
-        },
-        {
-         "t": "если не получилось",
-         "k": "catch",
-         "a": [],
-         "c": [
-          {
-           "t": "запись в журнал ошибок",
-           "k": "do",
-           "a": [],
-           "c": []
-          }
-         ]
-        }
-       ]
-      }
-     ]
-    },
-    {
-     "t": "меняет: объект",
+     "t": "поломка: «Адрес объекта … сменился во время геокодирования —»",
      "k": "do",
-     "a": [],
+     "a": [
+      "меняет: объект",
+      "push-уведомление",
+      "запись в журнал ошибок"
+     ],
      "c": []
     },
     {
      "t": "если количество — «0»",
      "k": "if",
      "a": [],
+     "c": []
+    },
+    {
+     "t": "внутри этого шага",
+     "k": "do",
+     "a": [],
      "c": [
       {
-       "t": "если now && !now.deletedAt && now.address !== property.address",
-       "k": "if",
+       "t": "пробует сделать",
+       "k": "try",
        "a": [],
        "c": [
         {
-         "t": "поломка: «Адрес объекта … сменился во время геокодирования —»",
+         "t": "если !(await loadRegistrySettings()).enabled",
+         "k": "if",
+         "a": [],
+         "c": [],
+         "raw": "!(await loadRegistrySettings()).enabled"
+        }
+       ]
+      },
+      {
+       "t": "если не получилось",
+       "k": "catch",
+       "a": [],
+       "c": [
+        {
+         "t": "запись в журнал ошибок",
          "k": "do",
          "a": [],
          "c": []
         }
-       ],
-       "raw": "now && !now.deletedAt && now.address !== property.address"
+       ]
       }
      ]
     },
@@ -92752,6 +92590,34 @@
      "k": "if",
      "a": [],
      "c": [
+      {
+       "t": "внутри этого шага",
+       "k": "do",
+       "a": [],
+       "c": [
+        {
+         "t": "и так по каждому",
+         "k": "loop",
+         "a": [],
+         "c": [
+          {
+           "t": "если нет: boundary",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "если есть ring и это point in polygon",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          }
+         ]
+        }
+       ]
+      },
       {
        "t": "если есть район",
        "k": "if",
@@ -93235,7 +93101,7 @@
          "c": []
         },
         {
-         "t": "если статус — «SENDING»",
+         "t": "если есть started",
          "k": "if",
          "a": [],
          "c": [

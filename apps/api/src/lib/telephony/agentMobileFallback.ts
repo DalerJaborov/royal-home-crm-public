@@ -86,17 +86,32 @@ const OWN_LEG_PATTERN = /^Local\/\d+@from-internal\/n$/;
 export function buildDialWithMobileFallback(
   currentDial: string | null,
   extension: string,
-  mobilePhone: string
+  mobilePhone: string,
+  removeOnly?: string,
 ): string | null {
-  const target = mobileFallbackTarget(mobilePhone);
+  const target = removeOnly ? null : mobileFallbackTarget(mobilePhone);
   const base = currentDial?.trim() ? currentDial.trim() : `SIP/${extension}`;
   const legs = base.split("&").map((s) => s.trim());
-  const others = legs.filter((leg) => !OWN_LEG_PATTERN.test(leg));
+  if (removeOnly && !legs.includes(removeOnly)) return null;
+  const others = legs.filter((leg) => removeOnly ? leg !== removeOnly : !OWN_LEG_PATTERN.test(leg));
   // Новый номер ненаборный (зарубежный): СТАРОЕ своё плечо всё равно снимаем (CHANNEL-NEW-18,
   // 04.10.2026), иначе станция продолжала бы звонить прежнему владельцу номера. Если
   // кроме него плеч не осталось — голый SIP/<номер>, как у нового сотрудника.
   const next = target ? [...others, target].join("&") : others.length ? others.join("&") : `SIP/${extension}`;
   return next === base ? null : next;
+}
+
+export async function clearReleasedMobileLeg(extension: string, phone: string, creds: AmiCredentials): Promise<void> {
+  const previous = mobileFallbackTarget(phone);
+  if (!previous) return;
+  const key = `${extension}/dial`;
+  const current = await amiDbGet(creds, "DEVICE", key);
+  if (!current.ok) throw new Error(current.error);
+  const next = buildDialWithMobileFallback(current.value, extension, "", previous);
+  if (!next) return;
+  if (await prisma.agent.findUnique({ where: { sipExtension: extension }, select: { id: true } })) return;
+  const written = await amiDbPut(creds, "DEVICE", key, next);
+  if (!written.ok) throw new Error(written.error);
 }
 
 /**
@@ -172,6 +187,7 @@ export async function syncAgentMobileFallback(
       );
     }
 
+    if (!(await prisma.agent.count({ where: { id: agentId, sipExtension: agent.sipExtension, phone: agent.phone } }))) return;
     const written = await amiDbPut(credentials, "DEVICE", `${agent.sipExtension}/dial`, next);
     if (!written.ok) {
       void logSystemError("telephony", `Мобильное плечо ${agent.sipExtension} не записалось на станцию: ${written.error}`, { dedupKey: "Мобильное плечо … не записалось на станцию: …" });
