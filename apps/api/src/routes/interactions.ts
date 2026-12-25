@@ -1,3 +1,4 @@
+import { resolveClientCardAccess, presentTask, taskClientAccessSelect } from "../lib/clientCardAccess.js";
 import { withInvestigationPrivacy } from "../lib/investigationOperations.js";
 import { canReadInvestigations, investigationViewerRole } from "../auth/investigations.js";
 import { commandSellerControl, SellerControlConflict } from "../lib/sellerControlEpisodes.js";
@@ -18,7 +19,7 @@ import { activityPeriodBounds, activityWhere } from "../lib/activityFeed.js";
 import { can, requireAuth, scopeToOwnAgent } from "../auth/middleware.js";
 import { canHearCall, canReadCall, presentInteractions, transcriptAccess } from "../lib/callTranscripts.js";
 import { incomingInteractionIds } from "../lib/telephony/incomingInteractions.js";
-import { phoneSafeText, withMaskedClient } from "../lib/clientPhone.js";
+import { phoneSafeText } from "../lib/clientPhone.js";
 import { foreignTaskWriteDeniedFor, showingActionAccess, type TaskWriteSubject } from "../lib/showingAccess.js";
 import { cancelShowingById, rescheduleShowingById, type ShowingActor } from "../lib/showingBooking.js";
 import { completeInteractionTask } from "../lib/taskCompletion.js";
@@ -400,7 +401,8 @@ interactionsRouter.get("/", requireAuth, async (req, res) => {
   // Само сужение и границы суток по Душанбе живут в lib/activityFeed.ts — общие
   // со сводкой ниже, чтобы плитки и список никогда не считались по-разному.
   // Даты уже разобраны и проверены схемой — Invalid Date сюда не доходит.
-  const where = { ...activityWhere({ ownAgentId: scopeToOwnAgent(req), agentId, from, to, type }), ...visibleInteractionWhere(investigationViewerRole(req)) };
+  const ownAgentId = scopeToOwnAgent(req);
+  const where = { ...activityWhere({ ownAgentId, agentId, from, to, type }), ...visibleInteractionWhere(investigationViewerRole(req)) };
 
   const [items, total] = await Promise.all([
     prisma.interaction.findMany({
@@ -410,7 +412,7 @@ interactionsRouter.get("/", requireAuth, async (req, res) => {
       take: pageSize,
       include: {
         agent: { select: { id: true, fullName: true, avatarUrl: true } },
-        client: { select: { id: true, shortId: true, fullName: true } },
+        client: { select: { ...taskClientAccessSelect(ownAgentId), id: true, shortId: true, fullName: true } },
         property: { select: interactionPropertySelect },
       },
     }),
@@ -424,7 +426,7 @@ interactionsRouter.get("/", requireAuth, async (req, res) => {
   // номер лежит именно в нём, и лента отдавала его рядом с закрытым текстом.
   const canSeePhone = can(req, "clients.viewPhone");
   res.json({
-    items: presentInteractions(items, transcriptAccess(req.agent)).map((i) => withMaskedClient(i, canSeePhone)),
+    items: presentInteractions(items, transcriptAccess(req.agent)).map((i) => presentTask(i, ownAgentId, canSeePhone)),
     total,
     page,
     pageSize,
@@ -506,6 +508,17 @@ interactionsRouter.patch("/:id/complete", requireAuth, async (req, res) => {
   }
 
   const { row } = await completeInteractionTask(interaction);
+  if (row.type === "SHOWING" && (row.declinedAt || row.taskCancelledAt)) {
+    return res.status(409).json({ error: "Показ отменён. Обновите календарь." });
+  }
+  if (ownAgentId && row.clientId) {
+    const client = await prisma.client.findUnique({
+      where: { id: row.clientId }, select: { id: true, acceptedAt: true, assignedAgentId: true },
+    });
+    if (!client || await resolveClientCardAccess(req, client) !== "full") {
+      return res.json({ id: row.id, completedAt: row.completedAt });
+    }
+  }
   // Keep the same privacy projection as every interaction read.
   res.json(presentInteractions([row], transcriptAccess(req.agent))[0]);
 });

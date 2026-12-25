@@ -107,6 +107,14 @@ describe("Реактивация старых клиентов пачкой", ()
     expect(freshJob).toBeNull();
   });
 
+  it("завершённое назначение не попадает в очередь", async () => {
+    const client = await makeClient({ status: "CONTACTED", assignmentCompletedAt: NOW });
+    await runReactivationCampaignTick(NOW);
+    expect(await prisma.backgroundJob.findUnique({
+      where: { dedupeKey: `reactivation:${client.id}:${reactivationWeekKey(NOW)}` },
+    })).toBeNull();
+  });
+
   it("клиент отписался (optedOutAt в BotConversation) — не ставится, даже пройдя остальной отбор", async () => {
     const client = await makeClient({ status: "LOST" });
     const conv = await prisma.botConversation.create({
@@ -167,7 +175,9 @@ describe("Реактивация старых клиентов пачкой", ()
    */
   it("задание исполнено (ключ снят) и вычищено из очереди: ту же карточку через неделю не выбираем, а срок спустя выбираем", async () => {
     const client = await makeClient({ status: "COLD" });
-    const jobs = (weekKey: string) => prisma.backgroundJob.count({ where: { type: "client-reactivation", payload: { equals: { clientId: client.id, weekKey } } } });
+    const jobs = (weekKey: string) => prisma.backgroundJob.count({ where: { type: "client-reactivation", AND: [
+      { payload: { path: ["clientId"], equals: client.id } }, { payload: { path: ["weekKey"], equals: weekKey } },
+    ] } });
     await runReactivationCampaignTick(NOW);
     expect(await jobs("2026-09-14")).toBe(1);
     await prisma.backgroundJob.updateMany({ where: { type: "client-reactivation" }, data: { status: "DONE", dedupeKey: null } });

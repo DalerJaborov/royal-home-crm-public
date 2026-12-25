@@ -5,7 +5,7 @@ import { describeError } from "../lib/describeError.js";
 import { logTimeline } from "../lib/timeline.js";
 import { dushanbeInputToDate, dushanbeStartOfToday } from "../lib/dushanbeTime.js";
 import { findClientDeliveryTarget, deliverToConversation } from "../lib/conversationDelivery.js";
-import { resolveReactivationTaskAgentId, fillReactivationTemplate, reactivationCandidateWhere, reactivationCutoff } from "../lib/reactivationCampaign.js";
+import { resolveReactivationTaskAgentId, fillReactivationTemplate, reactivationCandidateWhere, reactivationCutoff, releaseReactivationAttempt, reactivationWeekKey } from "../lib/reactivationCampaign.js";
 import type { JobHandler } from "./registry.js";
 import { initiativeOptedOut } from "../lib/customerOptOut.js";
 
@@ -40,6 +40,7 @@ import { initiativeOptedOut } from "../lib/customerOptOut.js";
 const schema = z.object({
   clientId: z.string(),
   weekKey: z.string(),
+  reservedAt: z.string().datetime().optional(),
 });
 
 
@@ -65,19 +66,18 @@ export const clientReactivationJob: JobHandler<z.infer<typeof schema>> = {
         assignedAgentId: true,
         lastAgentId: true,
         reactivationOfferedToAgentId: true,
+        reactivationAttemptAt: true,
       },
     });
     if (!client || client.deletedAt) return; // ушёл в Корзину между постановкой и исполнением
     if (client.reactivationOfferedToAgentId) return; // подхвачен своей реактивацией к прежнему агенту
     // Тем же правилом, что и отбор (lib/reactivationCampaign.ts): с постановки в
     // очередь агент мог поговорить с клиентом, а клиент — написать сам.
-    const eligibilitySettings = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { reactivationAfterDays: true } });
-    const stillEligible =
-      (await prisma.client.count({
-        where: { AND: [{ id: client.id }, reactivationCandidateWhere(reactivationCutoff(eligibilitySettings?.reactivationAfterDays))] },
-      })) > 0;
-    if (!stillEligible) return; // агент или клиент сами вышли на связь — сообщение больше не нужно
-
+    const reserved = payload.reservedAt ? new Date(payload.reservedAt) : client.reactivationAttemptAt;
+    if (payload.reservedAt && reserved?.getTime() !== client.reactivationAttemptAt?.getTime()) return;
+    const release = async () => {
+      if (reserved && reactivationWeekKey(reserved) === payload.weekKey) await releaseReactivationAttempt(client.id, reserved);
+    };
     // Сообщение этой недели уже ушло (прошлая попытка того же задания дослала
     // после таймаута) — второе не шлём, вторую задачу не заводим. См. шапку.
     const weekStart = dushanbeInputToDate(payload.weekKey, "00:00");
@@ -89,17 +89,17 @@ export const clientReactivationJob: JobHandler<z.infer<typeof schema>> = {
       if (alreadySent) return;
     }
 
+    const eligibilitySettings = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { reactivationEnabled: true, reactivationAfterDays: true } });
+    if (!eligibilitySettings?.reactivationEnabled) {
+      await release();
+      return;
+    }
     const target = await findClientDeliveryTarget(client.id);
     if (!target) return; // нет диалога, отправлять некуда
 
     // «Не пишите мне» — тик уже фильтрует, но диалог мог измениться позже отбора; проверка по всем чатам человека
     // (lib/customerOptOut.ts, поток O 24.12.2026).
     if (await initiativeOptedOut({ clientId: client.id, conversationId: target.kind === "bot" ? target.id : null })) return;
-
-    const settings = await prisma.settings.findUnique({
-      where: { id: "singleton" },
-      select: { reactivationMessageTemplate: true },
-    });
 
     const taskAgentId = await resolveReactivationTaskAgentId(client);
     if (!taskAgentId) {
@@ -112,6 +112,23 @@ export const clientReactivationJob: JobHandler<z.infer<typeof schema>> = {
     }
     const agent = await prisma.agent.findUnique({ where: { id: taskAgentId }, select: { fullName: true } });
 
+    const stillEligible =
+      (await prisma.client.count({
+        where: { AND: [{ id: client.id, reactivationAttemptAt: client.reactivationAttemptAt }, reactivationCandidateWhere(reactivationCutoff(eligibilitySettings?.reactivationAfterDays))] },
+      })) > 0;
+    if (!stillEligible) {
+      await release();
+      return;
+    }
+
+    const settings = await prisma.settings.findUnique({
+      where: { id: "singleton" },
+      select: { reactivationEnabled: true, reactivationMessageTemplate: true },
+    });
+    if (!settings?.reactivationEnabled) {
+      await release();
+      return;
+    }
     const text = fillReactivationTemplate(
       settings?.reactivationMessageTemplate ?? "Здравствуйте, {name}! Это Royal Home. Ваш вопрос с недвижимостью всё ещё актуален?",
       client.fullName,

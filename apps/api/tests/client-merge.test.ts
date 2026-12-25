@@ -79,6 +79,21 @@ afterAll(async () => {
 });
 
 describe("Слияние дубликатов клиента", () => {
+  it("две формы: правка фамилии не трогает бюджет, валюту и места, записанные другим", async () => {
+    const url = `/api/v1/clients/${primaryId}`;
+    const auth = `Bearer ${token}`;
+    await request(app).patch(url).set("Authorization", auth)
+      .send({ budgetMax: 60000, currency: "USD", desiredPlaces: [{ lat: 38.56, lng: 68.78, radiusM: 700 }] }).expect(200);
+    // Клиент написал, система тронула карточку: сохранению это не мешает.
+    await prisma.client.update({ where: { id: primaryId }, data: { lastContactAt: new Date() } });
+    await request(app).patch(url).set("Authorization", auth).send({ lastName: "Тест" }).expect(200);
+    const current = await prisma.client.findUniqueOrThrow({ where: { id: primaryId }, include: { desiredPlaces: true } });
+    expect(current).toMatchObject({ currency: "USD", lastName: "Тест" });
+    expect(Number(current.budgetMax)).toBe(60000);
+    expect(current.desiredPlaces).toHaveLength(1);
+    await request(app).patch(url).set("Authorization", auth).send({ lastName: null, desiredPlaces: [] }).expect(200);
+  });
+
   it("переносит хронологию и незакрытое предложение ИИ на основную карточку", async () => {
     const interaction = await prisma.interaction.create({
       data: { clientId: duplicateId, agentId, type: "CALL", notes: "Разговор по дубликату" },
@@ -101,6 +116,9 @@ describe("Слияние дубликатов клиента", () => {
 
     // Дубликат ушёл в Корзину, а не удалён физически: слияние обратимо только так.
     const trashed = await prisma.client.findUnique({ where: { id: duplicateId } });
+    await request(app).patch(`/api/v1/clients/${duplicateId}`).set("Authorization", `Bearer ${token}`)
+      .send({ requirementsNotes: "Правка после слияния" }).expect(409);
+    expect((await prisma.client.findUniqueOrThrow({ where: { id: duplicateId } })).requirementsNotes).toBe(trashed?.requirementsNotes);
     expect(trashed?.deletedAt).not.toBeNull();
   });
 
@@ -132,12 +150,18 @@ describe("Слияние дубликатов клиента", () => {
       },
     });
 
+    const callback = await prisma.interaction.create({ data: {
+      clientId: otherDuplicate.id, type: "CALL", agentId: otherAgent.id, subjectAgentId: otherAgent.id,
+      autoTaskKind: "must_reach", notes: "Недозвон", nextAction: "Дозвониться", nextActionDate: new Date(),
+    } });
     const res = await request(app)
       .post("/api/v1/clients/merge")
       .set("Authorization", `Bearer ${token}`)
       .send({ primaryId: otherPrimary.id, duplicateId: otherDuplicate.id });
     expect(res.status).toBe(200);
 
+    expect(await prisma.interaction.findUnique({ where: { id: callback.id } }))
+      .toMatchObject({ clientId: otherPrimary.id, subjectAgentId: agentId });
     const auditRow = await waitFor(() =>
       prisma.auditLog.findFirst({
         where: { entityType: "Client", entityId: otherDuplicate.id, action: "CLIENT_AGENT_CHANGE" },

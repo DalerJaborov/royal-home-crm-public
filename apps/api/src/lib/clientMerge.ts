@@ -9,7 +9,7 @@ import { closeLeadPushNotifications, sendPushToAgent } from "../push.js";
 import { publishClientUpdated } from "./livePublish.js";
 import { logSystemError } from "./systemError.js";
 import { logTimeline } from "./timeline.js";
-import { moveMustReachOnMerge } from "./mustReachTask.js";
+import { moveMustReachOnMerge, transferredTaskSubjectWhere } from "./mustReachTask.js";
 import { compareAutoMatchClientIds, lockAutoMatchClient, moveAutoMatchNoticesOnMerge } from "./autoMatchHistory.js";
 
 /**
@@ -66,19 +66,19 @@ export async function mergeClients(
   actorAgentId: string,
   note: string
 ): Promise<Client> {
-  const [primary, duplicate] = await Promise.all([
+  const [primaryBefore, duplicateBefore] = await Promise.all([
     prisma.client.findUnique({ where: { id: primaryId } }),
     prisma.client.findUnique({
       where: { id: duplicateId },
-      include: { telegramConversation: true, botConversation: true },
+      select: { deletedAt: true },
     }),
   ]);
-  if (!primary || !duplicate) throw new Error("Клиент не найден");
+  if (!primaryBefore || !duplicateBefore) throw new Error("Клиент не найден");
   if (primaryId === duplicateId) throw new Error("Нельзя объединить карточку саму с собой");
-  if (primary.deletedAt) throw new ClientMergeTrashedError("primary");
-  if (duplicate.deletedAt) throw new ClientMergeTrashedError("duplicate");
+  if (primaryBefore.deletedAt) throw new ClientMergeTrashedError("primary");
+  if (duplicateBefore.deletedAt) throw new ClientMergeTrashedError("duplicate");
 
-  const merged = await prisma.$transaction(async (tx) => {
+  const { merged, primary, duplicate } = await prisma.$transaction(async (tx) => {
     /**
      * ЗАХВАТ ДУБЛЯ ПЕРВЫМ ШАГОМ ТРАНЗАКЦИИ (B2, 02.10.2026). Условная запись
      * «удалить, только если ещё жив» — арбитр против двойного клика и
@@ -100,6 +100,11 @@ export async function mergeClients(
     await tx.$queryRaw`SELECT id FROM "Client" WHERE id = ${primaryId} FOR UPDATE`;
     const primary = await tx.client.findFirst({ where: { id: primaryId, deletedAt: null } });
     if (!primary) throw new ClientMergeTrashedError("primary");
+    // 25.12.2026 — переносим данные и привязки, прочитанные под обоими замками.
+    const duplicate = await tx.client.findUniqueOrThrow({
+      where: { id: duplicateId },
+      include: { telegramConversation: { select: { id: true } }, botConversation: { select: { id: true } } },
+    });
     const lockedIntent = primary;
     const primaryOrigins = await tx.clientPhoneOrigin.findMany({ where: { clientId: primaryId } });
     const duplicateOrigins = await tx.clientPhoneOrigin.findMany({ where: { clientId: duplicateId } });
@@ -139,7 +144,7 @@ export async function mergeClients(
         data: { agentId: primaryAgentId },
       });
       await tx.interaction.updateMany({
-        where: { clientId: duplicateId, agentId: null, subjectAgentId: dupAgentId, nextActionDate: { not: null }, completedAt: null, taskCancelledAt: null },
+        where: { clientId: duplicateId, ...transferredTaskSubjectWhere(dupAgentId), nextActionDate: { not: null }, completedAt: null, taskCancelledAt: null },
         data: { subjectAgentId: primaryAgentId },
       });
     }
@@ -279,7 +284,7 @@ export async function mergeClients(
       where: { subjectId: duplicateId, doneAt: null },
       data: { doneAt: new Date() },
     });
-    return tx.client.findUnique({ where: { id: primaryId } });
+    return { merged: await tx.client.findUnique({ where: { id: primaryId } }), primary, duplicate };
     // Десятки переносов связей подряд: обычных 5 секунд Prisma под нагрузкой не хватало, слияние откатывалось целиком.
   }, { maxWait: 10_000, timeout: 30_000 });
 

@@ -1,5 +1,6 @@
 import type { Request } from "express";
 import { scopeToOwnAgent } from "../auth/middleware.js";
+import { withMaskedClient } from "./clientPhone.js";
 import { prisma } from "../db.js";
 
 /**
@@ -134,3 +135,31 @@ export const CLIENT_TRANSFERRED_HIDDEN = {
   firstCallDueAt: null,
   firstCallDone: null,
 } as const;
+
+// 25.12.2026 — общая выдача задач и активности без запроса на каждую карточку.
+export function taskClientAccessSelect(ownAgentId: string | undefined) {
+  return {
+    assignedAgentId: true, acceptedAt: true,
+    deals: { where: { agentId: ownAgentId }, take: ownAgentId ? 1 : 0, select: { agentId: true } },
+  } as const;
+}
+
+type TaskClient = ClientCardAccessFacts & {
+  id: string; shortId: number; fullName: string; phone?: string; deals: { agentId: string }[];
+};
+
+export function presentTask<T extends {
+  id: string; client: TaskClient | null; type: string; createdAt: Date;
+  nextActionDate: Date | null; completedAt: Date | null;
+}>(task: T, own: string | undefined, canSeePhone: boolean) {
+  if (!task.client) return task;
+  const { acceptedAt, assignedAgentId, deals, ...client } = task.client;
+  const access = decideClientCardAccess(own, { acceptedAt, assignedAgentId }, deals.some(d => d.agentId === own));
+  if (access === "full") return withMaskedClient({ ...task, client }, canSeePhone);
+  const { id, type, createdAt, nextActionDate, completedAt } = task;
+  return withMaskedClient({
+    id, type, createdAt, nextActionDate, completedAt, clientId: client.id, property: null,
+    client: { id: client.id, shortId: client.shortId, fullName: client.fullName, phone: client.phone },
+    notes: "", nextAction: null,
+  }, false);
+}
