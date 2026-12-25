@@ -1,4 +1,6 @@
 import { RhAudioPlayer } from "./look/RhAudioPlayer";
+import { RoyalCallListen } from "./look/calls/RoyalCallRow";
+import type { IncomingCallRow } from "../hooks/useCalls";
 import { useEffect, useState } from "react";
 import {
   CALL_TRANSCRIPTION_STAGE_LABELS,
@@ -497,4 +499,29 @@ export function CallDetails({
       )}
     </Rh2Inline>
   );
+}
+
+export function useIncomingDetails(call: IncomingCallRow, royal: boolean) {
+  const [open, setOpen] = useState(false);
+  const media = call.media;
+  if (!media?.interactionId || !(media.hasRecording || media.transcript || media.analysis)) return null;
+  const id = `incoming-details-${call.id}`;
+  const toggle = () => setOpen(value => !value);
+  return {
+    action: royal ? (
+      <RoyalCallListen compact open={open} onToggle={toggle} controls={id} duration={formatCallDuration(call.talkSeconds)}
+        canListen={media.hasRecording && media.canHear} />
+    ) : (
+      <button type="button" className="btn pill sm" onClick={toggle} aria-expanded={open} aria-controls={id}>
+        {open ? "Свернуть" : "Разговор"}
+      </button>
+    ),
+    details: open && (
+      <div id={id} className={royal ? "ry-call-details" : "card-s"}>
+        <CallDetails interactionId={media.interactionId} createdAt={call.startedAt} hasRecording={media.hasRecording}
+          canHear={media.canHear} transcript={media.transcript} transcriptRu={media.transcriptRu}
+          analysis={media.analysis} recordingDurationSec={call.talkSeconds} agentName={call.answeredByName} royal={royal} />
+      </div>
+    ),
+  };
 }

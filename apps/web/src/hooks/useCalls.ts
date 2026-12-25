@@ -16,6 +16,7 @@ import type { CallAnalysis } from "../types";
 export type { CallAnalysis };
 
 export interface CallRow {
+  incoming?: boolean;
   id: string;
   createdAt: string;
   notes: string | null;
@@ -73,6 +74,7 @@ export interface CallFilters {
   to?: string;
   /** Только разговоры без договорённости или со счётом ниже 50. */
   problems?: boolean;
+  outgoing?: boolean;
   page?: number;
 }
 
@@ -82,6 +84,7 @@ export function useCalls(filters: CallFilters, options?: { enabled?: boolean }) 
   if (filters.from) query.set("from", filters.from);
   if (filters.to) query.set("to", filters.to);
   if (filters.problems) query.set("problems", "1");
+  if (filters.outgoing) query.set("outgoing", "1");
   if (filters.page && filters.page > 1) query.set("page", String(filters.page));
 
   return useQuery<{
@@ -112,6 +115,7 @@ export function useCalls(filters: CallFilters, options?: { enabled?: boolean }) 
  * трубку берёт оператор, которого в CRM нет, — поэтому и поля другие.
  */
 export interface IncomingCallRow {
+  media?: Pick<CallFeedRow, "interactionId" | "hasRecording" | "canHear" | "transcript" | "transcriptRu" | "analysis">;
   id: string;
   phone: string;
   /** Откуда звонок: "phone" — линия, "whatsapp" — голосовой звонок WhatsApp
@@ -353,6 +357,7 @@ export function useTelephonyDashboard(options?: { enabled?: boolean }) {
 export interface CallFeedRow {
   kind: "OUT" | "IN" | "MISSED";
   id: string;
+  interactionId?: string | null;
   at: string;
   client: { id: string; shortId: number; fullName: string; displayName?: string } | null;
   /** Номер звонившего — только у входящих и только если право позволяет. */

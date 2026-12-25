@@ -10,9 +10,11 @@ vi.mock("../src/lib/telephony/ariClient.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/lib/telephony/ariClient.js")>()),
   loadAriCredentials: async () => ({ url: "http://pbx.local", username: "crm", password: "x" }),
   loadAgentDialMode: async () => "desk",
-  resolveAgentDialTarget: async () => ({ agentMobile: null }),
-  // Без канала: в карту живых звонков набор не встаёт, итог ставит сам тест.
-  originateCall: async () => { station.dials += 1; return station.ok ? { ok: true } : { ok: false, error: "station down" }; },
+  resolveAgentDialTarget: async () => ({ agentMobile: null, effectiveMode: "extension" }),
+  originateCall: async () => {
+    station.dials += 1;
+    return station.ok ? { ok: true, channelId: `dial-${station.dials}` } : { ok: false, error: "station down" };
+  },
 }));
 const duty = vi.hoisted(() => ({ operator: null as null | { id: string; sipExtension: string; phone: string | null } }));
 vi.mock("../src/lib/telephony/dutyOperator.js", async (importOriginal) => ({
@@ -32,13 +34,22 @@ const { prisma } = await import("../src/db.js");
 const { autoConnectDueCallback, callbackDialAllowed, connectCallbackToOperator, handOverExhaustedCallbacks } = await import("../src/lib/telephony/callbackConnect.js");
 const { closeReasonBeforeDial, resetMissedCallRedialMemory, runMissedCallRedialTick } = await import("../src/lib/telephony/missedCallRedial.js");
 const { closeSettledCallbackRequests } = await import("../src/lib/callbackRequests.js");
+const { finishCall, applyStationDialResult, resetCalls, activeCallFor, hasLiveCall, markCallCancelled } =
+  await import("../src/lib/telephony/callTracker.js");
+const { originateCallToClient } = await import("../src/routes/clients/communications.js");
 
 const RUN = `${Date.now()}`.slice(-7);
 let operatorId = "";
 let clientId = "";
 let requestId = "";
 const req = () => prisma.callbackRequest.findUniqueOrThrow({ where: { id: requestId } });
-const settle = (callAttempt: string) => prisma.interaction.updateMany({ where: { clientId, type: "CALL", callAttempt: null }, data: { callAttempt } });
+async function settle(attempt: "AGENT_NO_PICKUP" | "TALKED") {
+  const channel = `dial-${station.dials}`;
+  if (attempt === "TALKED") applyStationDialResult(channel, { status: "ANSWER", answeredSeconds: 30 });
+  const finished = await finishCall(channel);
+  expect(finished?.interactionId).toBe((await req()).lastInteractionId);
+  expect(await prisma.interaction.findUniqueOrThrow({ where: { id: finished!.interactionId! } })).toMatchObject({ callAttempt: attempt });
+}
 /** Пауза между наборами прошла. */
 const rewind = async (minutes = 11) => {
   const at = new Date(Date.now() - minutes * 60_000);
@@ -51,6 +62,7 @@ beforeAll(async () => {
   duty.operator = { id: operatorId, sipExtension: `9${RUN}`, phone: null };
 });
 beforeEach(async () => {
+  resetCalls();
   await prisma.callbackRequest.deleteMany({ where: { channel: "LIVE_VOICE" } });
   if (clientId) await prisma.interaction.deleteMany({ where: { clientId } });
   if (clientId) await prisma.client.deleteMany({ where: { id: clientId } });
@@ -59,6 +71,7 @@ beforeEach(async () => {
   requestId = (await prisma.callbackRequest.create({ data: { clientId, channel: "LIVE_VOICE", topic: `t-${RUN}`, requestedAt: new Date(Date.now() - 3_600_000) } })).id;
 });
 afterAll(async () => {
+  resetCalls();
   await prisma.missedCallRedial.deleteMany({ where: { phone: { endsWith: RUN } } });
   await prisma.callbackRequest.deleteMany({ where: { topic: `t-${RUN}` } });
   await prisma.interaction.deleteMany({ where: { clientId } });
@@ -67,6 +80,31 @@ afterAll(async () => {
 });
 
 describe("Просьба о звонке закрывается итогом разговора", () => {
+  it("обычный набор до ответа агента не закрывает просьбу", async () => {
+    const client = await prisma.client.findUniqueOrThrow({ where: { id: clientId } });
+    expect((await originateCallToClient(operatorId, client)).ok).toBe(true);
+    await closeSettledCallbackRequests();
+    expect((await req()).doneAt).toBeNull();
+    const call = await finishCall("dial-1");
+    expect(await prisma.interaction.findUniqueOrThrow({ where: { id: call!.interactionId! } })).toMatchObject({ callAttempt: "AGENT_NO_PICKUP" });
+    await closeSettledCallbackRequests();
+    expect((await req()).doneAt).toBeNull();
+  });
+
+  it("живой канал виден сразу после отбоя, третий набор запрещён", async () => {
+    const client = await prisma.client.findUniqueOrThrow({ where: { id: clientId } });
+    expect((await originateCallToClient(operatorId, client)).ok).toBe(true);
+    await finishCall("dial-1");
+    expect((await originateCallToClient(operatorId, client)).ok).toBe(true);
+    expect(hasLiveCall(operatorId)).toBe(true);
+    expect(await originateCallToClient(operatorId, client)).toMatchObject({ ok: false, status: 409 });
+    expect(station.dials).toBe(2);
+    const live = activeCallFor(operatorId)!;
+    expect(markCallCancelled(live.channelId)?.channelId).toBe("dial-2");
+    await finishCall(live.channelId);
+    expect(hasLiveCall(operatorId)).toBe(false);
+  });
+
   it("дежурный не снял: просьба открыта, повтор не раньше паузы, всего не больше предела наборов", async () => {
     expect(await autoConnectDueCallback()).toBe("connected");
     // Пока станция звонит, закрывать нечего.
@@ -103,6 +141,7 @@ describe("Просьба о звонке закрывается итогом р�
 
   it("итога нет (нет карточки или процесс перезапустился): вслепую второй раз не звоним, просьба остаётся человеку", async () => {
     await autoConnectDueCallback();
+    resetCalls();
     await rewind(60);
     await closeSettledCallbackRequests();
     expect(await autoConnectDueCallback()).toBe("idle");
@@ -144,8 +183,14 @@ describe("Исчерпанная просьба и автоперезвон пр
     prisma.missedCallRedial.create({ data: { phone: `+99291${RUN}`, clientId, nextAttemptAt: new Date(Date.now() - 1000), ...data } });
   const tasks = () => prisma.interaction.count({ where: { clientId, autoTaskKind: "no_answer_retry", completedAt: null } });
   const attempt = (data: Record<string, unknown>) => prisma.callbackRequest.update({ where: { id: requestId }, data });
-  const dialNote = (callAttempt: string | null, minutesAgo: number) =>
-    prisma.interaction.create({ data: { clientId, agentId: operatorId, type: "CALL", notes: "Обратный звонок по просьбе клиента: t", callAttempt, createdAt: new Date(Date.now() - minutesAgo * 60_000) } as never });
+  const dialNote = async (callAttempt: string | null, minutesAgo: number) => {
+    const row = await prisma.interaction.create({ data: {
+      clientId, agentId: operatorId, type: "CALL", notes: "Итог станции", callAttempt,
+      agentLeg: "extension", createdAt: new Date(Date.now() - minutesAgo * 60_000),
+    } });
+    await attempt({ lastInteractionId: row.id });
+    return row;
+  };
   beforeEach(async () => { await prisma.missedCallRedial.deleteMany({ where: { phone: { endsWith: RUN } } }); });
 
   it("пока наборы остались, просьба держит клиента; исчерпаны: автоперезвон свободен", async () => {
@@ -215,8 +260,8 @@ describe("Исчерпанная просьба и автоперезвон пр
   });
 
   it("пауза десять минут не превращается в двадцать: проход чуть раньше срока набирает", async () => {
-    await dialNote("AGENT_NO_PICKUP", 10);
-    const at = (seconds: number) => callbackDialAllowed({ clientId, dialAttempts: 1, lastDialAt: new Date(Date.now() - seconds * 1000) });
+    const { id: lastInteractionId } = await dialNote("AGENT_NO_PICKUP", 10);
+    const at = (seconds: number) => callbackDialAllowed({ clientId, lastInteractionId, dialAttempts: 1, lastDialAt: new Date(Date.now() - seconds * 1000) });
     expect(await at(9 * 60 + 58)).toBe(true);
     expect(await at(8 * 60)).toBe(false);
   });

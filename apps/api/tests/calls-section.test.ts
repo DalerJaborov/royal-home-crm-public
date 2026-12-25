@@ -116,6 +116,65 @@ afterAll(async () => {
 });
 
 describe("Раздел «Звонки»", () => {
+  it("передача добавочного не передаёт историю входящих", async () => {
+    const { reserveExtensionBase } = await import("./helpers/extensionBase.js");
+    const { startIncomingCall, markIncomingBridged, awaitIncomingReady, finishIncomingCall, resetIncomingCalls } =
+      await import("../src/lib/telephony/incomingCalls.js");
+    const extension = String(await reserveExtensionBase(1));
+    const channelId = `sec-${runId}-transfer`;
+    const phone = `+99274${String(runId).slice(-7)}`;
+    const card = await prisma.client.create({ data: { phone, fullName: "Передача номера", source: "PHONE_CALL" } });
+    try {
+      const previous = await prisma.agent.update({ where: { id: adminId }, data: { sipExtension: extension } });
+      await startIncomingCall({ id: channelId, name: `SIP/out-${channelId}`, state: "Ring",
+        caller: { number: phone.slice(-9) }, dialplan: { context: "ext-queues", exten: "1000" } });
+      markIncomingBridged(channelId, `SIP/${extension}-00000012`);
+      await awaitIncomingReady(channelId);
+      await prisma.agent.update({ where: { id: adminId }, data: { sipExtension: null } });
+      await prisma.agent.update({ where: { id: agentId }, data: { sipExtension: extension } });
+      await finishIncomingCall(channelId);
+      const row = await prisma.incomingCall.findUniqueOrThrow({ where: { channelId } });
+      const feed = (token: string) => request(app).get("/api/v1/calls/feed").set("Authorization", `Bearer ${token}`).expect(200);
+      expect((await feed(agentToken)).body.items).not.toContainEqual(expect.objectContaining({ id: row.id }));
+      expect((await feed(adminToken)).body.items).toContainEqual(expect.objectContaining({ id: row.id, agentName: previous.fullName }));
+      expect(row.answeredAgentId).toBe(adminId);
+    } finally {
+      resetIncomingCalls();
+      await prisma.agent.updateMany({ where: { id: { in: [adminId, agentId] } }, data: { sipExtension: null } });
+      await prisma.incomingCall.deleteMany({ where: { channelId } });
+      await prisma.interaction.deleteMany({ where: { clientId: card.id } });
+      await prisma.client.delete({ where: { id: card.id } });
+    }
+  });
+
+  it("один входящий даёт одну строку IN и не увеличивает исходящие", async () => {
+    const get = (path: string) => request(app).get(`/api/v1/calls${path}`).set("Authorization", `Bearer ${adminToken}`).expect(200);
+    const before = (await get("/telephony/dashboard")).body.today;
+    const call = await prisma.interaction.create({ data: {
+      clientId, agentId, type: "CALL", callAttempt: "TALKED", notes: "Входящий",
+      recordingUrl: `in-${runId}.mp3`, transcript: "Тестовый разговор",
+    } });
+    const row = await prisma.incomingCall.create({ data: {
+      channelId: `sec-${runId}-one`, phone: `+99273${String(runId).slice(-7)}`,
+      clientId, answered: true, answeredAgentId: agentId, interactionId: call.id, endedAt: new Date(),
+    } });
+    try {
+      const items = (await get("/feed")).body.items;
+      expect(items.filter((c: { id: string }) => [row.id, call.id].includes(c.id))).toEqual([
+        expect.objectContaining({ kind: "IN", interactionId: call.id, hasRecording: true, transcript: call.transcript }),
+      ]);
+      const incoming = (await get("/incoming")).body.items.find((item: { id: string }) => item.id === row.id);
+      expect(incoming.media).toMatchObject({ interactionId: call.id, transcript: call.transcript, hasRecording: true });
+      expect(incoming).not.toHaveProperty("interaction");
+      expect(incoming.media).not.toHaveProperty("recordingUrl");
+      expect((await get("?outgoing=1")).body.items).not.toContainEqual(expect.objectContaining({ id: call.id }));
+      expect((await get("/telephony/dashboard")).body.today).toMatchObject({ incoming: before.incoming + 1, outgoing: before.outgoing });
+    } finally {
+      await prisma.incomingCall.delete({ where: { id: row.id } });
+      await prisma.interaction.delete({ where: { id: call.id } });
+    }
+  });
+
   it("недозвон через CRM (клиент не ответил) виден в журнале и в ленте — не пропадает без записи", async () => {
     /**
      * 18.09.2026, жалоба владельца: агент звонил клиенту, там не ответили —

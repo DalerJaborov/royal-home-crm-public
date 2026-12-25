@@ -168,6 +168,29 @@ async function bridge(channelId: string) {
 }
 
 describe("Карточка по входящему звонку", () => {
+  it("карточка во время гудков получает входящий и запись", async () => {
+    const recordings = await import("../src/lib/telephony/callRecordings.js");
+    const ingest = vi.spyOn(recordings, "ingestCallRecording").mockResolvedValue({ ok: false, reason: "тест" });
+    const channelId = `op-${runId}-race`;
+    try {
+      await ring(channelId);
+      await awaitIncomingReady(channelId);
+      const client = await prisma.client.create({ data: {
+        fullName: "Новая карточка", phone: callerPhone, source: "PHONE_CALL",
+      } });
+      await bridge(channelId);
+      await awaitIncomingReady(channelId);
+      await handleAriEvent({ type: "ChannelDestroyed", channel: inboundChannel(channelId) });
+      const call = await prisma.incomingCall.findUniqueOrThrow({ where: { channelId } });
+      expect(call).toMatchObject({ clientId: client.id, answered: true, autoCreatedClient: false });
+      expect(call.interactionId).toBeTruthy();
+      expect(await prisma.interaction.findUniqueOrThrow({ where: { id: call.interactionId! } })).toMatchObject({ clientId: client.id });
+      expect(ingest).toHaveBeenCalledWith(expect.objectContaining({ channelId, interactionId: call.interactionId }));
+    } finally {
+      ingest.mockRestore();
+    }
+  });
+
   it("незнакомый номер заводит карточку, когда оператор снял трубку, — без ответственного", async () => {
     const channelId = `op-${runId}-1`;
     await ring(channelId);

@@ -1,9 +1,9 @@
 import { investigationViewerRole } from "../auth/investigations.js";
 import { visibleInteractionWhere } from "../lib/investigationPrivacy.js";
-import { Router } from "express";
+import { Router, type Request } from "express";
 import { z } from "zod";
 import type { Prisma } from "../generated/prisma/client.js";
-import { pageQuerySchema } from "@royal-home/shared";
+import { canViewInvestigations, pageQuerySchema } from "@royal-home/shared";
 import { prisma } from "../db.js";
 import { requireAuth, requirePermission } from "../auth/middleware.js";
 import { loadClientDisplayLabels, presentClientRef, viewerFromRequest } from "../lib/clientDisplayLabel.js";
@@ -75,6 +75,42 @@ callsRouter.use(requireAuth, requirePermission("calls.transcripts", "calls.ownTr
 /** Маршруты «про всю команду» — только администрации. */
 const supervisorOnly = requirePermission("calls.transcripts");
 
+async function answererNames(calls: { answeredAgentId: string | null }[]) {
+  const ids = [...new Set(calls.flatMap(c => c.answeredAgentId ? [c.answeredAgentId] : []))];
+  const agents = ids.length ? await prisma.agent.findMany({
+    where: { id: { in: ids } }, select: { id: true, fullName: true },
+  }) : [];
+  return new Map(agents.map(a => [a.id, a.fullName]));
+}
+
+const incomingMediaSelect = {
+  id: true, agentId: true, archiveReview: true, investigationOnly: true, recordingUrl: true,
+  transcript: true, transcriptRu: true, transcriptionStage: true, transcriptionProgress: true, callAnalysis: true,
+} satisfies Prisma.InteractionSelect;
+
+function incomingMediaFor(req: Request) {
+  const me = req.agent!;
+  const seesEveryone = me.can("calls.transcripts");
+  const seesInvestigations = canViewInvestigations(investigationViewerRole(req));
+  const canSeePhone = me.can("clients.viewPhone");
+  const canHear = me.can("calls.hearRecording");
+  return (answered: boolean, row: Prisma.InteractionGetPayload<{ select: typeof incomingMediaSelect }> | null) => {
+    const i = answered && row && !row.archiveReview && (seesInvestigations || !row.investigationOnly) &&
+      (seesEveryone || row.agentId === me.id) ? row : null;
+    return {
+      interactionId: i?.id ?? null,
+      hasRecording: !!i?.recordingUrl,
+      canHear,
+      score: i?.callAnalysis?.score ?? null,
+      transcript: phoneSafeText(i?.transcript ?? null, canSeePhone),
+      transcriptRu: phoneSafeText(i?.transcriptRu ?? null, canSeePhone),
+      transcriptionStage: i?.transcriptionStage ?? null,
+      transcriptionProgress: i?.transcriptionProgress ?? null,
+      analysis: maskPhonesDeep(i?.callAnalysis ?? null, canSeePhone),
+    };
+  };
+}
+
 const PAGE_SIZE = 25;
 
 /**
@@ -94,6 +130,7 @@ const callListFiltersSchema = z.object({
   from: z.coerce.date().optional(),
   to: z.coerce.date().optional(),
   problems: z.enum(["0", "1"]).optional(),
+  outgoing: z.enum(["0", "1"]).optional(),
 });
 
 callsRouter.get("/", async (req, res) => {
@@ -147,6 +184,7 @@ callsRouter.get("/", async (req, res) => {
     // попадают — смотреть/знать о них нечего.
     OR: [{ recordingUrl: { not: null } }, { transcript: { not: null } }, { callAttempt: { not: null } }],
   };
+  if (parsedFilters.data.outgoing === "1") where.incomingCalls = { none: {} };
   if (agentId) where.agentId = agentId;
   if (from && !Number.isNaN(from.getTime())) where.createdAt = { gte: from };
   if (to && !Number.isNaN(to.getTime())) {
@@ -190,11 +228,13 @@ callsRouter.get("/", async (req, res) => {
   // Вырезать содержимое построчно здесь не нужно и было бы обманом: выборка выше уже
   // сужена до тех разговоров, которые этому сотруднику слушать можно (свои или все).
   const clientLabels = await loadClientDisplayLabels(items.map((i) => i.client?.id), viewerFromRequest(req));
+  const incomingIds = await incomingInteractionIds(items.map(i => i.id));
   res.json({
     /** Список сужен до собственных разговоров — интерфейс подписывает его иначе. */
     ownOnly: !seesEveryone,
     items: items.map((i) => ({
       id: i.id,
+      incoming: incomingIds.has(i.id),
       createdAt: i.createdAt,
       notes: phoneSafeText(i.notes, canSeePhone),
       // Наружу отдаём факт наличия записи, а не путь на станции: путь ничего не даёт
@@ -315,15 +355,12 @@ callsRouter.get("/feed", async (req, res) => {
   // Тот же смысл, что в GET / выше: слушать закрыто отдельным правом (04.09.2026),
   // не зависящим от того, чей это звонок.
   const canHear = me.can("calls.hearRecording");
-
-  // Внутренний номер нужен, чтобы узнать свои отвеченные входящие: станция пишет
-  // в звонок номер, а не сотрудника (см. answeredBy в schema.prisma).
-  const myExtension = seesEveryone
-    ? null
-    : (await prisma.agent.findUnique({ where: { id: me.id }, select: { sipExtension: true } }))?.sipExtension ?? null;
+  const media = incomingMediaFor(req);
 
   const outWhere: Prisma.InteractionWhereInput = {
     type: "CALL",
+    incomingCalls: { none: {} },
+    ...visibleInteractionWhere(investigationViewerRole(req)),
     // Как и в списке выше: то, где есть что смотреть, плюс недозвоны через CRM
     // (callAttempt) — иначе агент звонил, клиент не ответил, а лента молчала,
     // будто звонка не было вовсе (18.09.2026).
@@ -335,7 +372,7 @@ callsRouter.get("/feed", async (req, res) => {
   // Условие «касается лично меня» живёт в lib/telephony/ownIncomingCalls.ts: его же
   // читает значок «Мои звонки» на дашборде, и второй копии тут быть не должно —
   // именно из-за копии значок и список показывали разные вещи.
-  const mine = ownIncomingCallsOr(me.id, myExtension);
+  const mine = ownIncomingCallsOr(me.id);
   const inWhere: Prisma.IncomingCallWhereInput = {
     ...(seesEveryone ? {} : { OR: mine }),
     ...(before ? { AND: [cursorWhere(before, "IN", "startedAt")] } : {}),
@@ -379,7 +416,8 @@ callsRouter.get("/feed", async (req, res) => {
         startedAt: true,
         answered: true,
         talkSeconds: true,
-        answeredBy: true,
+        answeredAgentId: true,
+        interaction: { select: incomingMediaSelect },
         answeredByConsultant: true,
         client: { select: { id: true, shortId: true, fullName: true } },
         callbackAgent: { select: { id: true, fullName: true } },
@@ -387,15 +425,7 @@ callsRouter.get("/feed", async (req, res) => {
     }),
   ]);
 
-  // Имя вместо внутреннего номера — одним запросом на страницу, не по строке (N+1).
-  const extensions = [...new Set(incoming.map((c) => c.answeredBy).filter((e): e is string => !!e))];
-  const operators = extensions.length
-    ? await prisma.agent.findMany({
-        where: { sipExtension: { in: extensions } },
-        select: { sipExtension: true, fullName: true },
-      })
-    : [];
-  const nameByExtension = new Map(operators.map((a) => [a.sipExtension!, a.fullName]));
+  const names = await answererNames(incoming);
   const staffOf = await staffLookup(incoming.map((c) => c.phone));
   const clientLabels = await loadClientDisplayLabels([...outgoing, ...incoming].map((c) => c.client?.id), viewerFromRequest(req));
   const brandOfLine = await lineBrands(incoming.map((c) => c.waPhoneNumberId));
@@ -458,19 +488,10 @@ callsRouter.get("/feed", async (req, res) => {
       agentUnconfirmed: false,
       agentName: c.answeredByConsultant
         ? CONSULTANT_ANSWERED_NAME
-        : c.answeredBy
-          ? (nameByExtension.get(c.answeredBy) ?? null)
-          : (c.callbackAgent?.fullName ?? null),
-      hasRecording: false,
-      canHear,
-      score: null as number | null,
-      // У входящего своей записи в CRM нет: её ведёт станция и связывает уже с
-      // хронологией клиента, а не со строкой журнала.
-      transcript: null as string | null,
-      transcriptRu: null as string | null,
-      transcriptionStage: null as string | null,
-      transcriptionProgress: null as number | null,
-      analysis: null,
+        : c.answeredAgentId
+          ? (names.get(c.answeredAgentId) ?? null)
+          : c.answered ? null : (c.callbackAgent?.fullName ?? null),
+      ...media(c.answered, c.interaction),
     })),
     // Сортировка устойчивая: внутри таблицы остаётся порядок БД (время, id по
     // убыванию), при равном времени исходящие идут раньше входящих, как и
@@ -581,6 +602,8 @@ callsRouter.get("/incoming", supervisorOnly, async (req, res) => {
         answered: true,
         talkSeconds: true,
         answeredBy: true,
+        answeredAgentId: true,
+        interaction: { select: incomingMediaSelect },
         answeredByConsultant: true,
         qualifiedAt: true,
         irrelevant: true,
@@ -620,23 +643,7 @@ callsRouter.get("/incoming", supervisorOnly, async (req, res) => {
    */
   const canSeePhone = req.agent!.can("clients.viewPhone");
 
-  /**
-   * ИМЯ ВМЕСТО ВНУТРЕННЕГО НОМЕРА. `answeredBy` — строка с номером на станции
-   * («1001»), потому что оператора CRM в момент звонка не знает. В журнале это
-   * читалось как «оператор 1001»: чтобы понять, кто это, приходилось идти в
-   * Настройки → Сотрудники и сверять номера глазами.
-   *
-   * Одним запросом на страницу, а не по строке на звонок: внутренних номеров на
-   * страницу единицы, и запрос на каждую строку был бы тем самым N+1.
-   */
-  const extensions = [...new Set(items.map((c) => c.answeredBy).filter((e): e is string => !!e))];
-  const operators = extensions.length
-    ? await prisma.agent.findMany({
-        where: { sipExtension: { in: extensions } },
-        select: { sipExtension: true, fullName: true },
-      })
-    : [];
-  const nameByExtension = new Map(operators.map((a) => [a.sipExtension!, a.fullName]));
+  const names = await answererNames(items);
 
   /**
    * БЕЙДЖ «БЕЗ ПЕРЕЗВОНА» (Пачка 18, 12.09.2026) — считаем на бэке, а не зашиваем
@@ -670,8 +677,10 @@ callsRouter.get("/incoming", supervisorOnly, async (req, res) => {
     if (!calledBackIds.has(call.id)) missingCallbackById.set(call.id, true);
   }
 
-  const safeItems = items.map(({ waPhoneNumberId, ...call }) => ({
+  const media = incomingMediaFor(req);
+  const safeItems = items.map(({ waPhoneNumberId, answeredAgentId, interaction, ...call }) => ({
     ...call,
+    media: media(call.answered, interaction),
     // Не основной номер WhatsApp — имя страницы («Арван»), см. lineBrands.
     brand: brandOfLine(waPhoneNumberId),
     phone: clientPhoneFor(call.phone, canSeePhone),
@@ -687,8 +696,8 @@ callsRouter.get("/incoming", supervisorOnly, async (req, res) => {
     // пустое место: иначе такой звонок в журнале читался бы как «принял неизвестно кто».
     answeredByName: call.answeredByConsultant
       ? CONSULTANT_ANSWERED_NAME
-      : call.answeredBy
-        ? (nameByExtension.get(call.answeredBy) ?? null)
+      : answeredAgentId
+        ? (names.get(answeredAgentId) ?? null)
         : null,
     // Бейдж «без перезвона» — см. блок выше. missedCallbackHours рядом, чтобы фронт
     // мог подписать бейдж числом, не зная порога заранее.
@@ -863,7 +872,7 @@ callsRouter.get("/telephony/dashboard", supervisorOnly, async (req, res) => {
           .catch(() => ({ online: false, list: [] as Awaited<ReturnType<typeof listEndpoints>> }))
       : Promise.resolve({ online: false, list: [] as Awaited<ReturnType<typeof listEndpoints>> }),
     prisma.incomingCall.count({ where: { startedAt: { gte: dayStart } } }),
-    prisma.interaction.count({ where: { type: "CALL", archiveReview: false, createdAt: { gte: dayStart }, ...visibleInteractionWhere(investigationViewerRole(req)) } }),
+    prisma.interaction.count({ where: { type: "CALL", incomingCalls: { none: {} }, archiveReview: false, createdAt: { gte: dayStart }, ...visibleInteractionWhere(investigationViewerRole(req)) } }),
     prisma.incomingCall.count({ where: { startedAt: { gte: dayStart }, answered: false } }),
     prisma.incomingCall.count({
       where: { startedAt: { gte: dayStart }, ...AWAITING_REVIEW_WHERE },

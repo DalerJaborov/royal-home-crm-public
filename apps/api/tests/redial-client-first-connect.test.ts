@@ -132,8 +132,8 @@ describe("робот набирает клиента через диалплан
 
 describe("перевод робота своим путём", () => {
   it("звонит 30 с через royalhome-redial-connect с файлами фраз, звонок встаёт в общий учёт", async () => {
-    transferMock.mockImplementation(async (input: { onMoved?: () => void }) => {
-      input.onMoved?.();
+    transferMock.mockImplementation(async (input: { onMoved?: (viaMobile: boolean) => void }) => {
+      input.onMoved?.(true);
       return { ok: true };
     });
     const task = await dialRobot();
@@ -156,7 +156,8 @@ describe("перевод робота своим путём", () => {
     const tracked = getCall("robot-1")!;
     expect(tracked).toMatchObject({ robotConnect: true, outboundRedialId: redialId, agentId: agent.id, agentExtension: agent.sipExtension });
     await vi.waitFor(() => expect(tracked.interactionId).toBeTruthy());
-    expect((await prisma.interaction.findUniqueOrThrow({ where: { id: tracked.interactionId! } })).type).toBe("CALL");
+    expect(await prisma.interaction.findUniqueOrThrow({ where: { id: tracked.interactionId! } }))
+      .toMatchObject({ type: "CALL", agentLeg: "mobile" });
   });
 
   it("фразы пропали со станции между тиком и переводом: не переводим, робот говорит «перезвонит сам»", async () => {

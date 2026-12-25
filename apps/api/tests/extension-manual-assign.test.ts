@@ -7,6 +7,24 @@ import { signAccessToken } from "../src/auth/jwt.js";
 import { grantElevation } from "../src/lib/stepUp.js";
 import { reserveExtensionBase } from "./helpers/extensionBase.js";
 
+const ami = vi.hoisted(() => ({
+  active: false, dial: "", name: "", iface: "", put: vi.fn(), remove: vi.fn(), add: vi.fn(),
+}));
+vi.mock("../src/lib/telephony/amiClient.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/lib/telephony/amiClient.js")>()),
+  loadAmiCredentials: async () => ami.active ? { host: "station.test", port: 5038, username: "test", password: "test-only" } : null,
+  amiQueueStatus: async () => ({ ok: true, packets: [
+    { event: "QueueMember", queue: "office", location: ami.iface, membership: "dynamic", name: ami.name },
+    { event: "QueueMember", queue: "manual", location: ami.iface, membership: "static", name: ami.name },
+  ] }),
+  amiDbGet: async () => ({ ok: true, value: ami.dial }),
+  amiDbPut: ami.put,
+  amiQueueRemove: ami.remove,
+  amiQueueAdd: ami.add,
+  amiQueuePause: async () => ({ ok: true, packets: [] }),
+}));
+
+
 /**
  * Внутренний номер, вписанный руками (16.08.2026).
  *
@@ -140,6 +158,34 @@ function patchTarget(body: Record<string, unknown>, id = targetId) {
 }
 
 describe("Внутренний номер вручную — правка карточки", () => {
+  it.each([EXT_SPARE, null])("смена добавочного на %s снимает прежнюю очередь и мобильное плечо", async sipExtension => {
+    mockPbx();
+    const original = await prisma.agent.findUniqueOrThrow({ where: { id: targetId } });
+    const phone = `+99295${String(Date.now()).slice(-7)}`;
+    await prisma.agent.update({ where: { id: targetId }, data: { phone, takesUnknownCalls: true } });
+    ami.name = original.fullName;
+    ami.iface = `Local/${EXT_FREE}@from-queue/n`;
+    ami.dial = `SIP/${EXT_FREE}&Local/${phone.slice(-9)}@from-internal/n`;
+    for (const method of [ami.put, ami.remove, ami.add]) method.mockReset().mockResolvedValue({ ok: true, packets: [] });
+    ami.active = true;
+    try {
+      expect((await patchTarget({ sipExtension })).status).toBe(200);
+      expect(ami.remove).toHaveBeenCalledWith(expect.anything(), "office", ami.iface);
+      expect(ami.remove).not.toHaveBeenCalledWith(expect.anything(), "manual", ami.iface);
+      expect(ami.put).toHaveBeenCalledWith(expect.anything(), "DEVICE", `${EXT_FREE}/dial`, `SIP/${EXT_FREE}`);
+      if (sipExtension) expect(ami.add).toHaveBeenCalledWith(expect.anything(), "office",
+        `Local/${sipExtension}@from-queue/n`, expect.anything());
+      await prisma.agent.update({ where: { id: targetId }, data: { sipExtension: EXT_FREE } });
+      ami.remove.mockClear();
+      const { releaseIncomingExtension } = await import("../src/lib/telephony/agentIncomingReadiness.js");
+      await releaseIncomingExtension({ ...original, phone });
+      expect(ami.remove).not.toHaveBeenCalled();
+    } finally {
+      ami.active = false;
+      await prisma.agent.update({ where: { id: targetId }, data: { phone: original.phone, takesUnknownCalls: original.takesUnknownCalls } });
+    }
+  });
+
   it("номера нет на АТС — отказ, и в тексте перечислены свободные", async () => {
     mockPbx();
 

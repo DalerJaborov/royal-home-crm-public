@@ -130,8 +130,7 @@ async function loadMissedNoCallback(
   const since = missedWindowStart(opts.days);
   let scope: Prisma.IncomingCallWhereInput = {};
   if (opts.own) {
-    const me = await prisma.agent.findUnique({ where: { id: actor.id }, select: { sipExtension: true } });
-    scope = { OR: ownIncomingCallsOr(actor.id, me?.sipExtension) };
+    scope = { OR: ownIncomingCallsOr(actor.id) };
   }
   const ids = await missedWithoutCallbackIds(since, scope);
   if (ids.length === 0) return { total: 0, items: [] };

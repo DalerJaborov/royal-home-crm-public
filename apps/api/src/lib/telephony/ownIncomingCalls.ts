@@ -16,20 +16,12 @@ import type { Prisma } from "../../generated/prisma/client.js";
  * ЧТО СЧИТАЕТСЯ СВОИМ. Три способа оказаться причастным к входящему:
  *  — тебе назначено перезвонить (callbackAgentId);
  *  — звонил твой клиент (client.assignedAgentId);
- *  — ты сам снял трубку (answeredBy — станция пишет в звонок ВНУТРЕННИЙ НОМЕР,
- *    а не сотрудника, см. schema.prisma; поэтому номер приходит параметром).
- *
- * ВНУТРЕННЕГО НОМЕРА МОЖЕТ НЕ БЫТЬ (sipExtension = null у сотрудника без SIP):
- * тогда третье условие просто не добавляется. Пустую строку сюда пускать нельзя —
- * `answeredBy: ""` совпало бы со звонками, где станция номер не записала вовсе.
+ *  — ты сам снял трубку (25.12.2026, по сотруднику на момент ответа).
  */
-export function ownIncomingCallsOr(
-  agentId: string,
-  sipExtension: string | null | undefined
-): Prisma.IncomingCallWhereInput[] {
+export function ownIncomingCallsOr(agentId: string): Prisma.IncomingCallWhereInput[] {
   return [
     { callbackAgentId: agentId },
     { client: { assignedAgentId: agentId } },
-    ...(sipExtension ? [{ answeredBy: sipExtension }] : []),
+    { answeredAgentId: agentId },
   ];
 }

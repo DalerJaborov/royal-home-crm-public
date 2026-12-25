@@ -167,6 +167,16 @@ describe("постановка в очередь", () => {
 });
 
 describe("тик: звонок и его исход", () => {
+  it("пропущенный после смены номера не звонит прежнему владельцу", async () => {
+    const phone = mobile();
+    const c = await client(phone);
+    await dueRow(phone, { clientId: c.id });
+    await prisma.client.update({ where: { id: c.id }, data: { phone: mobile() } });
+    expect(await runMissedCallRedialTick(DAY)).toBe("closed");
+    expect(dialMock).not.toHaveBeenCalled();
+    expect((await rowFor(phone))?.closedReason).toBe("phone_changed");
+  });
+
   it("рано: ждёт; подошло время: звонит дежурному один раз и ждёт итога", async () => {
     const phone = mobile();
     const c = await client(phone);

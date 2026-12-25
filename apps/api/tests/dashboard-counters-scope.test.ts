@@ -79,7 +79,7 @@ async function makeClient(name: string, assignedAgentId: string | null, accepted
 
 /** Звонок «ждёт разбора» по AWAITING_REVIEW_WHERE: разговор состоялся, карточка
  *  есть, тип обращения не указан. */
-async function makeAwaitingCall(clientId: string, answeredBy?: string) {
+async function makeAwaitingCall(clientId: string, answeredAgentId?: string) {
   const call = await prisma.incomingCall.create({
     data: {
       channelId: `wt-${runId}-${createdCallIds.length}`,
@@ -88,7 +88,7 @@ async function makeAwaitingCall(clientId: string, answeredBy?: string) {
       answered: true,
       clientId,
       qualifiedAt: null,
-      ...(answeredBy ? { answeredBy } : {}),
+      ...(answeredAgentId ? { answeredAgentId } : {}),
     },
   });
   createdCallIds.push(call.id);
@@ -120,10 +120,10 @@ beforeAll(async () => {
   await makeClient("Очередь волны", null, null);
 
   // Звонки, ждущие разбора: по своему клиенту, по чужому, и чужой клиент, но трубку
-  // снял сам агент А (третий способ оказаться причастным — answeredBy).
+  // снял сам агент А (третий способ оказаться причастным — answeredAgentId).
   await makeAwaitingCall(mineAccepted.id);
   await makeAwaitingCall(otherUnaccepted.id);
-  await makeAwaitingCall(otherUnaccepted.id, agentAExtension);
+  await makeAwaitingCall(otherUnaccepted.id, agentAId);
 });
 
 afterAll(async () => {

@@ -3,7 +3,7 @@ import { describeError } from "../describeError.js";
 import { REDIAL_MAX_DIALS } from "@royal-home/shared";
 import { dushanbeDateString } from "../dushanbeTime.js";
 import { logSystemError } from "../systemError.js";
-import { phoneTail } from "../clientPhones.js";
+import { cardHasPhone, phoneTail } from "../clientPhones.js";
 import { beginOrigination, endOrigination, hasLiveCall } from "./callTracker.js";
 import { AUTO_CONNECT_MAX_AGE_MS, dialOperatorThenClient } from "./callbackConnect.js";
 import {
@@ -421,9 +421,14 @@ async function dialRow(
     return "postponed";
   }
   try {
-    const client = await prisma.client.findFirst({ where: { id: row.clientId, deletedAt: null }, select: { id: true, shortId: true, fullName: true } });
+    const client = await prisma.client.findFirst({ where: { id: row.clientId, deletedAt: null }, select: { id: true, shortId: true, fullName: true, phone: true, whatsappPhone: true, extraPhones: true } });
     if (!client) {
       await closeRow(row.id, "skipped", "client_deleted");
+      return "closed";
+    }
+    if (!cardHasPhone(client, row.phone)) {
+      await closeRow(row.id, "skipped", "phone_changed");
+      await leaveAgentTask(client.id, "Автодозвон отменён. Номер изменился, проверьте карточку перед звонком.", now);
       return "closed";
     }
     // Замок на случай сбоя базы ПОСЛЕ набора: пока запись не обновлена, этого клиента второй раз не набираем.
