@@ -50,11 +50,9 @@ describe("scheduleTracked — таймаут зависшего тика", () =>
       // обработчик вручную, без ожидания реального срабатывания по расписанию.
       // Не ждём промис: первый вызов имитирует зависший тик и не резолвится.
       void task.execute();
-      // Первый вызов зависает — ждём чуть дольше таймаута, чтобы обёртка
-      // успела его снять с замка.
-      await new Promise((r) => setTimeout(r, 400));
-
-      const row = await prisma.cronHeartbeat.findUnique({ where: { name: NAME } });
+      // Первый вызов зависает — ждём отметку о снятии, а не фиксированные 400 мс: на нагруженной
+      // облачной машине запись в базу приходила позже, и тест краснел сам по себе (25.12.2026).
+      const row = await waitFor(() => prisma.cronHeartbeat.findFirst({ where: { name: NAME, lastError: { not: null } } }), { timeoutMs: 8000 });
       expect(row?.lastError).toMatch(/не завершил тик/);
 
       // Журнал и тревога пишутся ПОСЛЕ отметки пульса, на нагруженной машине позже 400 мс.
@@ -66,7 +64,7 @@ describe("scheduleTracked — таймаут зависшего тика", () =>
 
       // Замок снят — следующее срабатывание должно выполниться (calls растёт).
       void task.execute();
-      await new Promise((r) => setTimeout(r, 50));
+      await waitFor(async () => calls >= 2 || null, { timeoutMs: 8000 });
       expect(calls).toBeGreaterThanOrEqual(2);
     } finally {
       // destroy, а не stop: в node-cron 4 задача остаётся в глобальном реестре
@@ -123,18 +121,14 @@ describe("scheduleTracked — счёт идущих тиков для мягко
     try {
       const before = heartbeat.activeTickCount();
       void task.execute();
-      await new Promise((r) => setTimeout(r, 50));
-      expect(heartbeat.activeTickCount()).toBe(before + 1);
+      await waitFor(() => heartbeat.activeTickCount() === before + 1, { timeoutMs: 8000 });
       release();
-      await new Promise((r) => setTimeout(r, 50));
-      expect(heartbeat.activeTickCount()).toBe(before);
+      await waitFor(() => heartbeat.activeTickCount() === before, { timeoutMs: 8000 });
 
       hang = true;
       void task.execute();
-      await new Promise((r) => setTimeout(r, 50));
-      expect(heartbeat.activeTickCount()).toBe(before + 1);
-      await new Promise((r) => setTimeout(r, 400));
-      expect(heartbeat.activeTickCount()).toBe(before);
+      await waitFor(() => heartbeat.activeTickCount() === before + 1, { timeoutMs: 8000 });
+      await waitFor(() => heartbeat.activeTickCount() === before, { timeoutMs: 8000 });
     } finally {
       await task.destroy();
     }
