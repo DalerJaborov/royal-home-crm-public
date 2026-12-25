@@ -3,7 +3,7 @@ import { prisma } from "../../db.js";
 import { escapeHtml } from "../../telegram/assistantReply.js";
 import { sendStaffNotice } from "../../telegram/staffNotice.js";
 import { automationSwitchOn } from "../automationSwitches.js";
-import { fmtNum, plainHumanText } from "./plainText.js";
+import { fmtNum, noticeBlocks } from "./plainText.js";
 import { isSubscribed } from "./subscriptions.js";
 
 /**
@@ -34,11 +34,11 @@ export function marketMatchText(i: MarketMatchNoticeInput): string {
       : ` за ${fmtNum(i.listingPriceTjs)} с., это на ${fmtNum(Math.abs(diff))} ${diff < 0 ? "дешевле" : "дороже"}, чем у нас (${fmtNum(i.ourPriceTjs)}).`;
   } else if (i.listingPriceTjs != null) price = ` за ${fmtNum(i.listingPriceTjs)} с.`;
   const lines = [
-    `Ваш ${code} «${escapeHtml(i.propertyTitle)}» висит на ${escapeHtml(i.site)}${price}`,
-    `Уверена, потому что ${escapeHtml(i.why || "совпали признаки")}.`,
-    `<a href="${escapeHtml(i.listingUrl)}">Объявление</a>. Стоит поговорить с собственником.`,
+    `🏠 Ваш ${code} «${escapeHtml(i.propertyTitle)}» висит на ${escapeHtml(i.site)}${price}`,
+    `🔎 Уверена, потому что ${escapeHtml(i.why || "совпали признаки")}.`,
+    `👉 <a href="${escapeHtml(i.listingUrl)}">Объявление</a>. Стоит поговорить с собственником.`,
   ];
-  return plainHumanText(lines.join("\n"));
+  return noticeBlocks(lines);
 }
 
 export async function notifyShabnamMarketMatch(i: MarketMatchNoticeInput): Promise<boolean> {

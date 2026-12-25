@@ -6,6 +6,7 @@ import { dushanbeWallClock } from "../dushanbeTime.js";
 import { loadMoneyContext, roundMoney, toTjs } from "../money.js";
 import { shouldAlert } from "../notifications.js";
 import { REJECTED_AD_STATUSES } from "./adReconcile.js";
+import { adSpendLastDays } from "./adSpendReport.js";
 import {
   fetchAdAccountDetails,
   isMetaAdsConfigured,
@@ -60,8 +61,9 @@ export async function checkAdAlerts(): Promise<number> {
   try {
     const now = Date.now();
     const day = 24 * 60 * 60 * 1000;
-    const week1From = new Date(now - 7 * day);
-    const week2From = new Date(now - 14 * day);
+    // Ровно 7 дней и 7 дней до них: колонка дня без времени, «сейчас минус 7 суток» брало восемь.
+    const week1From = adSpendLastDays(7, new Date(now)).from;
+    const week2From = new Date(week1From.getTime() - 7 * day);
 
     const money = await loadMoneyContext();
     const sumWeek = (rows: { currency: string; _sum: { spend: unknown; conversations: number | null } }[]) => ({

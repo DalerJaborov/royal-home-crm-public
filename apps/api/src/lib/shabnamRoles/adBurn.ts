@@ -18,8 +18,8 @@ export async function mirrorAdAlertsToShabnam(alerts: Array<{ title: string; bod
     // Раз в неделю на человека (как в подписи рубильника): неделя с понедельника по Душанбе.
     const week = Math.floor((dushanbeWallClock(now).getTime() / 86_400_000 + 3) / 7);
     const text = plainHumanText([
-      "Посмотрела рекламу за неделю, есть что поправить.",
-      ...alerts.map((a) => `<b>${escapeHtml(a.title)}</b>. ${escapeHtml(a.body)}`),
+      "📣 Посмотрела рекламу за неделю, есть что поправить.",
+      ...alerts.map((a) => `👀 <b>${escapeHtml(a.title)}</b>\n${escapeHtml(a.body)}`),
       "Могу показать по объектам: спросите «как работает реклама».",
     ].join("\n\n"));
     let sent = 0;

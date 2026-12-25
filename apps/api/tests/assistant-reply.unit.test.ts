@@ -8,7 +8,7 @@ vi.mock("../src/telegram/api.js", () => ({ sendHtmlMessage: html, sendMessage: p
 vi.mock("../src/telegram/assistantVoice.js", async (importOriginal) => ({ ...(await importOriginal<typeof import("../src/telegram/assistantVoice.js")>()), sendAssistantVoiceReply: voice, speechTextFromReply: (text: string) => text }));
 import { TelegramApiError } from "../src/telegram/api.js";
 import { sendAssistantReply } from "../src/telegram/assistantDelivery.js";
-import { decorateHtml, dropVoiceAvailabilityClaims, prepareAssistantReply, renderAssistantHtml, renderAssistantForTelegram, requestedAssistantReplyMode, requestedAssistantReplyPreference, sanitizeAssistantReply, splitHumanMessages, splitReaction, splitVoiceMarker } from "../src/telegram/assistantReply.js";
+import { breakLongParagraphs, decorateHtml, dropVoiceAvailabilityClaims, prepareAssistantReply, renderAssistantHtml, renderAssistantForTelegram, requestedAssistantReplyMode, requestedAssistantReplyPreference, sanitizeAssistantReply, splitHumanMessages, splitReaction, splitVoiceMarker } from "../src/telegram/assistantReply.js";
 import { assistantStyle } from "../src/ai/assistant/personaStyle.js";
 import { TAJIK_GLOSSARY } from "../src/ai/assistant/tajikGlossary.js";
 afterEach(() => vi.unstubAllEnvs());
@@ -351,5 +351,20 @@ describe("служебные границы не доходят до челов�
     expect(out).not.toMatch(/client_content|crm_note/);
     expect(out).toContain("3-комн · Фирдавси");
     expect(out).toContain("1 080 000 сомонӣ");
+  });
+});
+
+describe("длинный ответ — блоками (владелец 25.12.2026)", () => {
+  it("заголовок блока жирный, сумма в нём без второго тега, прочее **жирное** снимается", () => {
+    const html = renderAssistantHtml("За сегодня 164 сомони.\n\n📣 **Реклама: 164 сомони**\n• Переписок **28**\n• <тест>", { maskPhones: false });
+    expect(html).toBe("За сегодня <b>164 сомони</b>.\n\n📣 <b>Реклама: 164 сомони</b>\n• Переписок 28\n• &lt;тест&gt;");
+  });
+  it("сплошной абзац делится по предложениям, слова целы, «ул. Айни» не рвётся, короткий не трогаем", () => {
+    const sentence = "Объект стоит на ул. Айни рядом с парком и школой, собственник готов показать его в любой день. ";
+    const out = breakLongParagraphs(sentence.repeat(5).trim());
+    expect(out.split("\n\n").length).toBeGreaterThan(1);
+    expect(out).not.toMatch(/ул\.\n/);
+    expect(out.replace(/\s+/g, " ")).toBe(sentence.repeat(5).trim());
+    expect(breakLongParagraphs(sentence)).toBe(sentence);
   });
 });

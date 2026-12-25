@@ -124493,9 +124493,9 @@
           },
           {
            "k": "do",
-           "t": "const text = plainHumanText([ `<b>Цена не по рынку, ${day}</b>`, above.length ? `Дороже рынка на ${PRICE_ALER…",
+           "t": "const text = noticeBlocks([ `💰 <b>Цена не по рынку, ${day}</b>`, noticeBlock(\"📈\", `Дороже рынка на ${PRICE_…",
            "a": [
-            "зовёт plainHumanText()"
+            "зовёт noticeBlocks()"
            ],
            "c": []
           },
@@ -124893,7 +124893,7 @@
           },
           {
            "k": "do",
-           "t": "const lines = [ `<b>Через час показ</b>, в ${dushanbeTimeString(s.nextActionDate)}: ${formatClientCode(client…",
+           "t": "const lines = [ `⏰ <b>Через час показ</b>, в ${dushanbeTimeString(s.nextActionDate)}: ${formatClientCode(clie…",
            "a": [
             "зовёт dushanbeTimeString()"
            ],
@@ -124906,7 +124906,7 @@
            "c": [
             {
              "k": "do",
-             "t": "lines.push(`Хотел(а): ${escapeHtml(wants)}.`);",
+             "t": "lines.push(`🔎 Хотел(а): ${escapeHtml(wants)}.`);",
              "a": [
               "дословно из кода"
              ],
@@ -124921,7 +124921,7 @@
            "c": [
             {
              "k": "do",
-             "t": "lines.push(`Цена объекта на ${over.diffPercent}% выше похожих объявлений (n = ${over.sampleSize}). Будьте гот…",
+             "t": "lines.push(`💰 Цена объекта на ${over.diffPercent}% выше похожих объявлений (n = ${over.sampleSize}). Будьте …",
              "a": [
               "дословно из кода"
              ],
@@ -124936,7 +124936,7 @@
            "c": [
             {
              "k": "do",
-             "t": "lines.push(`В звонках спрашивал(а) и сомневался(ась): ${escapeHtml(obj.join(\"; \"))}.`);",
+             "t": "lines.push(`💬 В звонках спрашивал(а) и сомневался(ась): ${escapeHtml(obj.join(\"; \"))}.`);",
              "a": [
               "дословно из кода"
              ],
@@ -124951,7 +124951,7 @@
            "c": [
             {
              "k": "do",
-             "t": "lines.push(`После прошлых показов смущало: ${escapeHtml(red.join(\"; \"))}.`);",
+             "t": "lines.push(`👀 После прошлых показов смущало: ${escapeHtml(red.join(\"; \"))}.`);",
              "a": [
               "дословно из кода"
              ],
@@ -124961,9 +124961,9 @@
           },
           {
            "k": "do",
-           "t": "const html = plainHumanText(lines.join(\"\\n\"));",
+           "t": "const html = noticeBlocks(lines);",
            "a": [
-            "зовёт plainHumanText()"
+            "зовёт noticeBlocks()"
            ],
            "c": []
           },
@@ -137152,6 +137152,14 @@
          "t": "пробует",
          "a": [],
          "c": [
+          {
+           "k": "do",
+           "t": "const week1From = adSpendLastDays(7, new Date(now)).from;",
+           "a": [
+            "зовёт adSpendLastDays()"
+           ],
+           "c": []
+          },
           {
            "k": "do",
            "t": "const money = await loadMoneyContext();",

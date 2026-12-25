@@ -3,7 +3,7 @@ import { findActiveAgentByName } from "../../../lib/agentNameLookup.js";
 import { z } from "zod";
 import { prisma } from "../../../db.js";
 import { automationSwitchOn } from "../../../lib/automationSwitches.js";
-import { buildAdSpendReport } from "../../../lib/ads/adSpendReport.js";
+import { adSpendLastDays, buildAdSpendReport } from "../../../lib/ads/adSpendReport.js";
 import { dushanbeDateString, dushanbeDateTimeString } from "../../../lib/dushanbeTime.js";
 import { matchConfidence, platformName, type MatchReason } from "../../../lib/market/ownMatch.js";
 import { findOverpricedPropertiesCached } from "../../../lib/market/overpriced.js";
@@ -148,15 +148,24 @@ export const getAdPerformanceTool: AssistantReadToolPlugin = {
     "Реклама в Meta за период: сколько потрачено (в сомони), показы, клики, переписки и цена переписки по объектам. " +
     "Видно, какая реклама тратит без заявок. Зови на «сколько потратили на рекламу», «какая реклама работает», " +
     "«реклама ОБ-88». Только руководству и маркетингу.",
-  parameters: { type: "object", properties: { days: { type: "number", description: "за сколько дней, по умолчанию 7" } } },
+  parameters: {
+    type: "object",
+    properties: {
+      day: { type: "string", enum: ["today", "yesterday"], description: "один день: «сегодня» — today, «вчера» — yesterday" },
+      days: { type: "number", description: "последние N дней вместе с сегодняшним, по умолчанию 7" },
+    },
+  },
   statusPhrase: "Смотрю рекламу…",
   allowed: (actor) => has(actor, "marketing.access") || isLeader(actor) || actor.role === "HEAD_OF_SALES",
   async run(raw, { actor }) {
     if (!(await automationSwitchOn("shabnamBrainAccessEnabled"))) return OFF;
     if (!(has(actor, "marketing.access") || isLeader(actor) || actor.role === "HEAD_OF_SALES")) return { error: "Реклама вам не открыта." };
-    const days = periodArgs.parse(raw ?? {}).days ?? 7;
-    const to = new Date();
-    const report = await buildAdSpendReport({ from: since(days, to), to });
+    const args = periodArgs.extend({ day: z.enum(["today", "yesterday"]).optional().catch(undefined) }).parse(raw ?? {});
+    const now = new Date();
+    const range = args.day
+      ? adSpendLastDays(1, args.day === "yesterday" ? new Date(now.getTime() - 86_400_000) : now)
+      : adSpendLastDays(args.days ?? 7, now);
+    const report = await buildAdSpendReport(range);
     return {
       from: report.from,
       to: report.to,
@@ -169,7 +178,9 @@ export const getAdPerformanceTool: AssistantReadToolPlugin = {
         conversations: r.conversations,
         costPerConversationTjs: r.conversations > 0 ? Math.round(r.spendTjs / r.conversations) : null,
       })),
-      note: "Переписки — это начатые диалоги из рекламы, а не заявки с номером.",
+      note:
+        "Суммы — за дни с from по to включительно, называй именно этот срок. За сегодня цифра ещё растёт. " +
+        "Переписки — это начатые диалоги из рекламы, а не заявки с номером.",
     };
   },
 };
