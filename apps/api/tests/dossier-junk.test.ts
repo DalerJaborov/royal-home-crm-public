@@ -58,7 +58,7 @@ describe("ответ клиента про место", () => {
 });
 
 const fact = (v: ContactFact["v"], src: ContactFact["src"] = "model"): ContactFact => ({ v, at: "2026-12-01T00:00:00.000Z", src });
-const DOUBT = "(уточнить: взнос или вся цена?)";
+const DOUBT = "(взнос?)";
 
 describe("бюджет", () => {
   const phrase = (said: string, rent = false) => budgetPhraseFromWords(said, { rent })?.text ?? null;
@@ -82,6 +82,8 @@ describe("бюджет", () => {
     expect(phrase("600 тыс за квартиру")).toBe("до 600 тыс.");
     expect(phrase("1200 тыс")).toBe("до 1200 тыс.");
     expect(phrase("6 млн")).toBe("до 6000 тыс.");
+    expect(phrase("2 705 000")).toBe("до 2705 тыс.");
+    expect(phrase("2 345 678")).toBe("до 2346 тыс.");
   });
 
   it("факты досье: ноль исчезает, «от» больше «до» — только «до», мелкая сумма — «называл сумму»", () => {
