@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
  * АУДИТ CODEX 04.10.2026, CHANNEL-NEW-03: ВРЕМЕННЫЙ ОТКАЗ БД НЕ ЗАКРЫВАЕТ НЕДОСТАВЛЕННЫЙ АЛАРМ.
  *
  * catch в flushDirectorAlertQueue выставлял sentAt при ЛЮБОЙ ошибке (защита от «поломанной
- * строки»), и временный сбой createNotifications/поиска получателей молча терял аларм:
+ * строки»), и временный сбой createNotificationsStrict/поиска получателей молча терял аларм:
  * следующие проходы читают только sentAt: null. Теперь строка остаётся в очереди и
  * закрывается как проваленная только когда ей больше суток.
  */
@@ -13,18 +13,18 @@ vi.mock("../src/lib/notifications.js", async (importOriginal) => {
   const orig = await importOriginal<typeof import("../src/lib/notifications.js")>();
   return {
     ...orig,
-    createNotifications: async (...args: Parameters<typeof orig.createNotifications>) => {
+    createNotificationsStrict: async (...args: Parameters<typeof orig.createNotificationsStrict>) => {
       if (failTag.armed && (args[1] as { tag?: string }).tag === failTag.tag) {
         throw new Error("временный отказ БД");
       }
-      return orig.createNotifications(...args);
+      return orig.createNotificationsStrict(...args);
     },
   };
 });
 const sendPushToAgents = vi.hoisted(() => vi.fn(async () => 1));
 vi.mock("../src/push.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/push.js")>()),
-  sendPushToAgents,
+  sendDevicePushToAgents: sendPushToAgents,
 }));
 
 const { prisma } = await import("../src/db.js");
@@ -57,6 +57,22 @@ async function enqueueOwn(suffix: string, createdAt?: Date) {
 const rowOf = (tag: string) => prisma.pendingDirectorAlert.findFirstOrThrow({ where: { tag } });
 
 describe("flushDirectorAlertQueue: временный сбой доставки", () => {
+  it("вне окна сбой ленты оставляет feedAt пустым до успешной записи", async () => {
+    const evening = new Date("2026-09-01T13:00:00Z");
+    const tag = await enqueueOwn("evening", evening);
+    failTag.tag = tag;
+    failTag.armed = true;
+    try {
+      await flushDirectorAlertQueue(evening);
+      expect(await rowOf(tag)).toMatchObject({ sentAt: null, feedAt: null });
+    } finally {
+      failTag.armed = false;
+    }
+    await flushDirectorAlertQueue(evening);
+    expect((await rowOf(tag)).feedAt).not.toBeNull();
+    expect(await prisma.notification.count({ where: { tag, agentId: directorId } })).toBe(1);
+  });
+
   it("свежая строка при сбое остаётся в очереди, следующий проход доставляет", async () => {
     const tag = await enqueueOwn("fresh", new Date(ALARM_HOURS_NOW.getTime() - 60 * 60 * 1000));
     failTag.tag = tag;

@@ -113,7 +113,24 @@ describe("Задание геокодера читает адрес из баз�
     expect(after.geocodedAt).not.toBeNull();
   });
 
-  it("новая постановка несёт только id объекта", async () => {
+  it("пустой ответ по старому адресу вызывает повтор по новому", async () => {
+    const property = await makeProperty({ address: `Ошибка ${runId}, 3` });
+    const address = `Исправленная ${runId}, 4`;
+    const payload = { propertyId: property.id };
+    vi.mocked(globalThis.fetch).mockImplementationOnce(async () => {
+      await prisma.property.update({ where: { id: property.id }, data: { address } });
+      return new Response("[]");
+    });
+    await expect(geocodeJob.run(payload)).rejects.toThrow("сменился");
+    expect(await prisma.notification.count({ where: { tag: `geocode-not-found-${property.id}` } })).toBe(0);
+    nominatimAnswer = [{ lat: String(NOMINATIM_POINT.lat), lon: String(NOMINATIM_POINT.lng) }];
+    await geocodeJob.run(payload);
+    expect(nominatimQueries.at(-1)).toContain(address);
+    const updated = await prisma.property.findUniqueOrThrow({ where: { id: property.id } });
+    expect(Number(updated.lat)).toBeCloseTo(NOMINATIM_POINT.lat, 4);
+  });
+
+  it("новая постановка несёт id и ревизию без адреса", async () => {
     const res = await request(app)
       .post("/api/v1/properties")
       .set("Authorization", `Bearer ${adminToken}`)
@@ -139,7 +156,7 @@ describe("Задание геокодера читает адрес из баз�
       () => prisma.backgroundJob.findUnique({ where: { dedupeKey: `geocode:${res.body.id}` } }),
       { timeoutMs: 10_000, label: "задание геокодера после создания объекта" },
     );
-    expect(job?.payload).toEqual({ propertyId: res.body.id });
+    expect(job?.payload).toEqual({ propertyId: res.body.id, revision: expect.any(String) });
   });
 
   it("объект удалён — Nominatim не спрашиваем", async () => {

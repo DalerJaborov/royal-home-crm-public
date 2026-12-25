@@ -1,3 +1,5 @@
+import { cronSkipped } from "../lib/cronTickContext.js";
+import { markCronTickFailed } from "../lib/cronHeartbeat.js";
 import { prisma } from "../db.js";
 import { callAiText } from "./client.js";
 import { logSystemError } from "../lib/systemError.js";
@@ -104,7 +106,7 @@ export async function buildCallInsights(days = 30): Promise<CallInsightsResult> 
     });
 
     if (analyses.length < MIN_CALLS) {
-      return { ok: false, reason: `разговоров пока мало (${analyses.length})` };
+      return cronSkipped("hours", "мало разговоров", { ok: false, reason: `разговоров пока мало (${analyses.length})` });
     }
 
     const lines = analyses.map((a) => {
@@ -126,7 +128,10 @@ export async function buildCallInsights(days = 30): Promise<CallInsightsResult> 
       maxTokens: 900,
       schema: insightsSchema,
     });
-    if (!extract) return { ok: false, reason: "модель не ответила" };
+    if (!extract) {
+      markCronTickFailed("Разбор разговоров", "модель не ответила");
+      return { ok: false, reason: "модель не ответила" };
+    }
 
     const list = (v: unknown, max = 4) =>
       Array.isArray(v) ? v.filter((s): s is string => typeof s === "string" && !!s.trim()).slice(0, max) : [];
@@ -135,7 +140,7 @@ export async function buildCallInsights(days = 30): Promise<CallInsightsResult> 
     const weaknesses = list(extract.weaknesses);
     const recommendations = list(extract.recommendations);
     if (strengths.length === 0 && weaknesses.length === 0 && recommendations.length === 0) {
-      return { ok: false, reason: "выводов нет" };
+      return cronSkipped("hours", "выводов нет", { ok: false, reason: "выводов нет" });
     }
 
     await prisma.callInsight.create({
@@ -151,6 +156,7 @@ export async function buildCallInsights(days = 30): Promise<CallInsightsResult> 
 
     return { ok: true };
   } catch (err) {
+    markCronTickFailed("Разбор разговоров", err);
     void logSystemError("ai", `Ночной разбор разговоров не удался: ${describeError(err)}`);
     return { ok: false, reason: "ошибка разбора" };
   }

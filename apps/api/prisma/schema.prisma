@@ -10793,6 +10793,8 @@ model BackgroundJob {
   lockedAt    DateTime?
   /// hostname контейнера — для отладки «кто взял и умер».
   lockedBy    String?
+  /// 25.12.2026. null у старых захватов, false у ещё не начатых.
+  attemptStarted Boolean?
   createdAt   DateTime            @default(now())
   updatedAt   DateTime            @updatedAt
 

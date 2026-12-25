@@ -152,3 +152,15 @@ describe("collectSiteStats — сеть", () => {
     expect(h.visitors).toBe(3);
   });
 });
+
+it("после трёх суток простоя сбор включает последний неполный час", async () => {
+  const { siteStatsWindow } = await import("../src/lib/siteStats.js");
+  const hourStart = new Date("2091-10-01T05:00:00Z");
+  await storeSiteStats({ hours: [{ hourStart: hourStart.toISOString(), views: 1, visitors: 1 }], listings: [] });
+  try {
+    const { since } = await siteStatsWindow(new Date(hourStart.getTime() + 3 * 86_400_000));
+    expect(since.getTime()).toBeLessThanOrEqual(hourStart.getTime());
+  } finally {
+    await prisma.siteVisitHour.deleteMany({ where: { hourStart } });
+  }
+});

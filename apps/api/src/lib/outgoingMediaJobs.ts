@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { formatChannelLimit, formatUploadLimit, OUTGOING_IMAGE_SOURCE_MAX_BYTES } from "@royal-home/shared";
-import { prisma } from "../db.js";
+import { prisma, type TxClient } from "../db.js";
 import { Prisma, type OutgoingMediaJob } from "../generated/prisma/client.js";
 import { enqueueBackgroundJob } from "../jobs/enqueue.js";
 import { asMetaChannel } from "../messengers/meta.js";
@@ -157,6 +157,40 @@ export interface AcceptedMediaFile {
   originalname: string;
 }
 
+async function queueMedia(tx: TxClient, job: Pick<OutgoingMediaJob, "id" | "mimeType">, retry = false) {
+  // 25.12.2026. При повторе прежнее задание может ещё дописывать итог.
+  const queued = await enqueueBackgroundJob({
+    type: jobTypeFor(job.mimeType),
+    payload: { mediaJobId: job.id },
+    maxAttempts: OUTGOING_MEDIA_MAX_ATTEMPTS,
+    dedupeKey: `outgoing-media:${job.id}${retry ? `:retry:${randomUUID()}` : ""}`,
+  }, tx);
+  if (!queued.enqueued) throw new Error("Очередь отправки недоступна");
+}
+
+async function recoverQueuedMedia() {
+  const types = [OUTGOING_MEDIA_JOB_TYPE, OUTGOING_MEDIA_PHOTO_JOB_TYPE];
+  const missing = await prisma.$queryRaw<{ id: string }[]>`
+    SELECT m.id FROM "OutgoingMediaJob" m WHERE m.status = 'QUEUED'
+    AND NOT EXISTS (
+      SELECT 1 FROM "BackgroundJob" b WHERE b.type = ANY(${types}::text[])
+        AND b.status IN ('PENDING','RUNNING') AND b.payload->>'mediaJobId' = m.id
+    ) ORDER BY m."updatedAt" LIMIT 100`;
+  for (const { id } of missing) {
+    await prisma.$transaction(async (tx) => {
+      const [row] = await tx.$queryRaw<{ id: string; mimeType: string }[]>`
+        SELECT id, "mimeType" FROM "OutgoingMediaJob"
+        WHERE id = ${id} AND status = 'QUEUED' FOR UPDATE SKIP LOCKED`;
+      if (!row) return;
+      const active = await tx.backgroundJob.findFirst({
+        where: { type: { in: types }, status: { in: ["PENDING", "RUNNING"] }, payload: { path: ["mediaJobId"], equals: id } },
+        select: { id: true },
+      });
+      if (!active) await queueMedia(tx, row, true);
+    });
+  }
+}
+
 function jobTypeFor(mimeType: string): string {
   return mimeType.startsWith("image/") ? OUTGOING_MEDIA_PHOTO_JOB_TYPE : OUTGOING_MEDIA_JOB_TYPE;
 }
@@ -230,18 +264,22 @@ export async function enqueueOutgoingMedia(input: {
   }
   let job: OutgoingMediaJob;
   try {
-    job = await prisma.outgoingMediaJob.create({
-      data: {
-        conversationId: input.conversationId,
-        agentId: input.agentId,
-        inputName,
-        originalName: input.file.originalname.slice(0, 255),
-        mimeType: mimetype,
-        sizeBytes: input.file.size,
-        caption: input.caption || null,
-        ...(input.pauseMinutes ? { pauseMinutes: input.pauseMinutes } : {}),
-        ...(pause.undo ? { pauseUndo: pause.undo as unknown as Prisma.InputJsonValue } : {}),
-      },
+    job = await prisma.$transaction(async (tx) => {
+      const created = await tx.outgoingMediaJob.create({
+        data: {
+          conversationId: input.conversationId,
+          agentId: input.agentId,
+          inputName,
+          originalName: input.file.originalname.slice(0, 255),
+          mimeType: mimetype,
+          sizeBytes: input.file.size,
+          caption: input.caption || null,
+          ...(input.pauseMinutes ? { pauseMinutes: input.pauseMinutes } : {}),
+          ...(pause.undo ? { pauseUndo: pause.undo as unknown as Prisma.InputJsonValue } : {}),
+        },
+      });
+      await queueMedia(tx, created);
+      return created;
     });
   } catch (err) {
     // Строки задания нет — отправки не будет: пауза, поставленная при приёме, не должна висеть 10 минут
@@ -250,16 +288,6 @@ export async function enqueueOutgoingMedia(input: {
     await fs.promises.rm(dest, { force: true }).catch(() => {});
     void logSystemError("background-jobs", `Задание отправки файла не создано: ${describeError(err)}`, { dedupKey: "outgoing-media-create" });
     return { status: 503, body: { error: "Не удалось принять файл в очередь — попробуйте ещё раз" } };
-  }
-  const queued = await enqueueBackgroundJob({
-    type: jobTypeFor(mimetype),
-    payload: { mediaJobId: job.id },
-    maxAttempts: OUTGOING_MEDIA_MAX_ATTEMPTS,
-    dedupeKey: `outgoing-media:${job.id}`,
-  });
-  if (!queued.enqueued) {
-    await failDefinitely(job.id, "Очередь отправки недоступна — нажмите «Повторить» через минуту");
-    return { status: 503, body: { error: "Очередь отправки недоступна — попробуйте через минуту", jobId: job.id } };
   }
   return { status: 202, body: { ok: true, queued: true, jobId: job.id, status: "QUEUED" } };
 }
@@ -299,7 +327,7 @@ async function failDefinitely(id: string, error: string, extra: { prepareMs?: nu
 
 /** Исход неизвестен: паузу оставляем (файл мог дойти — человек в диалоге), «Повторить» не предлагаем. */
 async function failUnknown(id: string): Promise<void> {
-  if (!(await finishJob(id, "FAILED", { error: OUTCOME_UNKNOWN_TEXT, retryable: false }))) return;
+  if (!(await finishJob(id, "FAILED", { error: OUTCOME_UNKNOWN_TEXT, retryable: false }, ["SENDING"]))) return;
   const row = await prisma.outgoingMediaJob.findUnique({ where: { id }, select: { agentId: true, conversationId: true, mimeType: true } });
   if (row) await notifyFailed(row, OUTCOME_UNKNOWN_TEXT);
 }
@@ -328,30 +356,25 @@ export async function retryOutgoingMediaJob(jobId: string, agentId: string): Pro
   if (!target) return { status: 404, body: { error: "Диалог не найден" } };
   const pause = await placeQueuedMediaPause(target, await agentSender(agentId), job.pauseMinutes, true);
   if (!pause.ok) return { status: pause.status, body: { error: pause.error } };
-  const reset = await prisma.outgoingMediaJob.updateMany({
-    where: { id: jobId, status: "FAILED", retryable: true },
-    data: {
-      status: "QUEUED", error: null, note: null, progress: 0, finishedAt: null, startedAt: null,
-      pauseUndo: pause.undo ? (pause.undo as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
-    },
-  });
-  if (!reset.count) {
+  try {
+    const reset = await prisma.$transaction(async (tx) => {
+      const changed = await tx.outgoingMediaJob.updateMany({
+        where: { id: jobId, status: "FAILED", retryable: true },
+        data: {
+          status: "QUEUED", error: null, note: null, progress: 0, finishedAt: null, startedAt: null,
+          pauseUndo: pause.undo ? (pause.undo as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
+        },
+      });
+      if (changed.count) await queueMedia(tx, job, true);
+      return changed.count;
+    });
+    if (!reset) {
+      await rollbackQueuedMediaPause(pause.undo);
+      return { status: 409, body: { error: "Повторять нечего" } };
+    }
+  } catch (err) {
     await rollbackQueuedMediaPause(pause.undo);
-    return { status: 409, body: { error: "Повторять нечего" } };
-  }
-  // СВОЙ КЛЮЧ НА КАЖДЫЙ ПОВТОР (охота 26.11.2026). FAILED пишется посреди обработчика (failDefinitely), а задание
-  // очереди остаётся RUNNING, пока уходит пуш сотруднику; ключ `outgoing-media:<id>` живёт до DONE (jobs/runner.ts).
-  // «Повторить», нажатое в эти секунды, очередь принимала за дубль (enqueued: true без строки) — и задание висело
-  // QUEUED навсегда. Дубль исполнения здесь не страшен: повтор уже защищён переходом FAILED → QUEUED выше, а
-  // захват QUEUED → PREPARING и «отправляется» в runOutgoingMediaJob пускают к клиенту ровно одного исполнителя.
-  const queued = await enqueueBackgroundJob({
-    type: jobTypeFor(job.mimeType),
-    payload: { mediaJobId: jobId },
-    maxAttempts: OUTGOING_MEDIA_MAX_ATTEMPTS,
-    dedupeKey: `outgoing-media:${jobId}:retry:${randomUUID()}`,
-  });
-  if (!queued.enqueued) {
-    await failDefinitely(jobId, "Очередь отправки недоступна — нажмите «Повторить» через минуту");
+    void logSystemError("background-jobs", `Повтор отправки файла не создан: ${describeError(err)}`);
     return { status: 503, body: { error: "Очередь отправки недоступна — попробуйте через минуту" } };
   }
   return { status: 202, body: { ok: true, queued: true, jobId, status: "QUEUED" } };
@@ -525,8 +548,8 @@ export async function runOutgoingMediaJob(mediaJobId: string, stopSignal?: Abort
     // Сначала — дошли ли до отправки: после SENDING любой сбой означает «мог дойти».
     const row = await prisma.outgoingMediaJob.findUnique({ where: { id: job.id }, select: { status: true } }).catch(() => null);
     if (row?.status === "SENDING" && !started) return; // отправку ведёт другой исполнитель этого задания
-    if (row?.status === "SENDING") {
-      await failUnknown(job.id).catch(() => {});
+    if (started) {
+      await failUnknown(job.id);
       void logSystemError("background-jobs", `Файл клиенту: сбой после начала отправки (задание ${job.id}): ${describeError(err)}`, {
         dedupKey: "outgoing-media-after-send",
       });
@@ -552,7 +575,7 @@ export async function runOutgoingMediaJob(mediaJobId: string, stopSignal?: Abort
       });
       return;
     }
-    await failDefinitely(job.id, "Не удалось отправить файл — нажмите «Повторить»", {}, started ? ["SENDING"] : BEFORE_SEND).catch(() => {});
+    await failDefinitely(job.id, "Не удалось отправить файл — нажмите «Повторить»");
     void logSystemError("background-jobs", `Отправка файла клиенту упала: ${describeError(err)}`, { dedupKey: "outgoing-media-run" });
   } finally {
     clearInterval(watcher);
@@ -587,6 +610,7 @@ export interface OutgoingMediaSweepResult {
  */
 export async function sweepOutgoingMediaSpool(now = Date.now()): Promise<OutgoingMediaSweepResult> {
   const spool = outgoingMediaSpoolDir();
+  await recoverQueuedMedia();
   const rows = await prisma.outgoingMediaJob.findMany({
     where: { status: { in: ["QUEUED", "PREPARING", "SENDING", "FAILED"] } },
     select: { id: true, inputName: true, status: true, updatedAt: true, startedAt: true, finishedAt: true },

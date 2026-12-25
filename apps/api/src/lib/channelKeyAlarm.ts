@@ -176,11 +176,17 @@ export async function raiseCriticalAlarm(input: CriticalAlarmInput): Promise<{ a
 export async function resolveCriticalAlarm(rawTag: string, now: Date = new Date()): Promise<void> {
   const tag = rawTag.slice(0, 160);
   try {
-    await prisma.pendingDirectorAlert.updateMany({ where: { tag, sentAt: null }, data: { sentAt: now, deliveredVia: "resolved" } });
-    await prisma.notification.updateMany({ where: { tag, read: false }, data: { read: true, retiredAt: now, retiredReason: "Снова работает" } });
+    await prisma.$transaction((tx) => resolveCriticalAlarmInTransaction(tx, tag, now));
   } catch (err) {
     console.error("[criticalAlarm] тревога не закрыта:", err instanceof Error ? err.message : String(err));
   }
+}
+
+export async function resolveCriticalAlarmInTransaction(
+  tx: Pick<typeof prisma, "pendingDirectorAlert" | "notification">, tag: string, now: Date, reason = "Снова работает"
+): Promise<void> {
+  await tx.pendingDirectorAlert.updateMany({ where: { tag, sentAt: null }, data: { sentAt: now, deliveredVia: "resolved" } });
+  await tx.notification.updateMany({ where: { tag, read: false }, data: { read: true, retiredAt: now, retiredReason: reason } });
 }
 
 export async function raiseChannelKeyAlarm(input: ChannelKeyAlarmInput): Promise<{ alerted: boolean }> {

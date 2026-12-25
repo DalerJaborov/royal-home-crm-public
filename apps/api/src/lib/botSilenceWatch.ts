@@ -8,6 +8,7 @@ import { automationSwitchOn } from "./automationSwitches.js";
 import { episodeAllIntentional, humanRepliedSince, INTENTIONAL_SILENCE_REASONS, waitingEpisodeOf } from "./clientWaitingAlert.js";
 import { isCustomerAgentChannelOff } from "./customerAgentChannelOff.js";
 import { CUSTOMER_TURN_INTENDED_SILENCE } from "./customerIntendedSilence.js";
+import { resolveCriticalAlarmInTransaction } from "./channelKeyAlarm.js";
 import { enqueueDirectorAlert } from "./directorAlertQueue.js";
 import { dushanbeDateString, dushanbeTimeString } from "./dushanbeTime.js";
 import { isQuietHour, quietDecision, quietHoursDisabledByEnv } from "./pushQuietHours.js";
@@ -524,6 +525,9 @@ export async function runBotSilenceWatchTick(now: Date = new Date()): Promise<Bo
       await tx.botSilenceIncident.update({ where: { id: open.id }, data: { groups: decision.groups, missedKeys: decision.keys,
         ...(decision.active ? { lastActiveAt: now } : {}), ...(decision.remind ? { lastAlertAt: now } : {}) } });
       return { action: decision.kind, alerted: decision.remind };
+    }
+    if (open && (decision.kind === "recover" || decision.kind === "close")) {
+      await resolveCriticalAlarmInTransaction(tx, `bot-silence-${open.id}`, now, "Эпизод закрыт");
     }
     if (decision.kind === "recover" && open) {
       // Кто-то ещё ждёт — сказать сразу; иначе «к сведению», звонок телефона в часы алармов.
