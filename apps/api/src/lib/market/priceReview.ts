@@ -14,10 +14,10 @@
  */
 import type { MarketPriceReviewResponse } from "@royal-home/shared";
 import { prisma } from "../../db.js";
-import { loadMoneyContext, toTjs } from "../money.js";
+import { loadMoneyContext } from "../money.js";
 import { sendPushToAgent } from "../../push.js";
-import { findOverpricedPropertiesCached } from "./overpriced.js";
-import { verdictFor } from "./similarComps.js";
+import { pickOverpriced, toOverpricedCandidate } from "./overpriced.js";
+import { buildMarketIndex, loadSegmentRows } from "./segments.js";
 
 export const PRICE_REVIEW_REPEAT_MS = 24 * 3600_000;
 
@@ -42,6 +42,7 @@ export async function requestPriceReview(propertyId: string, requesterId: string
     where: { id: propertyId },
     select: {
       id: true, shortId: true, status: true, deletedAt: true, assignedAgentId: true, intakeAgentId: true, price: true, currency: true,
+      type: true, title: true, rooms: true, areaSqm: true, condition: true, district: { select: { name: true, city: true } },
     },
   });
   if (!property || property.deletedAt || property.status !== "AVAILABLE") {
@@ -55,19 +56,15 @@ export async function requestPriceReview(propertyId: string, requesterId: string
   if (!recipient || !recipient.isActive) return { ok: false, status: 409, error: "У объекта нет ответственного агента" };
   const recipientName = recipient.fullName.trim().split(/\s+/)[0] || recipient.fullName;
 
-  // Ориентир рынка берём из списка, что видит экран (кэш 10 минут), а ЦЕНУ объекта читаем свежую из базы:
-  // за эти минуты агент мог её снизить, и тогда просьба «снизьте» уже не к месту.
-  const list = await findOverpricedPropertiesCached();
-  const item = list.items.find((i) => i.propertyId === propertyId);
-  if (!item) return { ok: false, status: 409, error: "Сейчас цена объекта не выше рынка" };
-  const money = await loadMoneyContext();
-  const freshAsking = property.price == null ? 0 : Math.round(toTjs(property.price as never, property.currency, money));
-  const fresh = verdictFor(freshAsking, item.estimatedPriceTjs);
-  if (fresh.diffPercent == null || !(fresh.verdict === "above" || (fresh.verdict === "suspect" && fresh.diffPercent > 0))) {
-    return { ok: false, status: 409, error: "Цена уже в рынке" };
-  }
-  if (fresh.verdict === "suspect") return { ok: false, status: 409, error: "Цена похожа на ошибку в карточке: сначала проверьте данные объекта" };
-  const diffPercent = fresh.diffPercent;
+  // 25.12.2026 — пересчитываем только эту карточку по текущим характеристикам.
+  const candidate = property.type === "APARTMENT" && toOverpricedCandidate(property, await loadMoneyContext());
+  if (!candidate) return { ok: false, status: 409, error: "Недостаточно данных для оценки" };
+  const { rows } = await loadSegmentRows({ city: property.district?.city ?? "Душанбе" });
+  const { items, withoutData } = pickOverpriced([candidate], buildMarketIndex(rows));
+  const item = items[0];
+  if (!item) return { ok: false, status: 409, error: withoutData ? "Недостаточно данных для оценки" : "Цена уже в рынке" };
+  if (item.suspect) return { ok: false, status: 409, error: "Цена похожа на ошибку в карточке: сначала проверьте данные объекта" };
+  const diffPercent = item.diffPercent;
 
   const tag = priceReviewTag(propertyId);
   const key = memoryKey(propertyId, recipientId);

@@ -18,7 +18,7 @@ const { propertyFindUnique, propertyFindMany, propertyCount } = vi.hoisted(() =>
 
 vi.mock("../src/db.js", () => ({
   prisma: {
-    property: { findUnique: propertyFindUnique, findMany: propertyFindMany, count: propertyCount, update: vi.fn() },
+    property: { findUnique: propertyFindUnique, findMany: propertyFindMany, count: propertyCount, update: vi.fn(), updateManyAndReturn: async () => [{ id: 'prop-1' }] },
     settings: { findUnique: vi.fn(async () => ({ usdToTjsRate: 11 })) },
     $disconnect: vi.fn().mockResolvedValue(undefined),
   },
@@ -94,6 +94,7 @@ describe("снимок объекта для сайта несёт shortId", () 
   });
 
   it("досылка site-resync (runSiteResyncAttempt)", async () => {
+    propertyFindMany.mockResolvedValue([{ id: "prop-1" }]);
     propertyFindUnique.mockResolvedValue(property({ shortId: 777 }));
     await siteSync.runSiteResyncAttempt("prop-1", "правка карточки");
     expect(sent[0]?.shortId).toBe(777);

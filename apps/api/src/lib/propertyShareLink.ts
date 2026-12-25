@@ -34,6 +34,7 @@ export async function getOrCreatePropertyShareLinks(
     where: {
       propertyId: { in: params.propertyIds },
       clientId: params.clientId,
+      createdByAgentId: params.createdByAgentId,
       revokedAt: null,
       OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
     },
@@ -72,36 +73,17 @@ export async function getOrCreatePropertyShareLinks(
  * отдельного экрана «Создать ссылку»). Агент не должен знать, что объект несайтовый —
  * кнопка та же, разница только в том, какой URL уходит в текст.
  *
- * Переиспользуем уже созданную АКТИВНУЮ (не отозванную, не истёкшую) ссылку на пару
- * (объект, клиент), если она есть — иначе повторная отправка тому же клиенту плодила
- * бы токен на токене без всякой пользы.
+ * 25.12.2026 — у разных отправителей разные контакты на странице.
  */
 export async function getOrCreatePropertyShareLink(
   prisma: TxClient,
   params: { propertyId: string; clientId: string | null; createdByAgentId: string }
 ): Promise<{ id: string; token: string; url: string }> {
-  const existing = await prisma.propertyShareLink.findFirst({
-    where: {
-      propertyId: params.propertyId,
-      clientId: params.clientId,
-      revokedAt: null,
-      OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
-    },
-    orderBy: { createdAt: "desc" },
+  const links = await getOrCreatePropertyShareLinks(prisma, {
+    propertyIds: [params.propertyId], clientId: params.clientId, createdByAgentId: params.createdByAgentId,
   });
-  if (existing) return { id: existing.id, token: existing.token, url: shareLinkUrl(existing.token) };
-
-  const token = randomBytes(24).toString("base64url");
-  const link = await prisma.propertyShareLink.create({
-    data: {
-      propertyId: params.propertyId,
-      clientId: params.clientId,
-      token,
-      createdByAgentId: params.createdByAgentId,
-      expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
-    },
-  });
-  return { id: link.id, token: link.token, url: shareLinkUrl(link.token) };
+  const { id, token, url } = links.get(params.propertyId)!;
+  return { id, token, url };
 }
 
 /**

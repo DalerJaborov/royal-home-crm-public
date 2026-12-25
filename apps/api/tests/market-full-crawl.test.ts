@@ -55,7 +55,7 @@ beforeEach(() => {
   vi.spyOn(prisma.marketListing, "count").mockResolvedValue(0);
   mocks.stopped.mockResolvedValue(false);
   mocks.logError.mockResolvedValue(undefined);
-  mocks.save.mockResolvedValue({ created: 1, updated: 0, priceChanges: 0, skipped: 0 });
+  mocks.save.mockResolvedValue({ created: 1, updated: 0, priceChanges: 0, skipped: 0, failed: 0 });
   mocks.gone.mockResolvedValue(3);
   mocks.paydo.mockImplementation(paydoOk);
   // Каждый раздел: 2 страницы, у каждого раздела свои id.
@@ -197,6 +197,31 @@ describe("ночной обход Paydo: 03:00 каждую ночь, порог
     vi.spyOn(prisma.marketListing, "count").mockImplementation((async (args?: { where?: { source?: string } }) =>
       args?.where?.source === source ? count : 0) as never);
   }
+
+  it("отказ записи Paydo запрещает расчёт исчезнувших", async () => {
+    const store = await vi.importActual<typeof import("../src/lib/market/marketStore.js")>("../src/lib/market/marketStore.js");
+    const { parsePaydoAd, PAYDO_SOURCE } = await import("../src/lib/market/paydoParser.js");
+    const ad = parsePaydoAd({ id: Date.now(), title: "Квартира", price: 400000 }, 201)!;
+    const where = { source: PAYDO_SOURCE, sourceId: ad.sourceId };
+    try {
+      await store.saveListings(PAYDO_SOURCE, [ad]);
+      await prisma.marketListing.updateMany({ where, data: { lastSeenAt: new Date(Date.now() - 80 * 3600000) } });
+      const update = vi.spyOn(prisma.marketListing, "update").mockRejectedValueOnce(new Error("test-write"));
+      mocks.save.mockImplementationOnce(() => store.saveListings(PAYDO_SOURCE, [{ ...ad, price: 420000 }]));
+      expect(await runPaydoFullCrawl()).toMatchObject({ complete: false, stopReason: "save_failed", disappeared: 0 });
+      expect(update).toHaveBeenCalled();
+      expect(mocks.gone).not.toHaveBeenCalled();
+      expect(await prisma.marketListing.findFirstOrThrow({ where })).toMatchObject({ isActive: true, disappearedAt: null });
+    } finally {
+      await prisma.marketListing.deleteMany({ where });
+    }
+  });
+
+  it("сбой записи Somon отменяет расчёт исчезнувших", async () => {
+    mocks.save.mockResolvedValueOnce({ created: 0, updated: 0, failed: 2, skipped: 0, priceChanges: 0 });
+    expect((await runMarketFullCrawl({ pause }))?.somon).toMatchObject({ complete: false, stopReason: "save_failed" });
+    expect(mocks.gone).not.toHaveBeenCalled();
+  });
 
   it("полный обход: «исчезнувшие» помечены с порогом 72 ч (не 264), Somon не трогаем", async () => {
     const stats = await runPaydoFullCrawl();

@@ -9,16 +9,22 @@ import fs from "node:fs/promises";
 import type { PropertyPhoto } from "../generated/prisma/client.js";
 import { prisma, type PropertyRecord } from "../db.js";
 import { uploadsDir } from "../upload.js";
+import { lockPropertyStatus } from "./propertyStatusDealGuards.js";
 import { MIN_PROPERTY_PHOTOS } from "./propertyPipeline.js";
 import { resyncPhotosIfPublished, syncPropertiesToSite } from "./siteSync.js";
 import { logSystemError } from "./systemError.js";
 import { logSystemAudit } from "./audit.js";
 import { removeMessagePhoto } from "./messagePhoto.js";
 import { sendPushToAgent } from "../push.js";
+import { notifySourceFilesChanged, resetSourceApproval } from "./propertyEditNotify.js";
 import { logTimeline } from "./timeline.js";
 
 export async function removePropertyPhoto(photo: PropertyPhoto, property: PropertyRecord, actorId: string): Promise<void> {
-  await prisma.propertyPhoto.delete({ where: { id: photo.id } });
+  const [, reset] = await prisma.$transaction([
+    prisma.propertyPhoto.delete({ where: { id: photo.id } }),
+    resetSourceApproval(prisma, property.id, "photos"),
+  ]);
+  void notifySourceFilesChanged(property.id, "photos", "удалено 1", actorId, reset.count > 0);
 
   // Файлы улучшения ИИ (enhanced*/original*) — те же уровни диска, что и
   // основные url/thumbUrl, просто под другими именами; без уборки здесь
@@ -54,16 +60,19 @@ export async function removePropertyPhoto(photo: PropertyPhoto, property: Proper
   if (property.status === "AVAILABLE" || property.status === "RESERVED") {
     const remaining = await prisma.propertyPhoto.count({ where: { propertyId: property.id } });
     if (remaining < MIN_PROPERTY_PHOTOS) {
-      const activeDeal = await prisma.deal.findFirst({
-        where: { propertyId: property.id, stage: { notIn: ["COMPLETED", "CANCELLED"] } },
-        select: { id: true },
-      });
-      if (!activeDeal) {
-        const was = property.status;
-        await prisma.property.update({
-          where: { id: property.id },
-          data: { status: "AWAITING_PHOTOS", stageEnteredAt: new Date() },
+      const was = property.status;
+      const moved = await prisma.$transaction(async (tx) => {
+        await lockPropertyStatus(tx, property.id);
+        return tx.property.updateManyAndReturn({
+          where: {
+            id: property.id, status: was, deletedAt: null, photos: { none: {} },
+            deals: { none: { stage: { notIn: ["COMPLETED", "CANCELLED"] } } },
+          },
+          data: { status: "AWAITING_PHOTOS", stageEnteredAt: new Date(), photosApprovedAt: null },
+          select: { publishedOnSite: true },
         });
+      });
+      if (moved.length) {
         logSystemAudit("PROPERTY_STATUS_CHANGED", "Property", property.id, {
           was,
           becomes: "AWAITING_PHOTOS",
@@ -74,7 +83,7 @@ export async function removePropertyPhoto(photo: PropertyPhoto, property: Proper
         // Сайт — best-effort, тот же приём, что у syncStatusToSite
         // (lib/propertyAutoStatus.ts) и PATCH /properties/:id: недоступный
         // сайт не повод держать объект без фото в продаже в CRM.
-        if (property.publishedOnSite) {
+        if (moved[0].publishedOnSite) {
           void (async () => {
             try {
               const withRelations = await prisma.property.findUnique({

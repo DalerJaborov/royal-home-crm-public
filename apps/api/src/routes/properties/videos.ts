@@ -86,7 +86,7 @@ import {
   writeLocalUploadPart,
 } from "../../lib/localVideoStorage.js";
 import { signVideoDownloadToken, verifyVideoDownloadToken } from "../../auth/jwt.js";
-import { notifySourceFilesChanged } from "../../lib/propertyEditNotify.js";
+import { notifySourceFilesChanged, resetSourceApproval } from "../../lib/propertyEditNotify.js";
 import { canManageProperty, parseUploadKeys, presentVideo, propertyEditLockBody, publishedActionDeniedReason } from "./shared.js";
 import { UNSUPPORTED_VIDEO_MESSAGE, videoExtensionOf } from "../../lib/videoFileExtension.js";
 import { anyParams } from "../../lib/routeParams.js";
@@ -848,6 +848,7 @@ videosRouter.post("/:id/videos", requireAuth, anyParams(videoUpload.array("video
   // достроить эволюционирующий тип через замыкание транзакции, и без явного
   // типа сборка падает `implicitly has an 'any[]' type`.
   const created: PropertyVideo[] = [];
+  let approvalReset = false;
   await withPropertyLock(property.id, async (tx) => {
     const currentCount = await tx.propertyVideo.count({ where: { propertyId: property.id } });
     // Считаем только НОВЫЕ файлы: уже сохранённые с прошлой попытки сидят в
@@ -890,6 +891,7 @@ videosRouter.post("/:id/videos", requireAuth, anyParams(videoUpload.array("video
       created.push(video);
       stored.push({ video, uploaderName: uploader?.fullName ?? "" });
     }
+    if (created.length) approvalReset = (await resetSourceApproval(tx, property.id, "video")).count > 0;
   });
   if (limitError) return res.status(400).json({ error: limitError });
 
@@ -911,15 +913,16 @@ videosRouter.post("/:id/videos", requireAuth, anyParams(videoUpload.array("video
   // Проверка исходников выключена (25.09.2026) — объект с фото и видео CRM
   // одобряет сама и отдаёт монтажёру (lib/propertyReview.ts::autoApproveIfRawReviewOff).
   if (created.length > 0) {
+    void notifySourceFilesChanged(property.id, "video", `добавлено ${created.length}`, req.agent!.id, approvalReset);
     void revertToReviewAfterVideoUpload(property)
-      .then(() => autoApproveIfRawReviewOff(property.id))
+      .then(async (pending) => { if (pending) await autoApproveIfRawReviewOff(property.id); })
       .catch((err) => console.error("[конвейер] возврат на проверку после видео:", err));
   }
   // Хронология объекта (владелец 23.09.2026: «все правки в хронологию»).
   if (created.length > 0) {
     logAudit(req, "PROPERTY_VIDEOS_ADDED", "Property", property.id, { shortId: property.shortId, count: created.length });
     // Исходники изменились — монтажёру (если ролик у него) или модератору (07.10.2026).
-    void notifySourceFilesChanged(property.id, "video", `добавлено ${created.length}`, req.agent!.id);
+
   }
   // Той же формой, что и GET: раньше здесь уходили сырые строки таблицы, вместе с
   // storageKey — внутренним путём файла в закрытом хранилище — и uploadedById. Наружу
@@ -1330,16 +1333,21 @@ videosRouter.post("/:id/videos/upload-sessions/:sessionId/complete", requireAuth
          * что и в lib/webhookDedupe.ts — арбитром выступает сама база, а не наша проверка).
          */
         let video;
+        let approvalReset = false;
         try {
-          video = await prisma.propertyVideo.create({
-            data: {
-              propertyId: property.id,
-              storageKey: session.storageKey,
-              filename: session.filename,
-              sizeBytes: session.sizeBytes,
-              uploadedById: session.createdById,
-              uploadKey: session.uploadKey,
-            },
+          video = await prisma.$transaction(async tx => {
+            const created = await tx.propertyVideo.create({
+              data: {
+                propertyId: property.id,
+                storageKey: session.storageKey,
+                filename: session.filename,
+                sizeBytes: session.sizeBytes,
+                uploadedById: session.createdById,
+                uploadKey: session.uploadKey,
+              },
+            });
+            if (!isMontajerSource) approvalReset = (await resetSourceApproval(tx, property.id, "video")).count > 0;
+            return created;
           });
         } catch (err) {
           if ((err as { code?: string }).code !== "P2002") throw err;
@@ -1365,12 +1373,13 @@ videosRouter.post("/:id/videos/upload-sessions/:sessionId/complete", requireAuth
         // исходника из «Вернуть монтажёру» (владелец 22.09.2026): это сырьё для
         // перемонтажа, а не новая версия объявления — объект остаётся на своём этапе.
         if (!isMontajerSource) {
+          void notifySourceFilesChanged(property.id, "video", "добавлен 1", req.agent!.id, approvalReset);
           void revertToReviewAfterVideoUpload(property)
-            .then(() => autoApproveIfRawReviewOff(property.id))
+            .then(async (pending) => { if (pending) await autoApproveIfRawReviewOff(property.id); })
             .catch((err) => console.error("[конвейер] возврат на проверку после докачки видео:", err));
         }
         logAudit(req, "PROPERTY_VIDEOS_ADDED", "Property", property.id, { shortId: property.shortId, count: 1 });
-        if (!isMontajerSource) void notifySourceFilesChanged(property.id, "video", "добавлен 1", req.agent!.id);
+
 
         return { status: 201, body: presentVideo(video, uploader?.fullName ?? "") };
       },
@@ -1545,10 +1554,13 @@ videosRouter.delete("/:id/videos/:videoId", requireAuth, async (req, res) => {
   // обещает вернуть всё как было.
   if (property.deletedAt) return res.status(409).json({ error: "Объект удалён — сначала восстановите его из Корзины." });
 
-  await prisma.propertyVideo.delete({ where: { id: video.id } });
+  const [, reset] = await prisma.$transaction([
+    prisma.propertyVideo.delete({ where: { id: video.id } }),
+    resetSourceApproval(prisma, property.id, "video"),
+  ]);
   void localVideoDelete(video.storageKey);
   logAudit(req, "PROPERTY_VIDEO_DELETED", "Property", property.id, { shortId: property.shortId, filename: video.filename });
-  void notifySourceFilesChanged(property.id, "video", `удалён ${video.filename}`, req.agent!.id);
+  void notifySourceFilesChanged(property.id, "video", `удалён ${video.filename}`, req.agent!.id, reset.count > 0);
   res.status(204).send();
 });
 

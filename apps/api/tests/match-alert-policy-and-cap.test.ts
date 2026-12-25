@@ -92,6 +92,24 @@ afterAll(async () => {
 });
 
 describe("О4: срез кандидатов после фильтра бюджета", () => {
+  it("после 200 уже учтённых покупателей доходит очередь нового", async () => {
+    const d = await district();
+    const p = await property(d, 400_000);
+    const earlier = new Date(Date.now() - 60_000);
+    const old = await prisma.client.createManyAndReturn({
+      data: Array.from({ length: 200 }, (_, i) => buyer(d, 400 + i, 450_000, earlier)),
+      select: { id: true },
+    });
+    await prisma.autoMatchNotice.createMany({
+      data: old.map(c => ({ propertyId: p.id, clientId: c.id, priceTjs: p.price, notifiedAt: earlier })),
+    });
+    const next = await prisma.client.create({ data: buyer(d, 600, 450_000, new Date()) });
+    await notifyWaitingBuyersOfNewProperty(p);
+    expect(await notified(p.id, next.id)).toBe(1);
+    await prisma.client.createMany({ data: Array.from({ length: 100 }, (_, i) => buyer(d, 601 + i, 450_000, earlier)) });
+    expect((await findMatchingClients(p.id, 10)).total).toBe(301);
+  });
+
   it("подходящий покупатель за двумя сотнями неподходящих по бюджету всё равно уведомляется и виден в «Кому подойдёт»", async () => {
     const d = await district();
     const longAgo = new Date(Date.now() - 86_400_000);

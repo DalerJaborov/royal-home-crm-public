@@ -75,6 +75,19 @@ afterAll(async () => {
   await prisma.agent.deleteMany({ where: { id: { in: agentIds } } });
 });
 
+it("несайтовый объект возвращает в продажу руководитель без Instagram", async () => {
+  const p = await editingProperty("Закрытый");
+  await prisma.property.update({
+    where: { id: p.id }, data: { status: "AVAILABLE", offSite: true, instagramUrl: null, videoHandoffStatus: "NONE" },
+  });
+  const patch = (token: string, status: string) => request(app).patch(`/api/v1/properties/${p.id}`)
+    .set("Authorization", `Bearer ${token}`).send({ status });
+  expect((await patch(directorToken, "WITHDRAWN")).status).toBe(200);
+  expect((await patch(agentToken, "AVAILABLE")).status).toBe(403);
+  expect((await patch(directorToken, "AVAILABLE")).status).toBe(200);
+  expect(await prisma.property.findUnique({ where: { id: p.id } })).toMatchObject({ status: "AVAILABLE", publishedOnSite: false });
+});
+
 describe("D7: EDITING → AVAILABLE списком = «Готово»", () => {
   it("пишется «вышел из монтажа» и место монтажёра освобождается", async () => {
     const p = await editingProperty("Монтаж списком");

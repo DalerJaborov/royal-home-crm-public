@@ -165,13 +165,18 @@ describe("PATCH /properties/:id не обходит проверку марке�
     expect(res.status).toBe(403);
   });
 
-  it("MARKETING тот же переход выполняет", async () => {
+  it("MARKETING переводит в монтаж только при наличии обоих материалов", async () => {
     const p = await makeProperty();
+    const move = () => request(app).patch(`/api/v1/properties/${p.id}`)
+      .set("Authorization", `Bearer ${marketingToken}`).send({ status: "EDITING" });
+    expect((await move()).status).toBe(409);
+    await addSixPhotos(p.id);
+    expect((await move()).status).toBe(409);
+    await prisma.propertyVideo.create({
+      data: { propertyId: p.id, storageKey: `test/${p.id}.mp4`, filename: "raw.mp4", uploadedById: agentId, sizeBytes: 100 },
+    });
 
-    const res = await request(app)
-      .patch(`/api/v1/properties/${p.id}`)
-      .set("Authorization", `Bearer ${marketingToken}`)
-      .send({ status: "EDITING" });
+    const res = await move();
 
     expect(res.status).toBe(200);
     expect(res.body.status).toBe("EDITING");

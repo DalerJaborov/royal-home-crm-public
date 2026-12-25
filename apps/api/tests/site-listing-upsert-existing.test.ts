@@ -78,6 +78,17 @@ afterAll(async () => {
 });
 
 describe("Правка объекта, заведённого на сайте, не перетирает CRM (/site-listing-upserted)", () => {
+  it("новое фото с сайта снимает одобрение в ожидании видео", async () => {
+    const { siteListingId, property } = await makeListing({ currency: "TJS" });
+    const where = { id: property.id };
+    await prisma.property.update({ where, data: { status: "AWAITING_VIDEO", photosApprovedAt: new Date() } });
+    await request(app).post("/api/v1/webhooks/site-listing-upserted").set("X-Api-Key", API_KEY).send({
+      siteListingId, action: "upserted", title: property.title, location: property.address, price: 60000,
+      area: 60, imageUrls: ["https://royalhome.tj/site-photo-1.jpg"],
+    }).expect(200);
+    expect((await prisma.property.findUniqueOrThrow({ where })).photosApprovedAt).toBeNull();
+  });
+
   it("не присланное поле не обнуляется, цена в USD-объекте не портится, фото CRM остаются, уведомление заводится", async () => {
     const { siteListingId, property } = await makeListing({ currency: "USD" });
 

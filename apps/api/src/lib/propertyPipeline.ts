@@ -107,15 +107,17 @@ export async function loadPipelineDeadlines(): Promise<PipelineDeadlines> {
 /** Минимум фото объекта — определён в @royal-home/shared, чтобы экран одобрения и
  *  сервер считали по одному правилу. Реэкспорт: импорты по коду не трогаем. */
 export { MIN_PROPERTY_PHOTOS };
+export const reviewMaterialsPresent = { photos: { some: {} }, videos: { some: {} } };
 
 /** Коды причин, по которым объект не выходит в продажу. Условия живут ТОЛЬКО здесь: тексты экрана
  *  (`blockersForSale`) и советы помощнику (`saleBlockerAdvice`, lib/propertyCompleteEditing.ts)
  *  строятся по этим кодам, а не повторяют проверки. */
 export type SaleBlockerCode = "PHOTOS_BELOW_MIN" | "NO_INSTAGRAM_LINK" | "LINK_NOT_INSTAGRAM";
 
-export function saleBlockerCodes(property: { instagramUrl: string | null; photoCount: number }): SaleBlockerCode[] {
+export function saleBlockerCodes(property: { instagramUrl: string | null; photoCount: number; offSite?: boolean }): SaleBlockerCode[] {
   const codes: SaleBlockerCode[] = [];
   if (property.photoCount < MIN_PROPERTY_PHOTOS) codes.push("PHOTOS_BELOW_MIN");
+  if (property.offSite) return codes;
   // Пустое поле и заполненное «не тем» — РАЗНЫЕ причины, и это не придирка к
   // словам. Общее «нет ссылки» на карточке, где поле на глазах заполнено, уже
   // отправляло владельца заполнять заполненное (см. историю в lib/instagramLink.ts).
@@ -125,7 +127,7 @@ export function saleBlockerCodes(property: { instagramUrl: string | null; photoC
   return codes;
 }
 
-export function blockersForSale(property: { instagramUrl: string | null; photoCount: number }): string[] {
+export function blockersForSale(property: { instagramUrl: string | null; photoCount: number; offSite?: boolean }): string[] {
   return saleBlockerCodes(property).map((code) => {
     switch (code) {
       case "PHOTOS_BELOW_MIN":
@@ -545,6 +547,19 @@ export async function closePendingReviewPush(propertyId: string): Promise<void> 
   await closeLeadPushNotifications(moderators.map((id) => ({ agentId: id, tag })));
 }
 
+// 25.12.2026 — пока файлы обрабатывались, объект могли снять с продажи.
+export async function advanceAfterPhotos(property: { id: string; offSite: boolean }) {
+  const status: PropertyStatus = property.offSite ? "AVAILABLE" : "PENDING_REVIEW";
+  const moved = await prisma.property.updateMany({
+    where: { id: property.id, status: "AWAITING_PHOTOS", deletedAt: null, offSite: property.offSite, photos: { some: {} } },
+    data: {
+      status, stageEnteredAt: new Date(), reviewRejectionReason: null,
+      reviewRejectionVoiceUrl: null, reviewRejectionVoiceTranscript: null,
+    },
+  });
+  return moved.count ? status : null;
+}
+
 /**
  * ВОЗВРАТ НА ПРОВЕРКУ ПОСЛЕ ДОЗАГРУЗКИ ВИДЕО — зеркало автовозврата по фото
  * (routes/properties.ts, POST /:id/photos).
@@ -563,10 +578,10 @@ export async function revertToReviewAfterVideoUpload(property: {
   shortId: number;
   title: string;
   status: PropertyStatus;
-}): Promise<void> {
-  if (property.status !== "AWAITING_VIDEO") return;
-  await prisma.property.update({
-    where: { id: property.id },
+}): Promise<boolean> {
+  if (property.status !== "AWAITING_VIDEO") return property.status === "PENDING_REVIEW";
+  const moved = await prisma.property.updateMany({
+    where: { id: property.id, status: "AWAITING_VIDEO", deletedAt: null, videos: { some: {} } },
     data: {
       status: "PENDING_REVIEW",
       stageEnteredAt: new Date(),
@@ -577,7 +592,9 @@ export async function revertToReviewAfterVideoUpload(property: {
   });
   // Баллы «объект исправлен после возврата» сняты 16.11.2026 вместе со штрафом
   // за доработку (это был возврат 90% штрафа) — см. каталог Royal Score.
+  if (!moved.count) return false;
   await notifyPendingReview(property.id, property.shortId, property.title);
+  return true;
 }
 
 /**
@@ -705,11 +722,13 @@ export async function publishAfterEditingComplete(
   // какой-то покупатель (docs/auto-match-alert-plan-31-08-2026.md). Fire-and-forget
   // и до попытки синхронизации с сайтом: отказ сайта — отдельная проблема, агент
   // клиента про подходящий объект узнать не должен ждать её починки.
+  if (withRelations.status !== "AVAILABLE" || withRelations.deletedAt || withRelations.offSite) return { updated: withRelations };
   void notifyWaitingBuyersOfNewProperty(withRelations).catch((err) =>
     console.error("[автоподбор] объект вышел из конвейера:", err instanceof Error ? err.message : err)
   );
 
   const result = await syncPropertiesToSite([withRelations], "publish");
+  const updated = await prisma.property.findUniqueOrThrow({ where: { id: property.id } });
   if (!result.ok || result.results.some((r) => !r.ok)) {
     // Статус в CRM уже сменился — откатывать его не нужно (объект честно готов,
     // просто ждёт публикации): ответственный видит явную ошибку сайта и повторяет
@@ -738,9 +757,8 @@ export async function publishAfterEditingComplete(
       tag: `publish-failed-${property.id}`,
       recipientPermission: "properties.moderate",
     });
-    return { updated: withRelations, siteSyncError: problem ?? "Сайт недоступен" };
+    return { updated, siteSyncError: problem ?? "Сайт недоступен" };
   }
 
-  const published = await prisma.property.update({ where: { id: property.id }, data: { publishedOnSite: true } });
-  return { updated: published };
+  return { updated };
 }

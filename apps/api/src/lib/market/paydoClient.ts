@@ -166,11 +166,15 @@ export class PaydoClient {
           advertisements?: { advertisements?: unknown[]; cursor?: string | null; has_more?: boolean };
         };
         const block = json.advertisements;
+        if (!block || !Array.isArray(block.advertisements) || typeof block.has_more !== "boolean") {
+          this.lastFailure = { status: res.status, kind: "bad_json" };
+          return null;
+        }
         this.lastFailure = null;
         return {
-          advertisements: Array.isArray(block?.advertisements) ? block.advertisements : [],
-          cursor: block?.cursor ?? null,
-          hasMore: Boolean(block?.has_more),
+          advertisements: block.advertisements,
+          cursor: typeof block.cursor === "string" ? block.cursor : null,
+          hasMore: block.has_more,
         };
       } catch (err) {
         if (err instanceof PaydoBlockedError) throw err;

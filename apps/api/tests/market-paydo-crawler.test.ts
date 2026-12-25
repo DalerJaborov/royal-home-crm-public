@@ -13,6 +13,13 @@ function client(page: (n: number) => Page): PaydoClient {
 const more = (n: number): Page => ({ advertisements: [{}], cursor: `c${n}`, hasMore: true });
 
 describe("обход раздела Paydo: полный или нет", () => {
+  it("hasMore без следующего курсора обрывает раздел", async () => {
+    for (const cursor of [null, "same"]) {
+      const result = await crawlPaydoSection(client(() => ({ advertisements: [{}], cursor, hasMore: true })), SECTION, { maxPages: 3 });
+      expect(result).toMatchObject({ complete: false, stopReason: "invalid_cursor" });
+    }
+  });
+
   it("дочитан до hasMore=false — полный", async () => {
     const result = await crawlPaydoSection(client((n) => (n < 3 ? more(n) : { advertisements: [{}], cursor: null, hasMore: false })), SECTION);
     expect(result).toMatchObject({ complete: true, pagesFetched: 3 });
@@ -35,7 +42,7 @@ describe("обход раздела Paydo: полный или нет", () => {
   });
 
   it("последняя страница ровно на пределе страниц — всё равно полный", async () => {
-    const result = await crawlPaydoSection(client((n) => ({ advertisements: [{}], cursor: n < 3 ? "c" : null, hasMore: n < 3 })), SECTION, { maxPages: 3 });
+    const result = await crawlPaydoSection(client((n) => ({ advertisements: [{}], cursor: n < 3 ? `c${n}` : null, hasMore: n < 3 })), SECTION, { maxPages: 3 });
     expect(result).toMatchObject({ complete: true, pagesFetched: 3 });
   });
 });

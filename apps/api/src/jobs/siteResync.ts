@@ -14,7 +14,10 @@ import type { JobHandler } from "./registry.js";
  * Идемпотентность: досылка — upsert полного снимка объекта на стороне сайта,
  * повторный прогон шлёт то же самое.
  */
-const schema = z.object({ propertyId: z.string(), context: z.string() });
+const schema = z.object({
+  propertyId: z.string(), context: z.string(),
+  remove: z.object({ shortId: z.number(), siteListingId: z.number().nullable() }).optional(),
+});
 
 export const siteResyncJob: JobHandler<z.infer<typeof schema>> = {
   type: "site-resync",
@@ -23,7 +26,7 @@ export const siteResyncJob: JobHandler<z.infer<typeof schema>> = {
   // Сайт на том же VPS: отказ — это либо его деплой (минуты), либо настоящая
   // поломка. 2м → 4м → 8м → 16м.
   backoff: (attempt) => Math.min(2 ** attempt, 16) * 60_000,
-  run: (payload) => runSiteResyncAttempt(payload.propertyId, payload.context),
+  run: (payload) => runSiteResyncAttempt(payload.propertyId, payload.context, payload.remove),
   async onGiveUp(payload) {
     await logSystemError(
       "site-sync",

@@ -219,6 +219,25 @@ describe("GET /api/v1/l/:token (публичный, без авторизаци�
     expect(res.status).toBe(404);
   });
 
+  it("после передачи покупателя ссылка ведёт к новому отправителю", async () => {
+    const { getOrCreatePropertyShareLinks, getOrCreatePropertyShareLink } = await import("../src/lib/propertyShareLink.js");
+    const p = await makeProperty({ offSite: true });
+    const links = (createdByAgentId: string) => getOrCreatePropertyShareLinks(prisma, { propertyIds: [p.id], clientId, createdByAgentId });
+    const preview = (await links(agentId)).get(p.id)!;
+    await prisma.client.update({ where: { id: clientId }, data: { assignedAgentId: otherAgentId } });
+    try {
+      const sent = (await links(otherAgentId)).get(p.id)!;
+      expect(sent.token).not.toBe(preview.token);
+      const other = await prisma.agent.findUniqueOrThrow({ where: { id: otherAgentId } });
+      const page = await request(app).get(`/api/v1/l/${sent.token}`);
+      expect(page.body.agent.phone).toBe(other.phone);
+      const original = await getOrCreatePropertyShareLink(prisma, { propertyId: p.id, clientId, createdByAgentId: agentId });
+      expect(original.token).toBe(preview.token);
+    } finally {
+      await prisma.client.update({ where: { id: clientId }, data: { assignedAgentId: agentId } });
+    }
+  });
+
   it("отдаёт урезанный набор полей и НИКОГДА ownerContact/документы/id агентов — и ставит viewedAt только на первый просмотр", async () => {
     const p = await makeProperty();
     const created = await request(app)

@@ -4,6 +4,12 @@ import { isPrivateOperation } from "./investigationOperations.js";
 
 const SITE_RESYNC_MAX_ATTEMPTS = 5;
 
+export function enqueueLateSiteRemoval(tx: TxClient, property: { id: string; shortId: number; siteListingId: number | null }) {
+  return enqueueSiteResyncInTransaction(tx, property.id, "Снятие после запоздалой публикации", {
+    shortId: property.shortId, siteListingId: property.siteListingId,
+  });
+}
+
 /**
  * A property has one active site job. A write replaces the desired revision,
  * leaving an in-flight lease alone so the worker can hand off to its successor.
@@ -12,17 +18,19 @@ export async function enqueueSiteResyncInTransaction(
   tx: TxClient,
   propertyId: string,
   context: string,
+  remove?: { shortId: number; siteListingId: number | null },
 ): Promise<void> {
   const revision = randomUUID();
   const payload = JSON.stringify({
     propertyId,
     context,
     revision,
+    remove,
     ...(isPrivateOperation() ? { investigationOnly: true } : {}),
   });
   await tx.$executeRaw`
     INSERT INTO "BackgroundJob" (id, type, payload, "dedupeKey", "maxAttempts", "updatedAt")
-    VALUES (${revision}, 'site-resync', ${payload}::jsonb, ${`site-resync:${propertyId}`}, ${SITE_RESYNC_MAX_ATTEMPTS}, now())
+    VALUES (${revision}, 'site-resync', ${payload}::jsonb, ${`${remove ? "site-remove" : "site-resync"}:${propertyId}`}, ${SITE_RESYNC_MAX_ATTEMPTS}, now())
     ON CONFLICT ("dedupeKey") DO UPDATE
     SET payload = CASE WHEN "BackgroundJob".payload->>'investigationOnly' = 'true'
                        THEN EXCLUDED.payload || '{"investigationOnly":true}'::jsonb

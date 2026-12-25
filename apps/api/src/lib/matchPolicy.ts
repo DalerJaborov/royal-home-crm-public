@@ -17,6 +17,33 @@ import { prisma } from "../db.js";
 import { MATCH_MIN_CANDIDATES, MATCH_PRICE_DROP_RENOTIFY_PCT, MATCH_RADIUS_MAX_MULTIPLIER } from "./settingsConstants.js";
 import { toTjs } from "./money.js";
 
+export interface MatchPage {
+  orderBy: [{ createdAt: "asc" | "desc" }, { id: "asc" | "desc" }];
+  take: number;
+  cursor?: { id: string };
+  skip?: number;
+}
+
+// 25.12.2026 — одинаковое время создания разбираем по id.
+export async function* matchPages<T extends { id: string }>(
+  size: number,
+  direction: "asc" | "desc",
+  fetchPage: (page: MatchPage) => PromiseLike<T[]>,
+) {
+  let cursor: { id: string } | undefined;
+  for (;;) {
+    const rows: T[] = await fetchPage({
+      orderBy: [{ createdAt: direction }, { id: direction }],
+      take: size,
+      ...(cursor ? { cursor, skip: 1 } : {}),
+    });
+    if (!rows.length) return;
+    yield rows;
+    if (rows.length < size) return;
+    cursor = { id: rows[rows.length - 1].id };
+  }
+}
+
 export interface MatchPolicy {
   /** Общий рубильник автопуша «новый объект подошёл ждущему покупателю». Список «Кому
    *  подойдёт» и счётчик спроса тумблер не касается — это ручной просмотр, не рассылка. */

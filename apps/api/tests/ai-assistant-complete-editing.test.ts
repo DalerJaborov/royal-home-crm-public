@@ -12,14 +12,18 @@ import { MIN_PROPERTY_PHOTOS, type PermissionId } from "@royal-home/shared";
  * отправка на сайт (`syncPropertiesToSite`, сеть): по умолчанию «сайт принял», в одном тесте — отказал.
  */
 
-const { syncPropertiesToSite } = vi.hoisted(() => ({
-  syncPropertiesToSite: vi.fn(async (..._args: unknown[]): Promise<unknown> => ({ ok: true, results: [{ externalId: "x", ok: true }] })),
-}));
-
-vi.mock("../src/lib/siteSync.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../src/lib/siteSync.js")>()),
-  syncPropertiesToSite,
-}));
+vi.stubEnv("SITE_SYNC_URL", "https://site.invalid/api");
+vi.stubEnv("SITE_SYNC_API_KEY", "test-site-key");
+vi.stubEnv("CRM_PUBLIC_URL", "https://crm.invalid");
+vi.stubGlobal("fetch", async (_url: string, init: { body: string }) => {
+  const { items } = JSON.parse(init.body) as { items: { externalId: string }[] };
+  return Response.json({ results: items.map(({ externalId }) => ({ externalId, ok: true })) });
+});
+vi.mock("../src/lib/siteSync.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/lib/siteSync.js")>();
+  return { ...actual, syncPropertiesToSite: vi.fn(actual.syncPropertiesToSite) };
+});
+const syncPropertiesToSite = vi.mocked((await import("../src/lib/siteSync.js")).syncPropertiesToSite);
 
 const { prisma } = await import("../src/db.js");
 await import("../src/ai/assistant/tools/index.js");
@@ -120,6 +124,8 @@ beforeEach(() => {
 });
 
 afterAll(async () => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   await prisma.propertyChangeRequest.deleteMany({ where: { propertyId: { in: propertyIds } } });
   await prisma.pendingDirectorAlert.deleteMany({ where: { tag: { in: propertyIds.map((id) => `publish-failed-${id}`) } } });
   await prisma.propertyPhoto.deleteMany({ where: { propertyId: { in: propertyIds } } });

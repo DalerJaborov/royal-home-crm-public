@@ -60,7 +60,7 @@ export function inNightFullCrawlWindow(at: Date = new Date()): boolean {
 let somonRunning = false;
 let paydoRunning = false;
 
-export type FullCrawlStop = CrawlStop | "paydo_blocked" | "paydo_failed" | "too_small" | "lock_lost";
+export type FullCrawlStop = "save_failed" | CrawlStop | "paydo_blocked" | "paydo_failed" | "too_small" | "lock_lost";
 
 export interface SourceStats {
   saved: number;
@@ -144,6 +144,16 @@ class CrawlInterrupted extends Error {
   }
 }
 
+async function recordPage(stats: SourceStats, source: string, listings: Parameters<typeof saveListings>[1]) {
+  const saved = await saveListings(source, listings);
+  stats.saved += saved.created + saved.updated;
+  if (saved.failed && stats.complete) {
+    stats.complete = false;
+    stats.stopReason = "save_failed";
+    await logSystemError("api", `Полный обход ${source}: ошибка записи, исчезнувшие не помечены`, { dedupKey: `market-save-${source}` });
+  }
+}
+
 async function crawlSomon(shouldStop: () => boolean, options: FullCrawlOptions): Promise<SourceStats> {
   const stats: SourceStats = { saved: 0, pages: 0, complete: true, disappeared: 0 };
   const previous = await previousScopeCount(SOMON_SOURCE);
@@ -153,8 +163,7 @@ async function crawlSomon(shouldStop: () => boolean, options: FullCrawlOptions):
       shouldStop,
       pause: options.pause,
       onPage: async (listings) => {
-        const s = await saveListings(SOMON_SOURCE, listings);
-        stats.saved += s.created + s.updated;
+        await recordPage(stats, SOMON_SOURCE, listings);
         for (const l of listings) seen.add(l.sourceId);
       },
     });
@@ -186,8 +195,7 @@ async function crawlPaydoFull(shouldStop: () => boolean, lock: CrawlLock, option
         onPage: async (listings) => {
           if (lock.isLost()) throw new CrawlInterrupted("lock_lost");
           if (shouldStop()) throw new CrawlInterrupted("deadline");
-          const s = await saveListings(PAYDO_SOURCE, listings);
-          stats.saved += s.created + s.updated;
+          await recordPage(stats, PAYDO_SOURCE, listings);
           for (const l of listings) seen.add(l.sourceId);
         },
       });

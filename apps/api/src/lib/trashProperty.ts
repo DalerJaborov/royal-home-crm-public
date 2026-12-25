@@ -2,6 +2,7 @@ import type { BulkTrashItemResult, PropertyRemovalInput } from "@royal-home/shar
 import { recordPropertyRemoval } from "./propertyRemovalEvidence.js";
 import { recomputeSellerCardState } from "./sellerCardState.js";
 import { prisma, type TxClient } from "../db.js";
+import { enqueueLateSiteRemoval } from "./siteResyncQueue.js";
 import { syncPropertiesToSite, type SyncableProperty } from "./siteSync.js";
 import { logSystemError } from "./systemError.js";
 import { revokePropertyShareLinks } from "./propertyShareLink.js";
@@ -235,10 +236,14 @@ export async function trashProperties(propertyIds: string[], byAgentId: string, 
     // не трогаем — «Восстановить» и раньше не возвращало объект на сайт само
     // (см. POST /:id/restore), решение о повторной публикации принимают отдельно.
     if (okIds.length > 0) {
-      await tx.property.updateMany({
+      const trashed = await tx.property.updateManyAndReturn({
         where: { id: { in: okIds }, deletedAt: null },
         data: { deletedAt: new Date(), deletedById: byAgentId },
+        select: { id: true, shortId: true, siteListingId: true, publishedOnSite: true },
       });
+      for (const p of trashed) {
+        if (p.publishedOnSite && !byId.get(p.id)?.publishedOnSite) await enqueueLateSiteRemoval(tx, p);
+      }
       for (const propertyId of okIds) await recordPropertyRemoval(tx, { ...removal, propertyId, actorId: byAgentId, operation: "trash" });
     }
   });

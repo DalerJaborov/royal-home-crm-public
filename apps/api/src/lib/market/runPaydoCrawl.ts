@@ -19,6 +19,7 @@ async function main(): Promise<void> {
   let created = 0;
   let updated = 0;
   let priceChanges = 0;
+  let failed = 0;
   const results: PaydoCrawlResult[] = [];
 
   // Тот же замок, что у недельного обхода и ручного обхода Somon: вдвоём они не пойдут.
@@ -31,6 +32,7 @@ async function main(): Promise<void> {
           maxPages,
           onPage: async (listings, page) => {
             const stats = await saveListings(PAYDO_SOURCE, listings);
+            failed += stats.failed;
             created += stats.created;
             updated += stats.updated;
             priceChanges += stats.priceChanges;
@@ -62,7 +64,7 @@ async function main(): Promise<void> {
 
   // «Исчезло» помечаем только после полного обхода ВСЕХ разделов (аргумент «разделов» меньше
   // каталога, обрыв, 0 страниц — всё это неполный обход) и только тех, кого не видели дольше порога.
-  const complete = paydoRunComplete(sections.length, results);
+  const complete = failed === 0 && paydoRunComplete(sections.length, results);
   const gone = complete ? await markDisappeared(PAYDO_SOURCE, PAYDO_DISAPPEAR_AFTER_HOURS) : 0;
   const minutes = Math.round((Date.now() - started) / 60000);
   console.log(`

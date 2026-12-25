@@ -329,7 +329,7 @@ describe("своя рубрика — или ничего (12.11.2026: обща�
   it("парсер лидов: чужой список в каталог не пишется, но и не молчит — запись в журнал", async () => {
     const feed = somonListPageHtml([{ id: 1, rubricId: RUBRIC_FOREIGN }], { pageRubricId: null, links: 9326 });
     const stats = await saveSomonPageHtml(feed);
-    expect(stats).toEqual({ created: 0, updated: 0, priceChanges: 0, skipped: 0 });
+    expect(stats).toEqual({ created: 0, updated: 0, priceChanges: 0, skipped: 0, failed: 0 });
     expect(mocks.logError).toHaveBeenCalledTimes(1);
     expect((mocks.logError.mock.calls[0][2] as { dedupKey: string }).dedupKey).toBe("somon-market-ingest-wrong-scope-216");
   });

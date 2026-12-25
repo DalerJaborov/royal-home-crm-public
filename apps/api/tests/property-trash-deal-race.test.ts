@@ -106,6 +106,55 @@ afterAll(async () => {
 });
 
 describe("Корзина против параллельного POST /deals", () => {
+  it("публикация между чтением и Корзиной ставит снятие в очередь", async () => {
+    const first = await makeProperty(true);
+    const late = await makeProperty(false);
+    siteHook.run = async () => {
+      await prisma.property.update({ where: { id: late.id }, data: { publishedOnSite: true } });
+    };
+    const where = { dedupeKey: `site-remove:${late.id}` };
+    try {
+      await trashProperties([first.id, late.id], directorId);
+      expect(await prisma.backgroundJob.findUnique({ where })).toMatchObject({ type: "site-resync", status: "PENDING" });
+    } finally {
+      await prisma.backgroundJob.deleteMany({ where });
+    }
+  });
+
+  it.each(["AVAILABLE", "RESERVED"] as const)("снятие без версии не затирает резерв после проверки (%s)", async status => {
+    const property = await makeProperty(false);
+    await prisma.property.update({ where: { id: property.id }, data: { status, assignedAgentId: agentId, intakeAgentId: agentId } });
+    const client = await makeClient();
+    const guards = await import("../src/lib/propertyStatusChange.js");
+    const check = guards.propertyStatusChangeBlock;
+    vi.spyOn(guards, "propertyStatusChangeBlock").mockImplementationOnce(async (...args) => {
+      const block = await check(...args);
+      const deal = await postDeal(client.id, property.id);
+      if (deal.status === 201) dealIds.push(deal.body.id);
+      expect(deal.status).toBe(201);
+      return block;
+    });
+    const res = await request(app).patch(`/api/v1/properties/${property.id}`)
+      .set("Authorization", `Bearer ${token}`).send({ status: "WITHDRAWN" });
+    expect(res.status).toBe(409);
+    expect(await liveDeals(property.id)).toBe(1);
+    expect((await prisma.property.findUniqueOrThrow({ where: { id: property.id } })).status).toBe("RESERVED");
+  });
+
+  it("ночная сверка не снимает резерв, если сделка появилась после чтения", async () => {
+    const { refreshPropertyStatus } = await import("../src/lib/propertyAutoStatus.js");
+    const property = await makeProperty(false);
+    const client = await makeClient();
+    const deal = await postDeal(client.id, property.id);
+    expect(deal.status).toBe(201);
+    dealIds.push(deal.body.id);
+    const where = { id: property.id };
+    await prisma.property.update({ where, data: { reservedAt: new Date(0) } });
+    vi.spyOn(prisma.deal, "findMany").mockResolvedValueOnce([]);
+    expect(await refreshPropertyStatus(property.id)).toBeNull();
+    expect((await prisma.property.findUniqueOrThrow({ where })).status).toBe("RESERVED");
+  });
+
   it("сделку завели, пока объект снимался с сайта: в Корзину не уходит, ответ 409, сделка жива", async () => {
     const property = await makeProperty(true);
     const client = await makeClient();

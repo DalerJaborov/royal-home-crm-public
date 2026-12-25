@@ -303,7 +303,7 @@ export async function saveSomonPageHtml(html: string, section: CrawlSection = AP
     await logSystemError("api", `Somon: страница «${section.label}» из парсера лидов — чужой список (рубрика страницы ${page.pageRubricId ?? "нет"}), в каталог не записана`, {
       dedupKey: `somon-market-ingest-wrong-scope-${section.pageRubricId}`,
     });
-    return { created: 0, updated: 0, priceChanges: 0, skipped: 0 };
+    return { created: 0, updated: 0, priceChanges: 0, skipped: 0, failed: 0 };
   }
   await reportForeign(section, page.foreign);
   return saveListings(SOMON_SOURCE, page.listings);

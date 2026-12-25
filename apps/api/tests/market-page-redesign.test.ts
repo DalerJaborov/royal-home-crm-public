@@ -305,6 +305,16 @@ describe("POST /market/overpriced/:propertyId/price-review", () => {
     expect(sendPushToAgent).not.toHaveBeenCalled();
   });
 
+  it("после исправления площади просьба снизить цену не уходит", async () => {
+    const p = await makeProperty("area", { areaSqm: 50, price: estimate(60) });
+    resetOverpricedCache();
+    const list = await request(app).get("/api/v1/market/overpriced").set("Authorization", `Bearer ${directorToken}`);
+    expect(list.body.items).toContainEqual(expect.objectContaining({ propertyId: p.id, diffPercent: 20 }));
+    await prisma.property.update({ where: { id: p.id }, data: { areaSqm: 60 } });
+    expect((await post(p.id)).status).toBe(409);
+    expect(sendPushToAgent).not.toHaveBeenCalled();
+  });
+
   it("цену снизили после расчёта списка (кэш ещё старый) — 409 «Цена уже в рынке», уведомления нет", async () => {
     resetOverpricedCache();
     const list = await request(app).get("/api/v1/market/overpriced").set("Authorization", `Bearer ${directorToken}`);
