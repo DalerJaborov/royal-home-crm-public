@@ -24,6 +24,8 @@
  *  - грубость и жалоба — одна спокойная фраза, сотрудник, дальше молчим (сотрудника зовём ТОЛЬКО здесь).
  * Ответ — не больше двух шагов (в каждой фразе одно предложение), вопрос — только у вопроса о роли.
  */
+import { budgetPhraseFromWords } from "../../lib/clientBudget.js";
+import { clientPlaceAnswer } from "../../lib/clientPlace.js";
 import { officeStreetAddress } from "../vacancyFacts.js";
 import { operatorCallbackTimeText, operatorPropertyFactsText, operatorWhereVar } from "./phrases.js";
 import {
@@ -115,6 +117,20 @@ const DETAIL_LABEL: Readonly<Record<OperatorDetailField, string>> = {
   rooms: "комнат", district: "район", budget: "сумма", area: "площадь", floor: "этаж", renovation: "ремонт", price: "цена", units: "объектов",
 };
 
+/**
+ * Деталь словами клиента, проверенная до записи в память бота (25.12.2026): «кучо?» («где?»), «фарке надора» («всё равно»)
+ * и «новостройка» районом не считаются. Правило места одно на CRM: lib/clientPlace.ts. null: клиент этого не назвал.
+ */
+function statedDetail(field: OperatorDetailField, value: string | null | undefined): string | null {
+  return field === "district" ? clientPlaceAnswer(value)?.slice(0, 80) ?? null : value || null;
+}
+
+/** Деталь для заметки агенту. Место проверяем и здесь: в разговорах, начатых до правки, в памяти лежит «кучо». */
+function noteDetail(field: OperatorDetailField, value: string | null): string | null {
+  const stated = statedDetail(field, value);
+  return stated && field === "budget" ? budgetPhraseFromWords(stated)?.text ?? stated : stated;
+}
+
 /** Заметка агенту (по-русски, это не текст клиенту): роль, детали, пожелания, слова клиента. */
 export function operatorLeadNote(s: OperatorState, u: Understanding, ctx: OperatorContext): string {
   const parts: string[] = [];
@@ -124,7 +140,10 @@ export function operatorLeadNote(s: OperatorState, u: Understanding, ctx: Operat
   else if (s.role === "buyer_property") parts.push(shortId ? `Интересует объект №${shortId}` : "Спрашивал объект с рекламы, объект не определён");
   else if (s.role === "buyer") parts.push("Ищет недвижимость");
   else parts.push("Цель не названа, уточнить: покупка или продажа");
-  const details = OPERATOR_DETAIL_FIELDS.flatMap(field => s.details[field] ? [`${DETAIL_LABEL[field]}: ${s.details[field]}`] : []);
+  const details = OPERATOR_DETAIL_FIELDS.flatMap(field => {
+    const value = noteDetail(field, s.details[field]);
+    return value ? [`${DETAIL_LABEL[field]}: ${value}`] : [];
+  });
   if (details.length) parts.push(details.join("; "));
   if (s.outOfArea) parts.push(`Объект не в Душанбе${s.place ? `: ${s.place}` : ""}`);
   if (s.flags.roleChangedFrom) parts.push(`Роль изменилась: сначала ${s.flags.roleChangedFrom === "seller" ? "продавал" : "покупал"}, теперь ${leadRole(s.role) === "seller" ? "продаёт" : "покупает"}`);
@@ -790,7 +809,7 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
     if (from && to && from !== to) s.flags.roleChangedFrom = from;
     switchRole(s, candidate);
   }
-  for (const field of OPERATOR_DETAIL_FIELDS) { const value = u.details[field]; if (value) s.details[field] = value; }
+  for (const field of OPERATOR_DETAIL_FIELDS) { const value = statedDetail(field, u.details[field]); if (value) s.details[field] = value; }
   // Названное в вопросе к каталогу («есть за 400 000?», «барои 400 000», «2-комнатная в Сино?») — тоже детали: второй раз не
   // спрашиваем (ревью #653, п.3: бот назвал вариант и тут же просил «район, сколько комнат и бюджет»).
   if (u.catalogQuery && u.role !== "seller" && s.role !== "seller") {
@@ -1168,8 +1187,8 @@ function referLead(s: OperatorState, u: Understanding): Extract<OperatorAction, 
 export function catalogQueryDetails(q: OperatorCatalogQuery): Partial<Record<OperatorDetailField, string>> {
   const out: Partial<Record<OperatorDetailField, string>> = {};
   if (q.rooms) out.rooms = String(q.rooms);
-  const place = q.districtName ?? q.placeText;
-  if (place) out.district = place.slice(0, 80);
+  const place = statedDetail("district", q.districtName) ?? statedDetail("district", q.placeText);
+  if (place) out.district = place;
   const range = (min?: number | null, max?: number | null) => [min, max].filter(Boolean).join("-");
   if (q.budgetMinTjs || q.budgetMaxTjs) out.budget = `${range(q.budgetMinTjs, q.budgetMaxTjs)} TJS`;
   else if (q.budgetMinUsd || q.budgetMaxUsd) out.budget = `${range(q.budgetMinUsd, q.budgetMaxUsd)} USD`;
