@@ -125,13 +125,13 @@ describe("учебный режим внутри транзакции", () => {
   async function appointedElsewhere(age: number): Promise<string> {
     invalidateTrainingScopeCache();
     await prisma.client.count({ where: { phone: "нет" } });
-    const a = await prisma.agent.create({ data: { fullName: "Свежий стажёр", phone: `+99293${fresh.length}4${runId.slice(-5)}`, role: "AGENT", passwordHash: "x", isTrainee: true } });
+    const a = await prisma.agent.create({ data: { fullName: "Свежий стажёр", phone: `+99292${fresh.length}4${runId.slice(-5)}`, role: "AGENT", passwordHash: "x", isTrainee: true } });
     fresh.push(a.id);
     shift += age;
     return a.id;
   }
   const assignInTx = (agent: string) => prisma.$transaction(async (tx) => {
-    const c = await tx.client.create({ data: { fullName: "Живой клиент", phone: `+99293${clientIds.length % 10}5${String(realNow()).slice(-5)}`, source: "PHONE_CALL", assignedAgentId: agent } });
+    const c = await tx.client.create({ data: { fullName: "Живой клиент", phone: `+99292${clientIds.length % 10}5${String(realNow()).slice(-5)}`, source: "PHONE_CALL", assignedAgentId: agent } });
     clientIds.push(c.id);
     return c.assignedAgentId;
   });
