@@ -88,7 +88,7 @@ type PropertyTx = Pick<typeof prisma, "property">;
  * клиента сторожится тестом assigned-agent-single-writer, и прямой Client.update
  * рядом с `...data` объекта он справедливо считает дырой.
  *
- * Номер должен быть уже под замком (lockClientPhones, первым в транзакции). false — его успели
+ * Номер должен быть уже под замком (withClientPhones). false — его успели
  * записать другой карточке: ничего не изменено, вызывающий отказывает.
  */
 export async function applySellerPhoneFix(

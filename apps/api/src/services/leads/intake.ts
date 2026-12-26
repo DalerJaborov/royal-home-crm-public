@@ -8,8 +8,8 @@ import { reactivationResetData } from "../../lib/clientLifecycle.js";
 import { logTimeline } from "../../lib/timeline.js";
 import { noticeInterestInOtherAgentProperty } from "../../lib/propertyInterestNotice.js";
 import { matchesUniqueConstraint } from "../../lib/prismaUniqueConflict.js";
-import { appendFreeExtraPhones, dedupePhones, findPhoneOwners, lockClientPhones, pickFreeExtraPhones } from "../../lib/clientPhones.js";
-import { findClientByPhoneDigits } from "../../lib/whatsappPhone.js";
+import { appendFreeExtraPhones, dedupePhones, findPhoneOwners, freeWhatsAppPhone, pickFreeExtraPhones, withClientPhones } from "../../lib/clientPhones.js";
+import { findClientByPhoneDigits, rememberWhatsAppPhone } from "../../lib/whatsappPhone.js";
 import { dushanbeWallClock } from "../../lib/dushanbeTime.js";
 import { type ClientSource, type ClientKind } from "@royal-home/shared";
 import { sendPushToAgent, sendPushToAgents, closeLeadPushNotification } from "../../push.js";
@@ -429,7 +429,6 @@ async function resumeExistingChannelLead(
 const CONTACT_ENRICH_KEYS = [
   "telegramChatId",
   "telegramUsername",
-  "whatsappPhone",
   "socialUsername",
   "socialChannel",
   "returnedAt",
@@ -651,7 +650,10 @@ async function resumeExistingChannelLeadInner(
      * она идёт по порядку. Области нет (не должно быть) — шлём, как раньше.
      */
     let offerPushQueued = false;
-    const revived = await prisma.$transaction(async (tx) => {
+    // Номеров эта запись не пишет (они ниже, своей дверью) — отсюда только срок ожидания и повтор: карточку в эту минуту
+    // может держать объединение, а заявка вернувшегося клиента теряться не должна (26.12.2026).
+    const revived = await withClientPhones([], async (tx) => {
+      offerPushQueued = false;
       const restored = await tx.client.update({
         where: { id: existing.id },
         data: {
@@ -697,7 +699,6 @@ async function resumeExistingChannelLeadInner(
           ...(input.telegramChatId && !existing.telegramChatId
             ? { telegramChatId: input.telegramChatId, telegramUsername: input.telegramUsername }
             : {}),
-          ...(whatsappPhoneFromStaff && !existing.whatsappPhone ? { whatsappPhone: whatsappPhoneFromStaff } : {}),
           ...(input.socialUsername && !existing.socialUsername
             ? { socialUsername: input.socialUsername, socialChannel: input.socialChannel }
             : {}),
@@ -775,6 +776,7 @@ async function resumeExistingChannelLeadInner(
     });
     // Номера, названные при повторном обращении, — тоже к делу: карточка воскресает целиком, со всеми способами
     // узнать этого человека. После возврата, не внутри: замок номера берётся раньше замка карточки.
+    if (whatsappPhoneFromStaff) await rememberWhatsAppPhone(revived.id, whatsappPhoneFromStaff);
     await rememberNamedExtraPhones(revived.id, namedExtraPhones);
     // Причина назначения (свой объект, пост) — в карточку, как у новой заявки (B5).
     if (assignedAgentId && revivedQueueAssignment) {
@@ -804,7 +806,6 @@ async function resumeExistingChannelLeadInner(
     enrich.telegramChatId = input.telegramChatId;
     enrich.telegramUsername = input.telegramUsername;
   }
-  if (whatsappPhoneFromStaff && !existing.whatsappPhone) enrich.whatsappPhone = whatsappPhoneFromStaff;
   // Ник — тоже дозаполняем, не перетираем: если карточка уже открыта админом с
   // одним ником, второе обращение из другой сети не должно тихо стереть первый.
   if (input.socialUsername && !existing.socialUsername) {
@@ -814,8 +815,10 @@ async function resumeExistingChannelLeadInner(
   /**
    * Запасные номера ДОПИСЫВАЕМ, а не перетираем: клиент называет их по одному в
    * разных сообщениях, и второй заход не должен стирать то, что дал первый (и уж
-   * тем более то, что вписал агент руками).
+   * тем более то, что вписал агент руками). Номер WhatsApp — той же дверью и до них: в карточку он встаёт, только если
+   * поле пустое и номер ничей (26.12.2026).
    */
+  if (whatsappPhoneFromStaff) await rememberWhatsAppPhone(existing.id, whatsappPhoneFromStaff);
   await rememberNamedExtraPhones(existing.id, namedExtraPhones);
   const kindChange = kindChangeUpdate(existing, input);
   /**
@@ -1439,15 +1442,15 @@ class PhoneOwnerAppearedError extends Error {
 /**
  * КАРТОЧКА ИЗ КАНАЛА — ПОД ЗАМКОМ НОМЕРОВ (26.12.2026). Свободен ли номер, решается внутри той же транзакции, что и
  * запись: иначе один запасной номер записывался и сюда, и в карточку, которую в ту же секунду правит агент. Занятые
- * запасные молча пропускаются: заявка важнее.
+ * запасные и чужой номер WhatsApp молча пропускаются: заявка важнее.
  */
 async function createChannelLeadCard(input: ChannelLeadInput, kind: ClientKind, includeCriteria: boolean): Promise<Client> {
-  return prisma.$transaction(async (tx) => {
-    await lockClientPhones(tx, [input.phone, input.whatsappPhone, ...(input.extraPhones ?? [])]);
+  return withClientPhones([input.phone, input.whatsappPhone, ...(input.extraPhones ?? [])], async (tx) => {
     const [owner] = await findPhoneOwners([input.phone], { limit: 1, db: tx });
     if (owner) throw new PhoneOwnerAppearedError(owner.id);
     const extraPhones = await pickFreeExtraPhones(input.extraPhones ?? [], { phone: input.phone, whatsappPhone: input.whatsappPhone, db: tx });
-    return tx.client.create({ data: channelLeadCreateData(input, kind, extraPhones, includeCriteria) });
+    const whatsappPhone = (await freeWhatsAppPhone(tx, input.whatsappPhone)) ?? undefined;
+    return tx.client.create({ data: channelLeadCreateData({ ...input, whatsappPhone }, kind, extraPhones, includeCriteria) });
   });
 }
 

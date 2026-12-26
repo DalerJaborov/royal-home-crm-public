@@ -630,7 +630,7 @@ async function loadTranscript(interactionId: string): Promise<string | null> {
 async function ensureCardByPhone(phone: string, callSource: string | undefined): Promise<string | null> {
   const settings = await loadIncomingSettings();
   if (!settings.autoCreateClient) return null;
-  return createClientForCall(phone, callSource);
+  return (await createClientForCall(phone, callSource))?.id ?? null;
 }
 
 /**

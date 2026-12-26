@@ -68,6 +68,8 @@ const executor: AssistantActionExecutor<Args> = {
     }
     return { ...parsed.data, phone: `+${fullPhoneIdentity(phone)}` };
   },
+  // Номер ждёт того же, что withClientPhones: объединение карточек держит строку клиента до 30 секунд (26.12.2026).
+  transactionTimeoutMs: 30_000,
   async authorize(_args, actionActor, action) {
     const { actor } = await loadToolActor(actionActor, prisma);
     if (action.status !== "EXECUTED") return;

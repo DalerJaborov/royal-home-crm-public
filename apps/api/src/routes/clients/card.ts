@@ -57,7 +57,7 @@ import { checkManualAssignTarget } from "../../lib/manualAssignTarget.js";
 import { CLIENT_PHONE_MASK_CHAR } from "@royal-home/shared";
 import { computeHiddenReason, foreignWriteDenied, normalizePhone, phoneOwnershipError, presentClient, restoreMaskedNotes } from "./shared.js";
 import { findFuzzyDuplicateCandidate } from "../../lib/duplicateReview.js";
-import { clientPhoneTailsMatch, findPhoneOwners, lockClientPhones, phoneTail } from "../../lib/clientPhones.js";
+import { clientPhoneTailsMatch, findPhoneOwners, phoneTail, withClientPhones } from "../../lib/clientPhones.js";
 import { dealTextPhoneSafe } from "../../lib/clientPhone.js";
 import { clientPhoneSelectionTokens } from "../../lib/clientPhoneSelection.js";
 import { presentExtraPhoneOrigins } from "../../lib/clientPhoneOrigins.js";
@@ -919,6 +919,8 @@ function duplicateHint(
 
 /** Номер заняли, пока шли проверки: транзакция записи откатывается, человеку — 409 с этим текстом. */
 class PhoneOwnedError extends Error {}
+/** Мест поиска больше предела: запись откатывается, человеку — 400 с этим текстом. */
+class DesiredPlacesLimitError extends Error {}
 
 cardRouter.post("/", requireAuth, async (req, res) => {
   const parsed = clientCreateSchema.safeParse(req.body);
@@ -1060,9 +1062,8 @@ cardRouter.post("/", requireAuth, async (req, res) => {
   // Раздел M (03.09.2026, §M): та же отметка, что в services/leads/intake.ts —
   // без неё первый переход этой карточки в продавца не смог бы отличить «поля
   // устарели» от «поля никогда не заполняли».
-  const client = await prisma.$transaction(async (tx) => {
-    // Проверки выше шли без замка: пока они шли, номер мог занять другой сотрудник, звонок или заявка (26.12.2026).
-    await lockClientPhones(tx, [data.phone, ...(data.extraPhones ?? [])]);
+  // Проверки выше шли без замка: пока они шли, номер мог занять другой сотрудник, звонок или заявка (26.12.2026).
+  const client = await withClientPhones([data.phone, ...(data.extraPhones ?? [])], async (tx) => {
     const [owner] = await findPhoneOwners([data.phone], { limit: 1, db: tx });
     if (owner && (!force || owner.phone === data.phone)) throw new PhoneOwnedError("Клиент с таким телефоном уже существует");
     const owned = await phoneOwnershipError(req, data, undefined, tx);
@@ -1279,12 +1280,6 @@ cardRouter.patch("/:id", requireAuth, async (req, res) => {
   // раньше мог переставить владельца в обход всего этого (canAccessAssignedAgent
   // выше проверяет только clients.viewAll, не clients.assign).
   const { desiredPlaces, assignedAgentId: _ignoredAssignedAgentId, ...data } = parsed.data;
-  // Больше пяти мест бывает только после объединения карточек (26.12.2026): такой список можно сохранить и сократить,
-  // а добавить к нему новое место — нет.
-  if (desiredPlaces && desiredPlaces.length > MAX_DESIRED_PLACES &&
-      desiredPlaces.length > (await prisma.clientDesiredPlace.count({ where: { clientId: existing.id } }))) {
-    return res.status(400).json({ error: `Мест поиска не больше ${MAX_DESIRED_PLACES}. Уберите лишние и добавьте новое` });
-  }
   {
     // Та же проверка, что и на создании, но с исключением САМОЙ карточки: иначе
     // сохранение без единой правки падало бы на собственных же номерах.
@@ -1296,11 +1291,10 @@ cardRouter.patch("/:id", requireAuth, async (req, res) => {
     if (staffError) return res.status(409).json({ error: staffError, code: STAFF_PHONE_ERROR_CODE });
   }
 
-  const updated = await prisma.$transaction(async (tx) => {
-    // Номера — под замком до строки карточки, и владелец проверяется ещё раз уже под ним (26.12.2026): две
-    // одновременные правки разных карточек проходили проверку выше и записывали один номер обеим.
+  // Номера — под замком до строки карточки, и владелец проверяется ещё раз уже под ним (26.12.2026): две
+  // одновременные правки разных карточек проходили проверку выше и записывали один номер обеим.
+  const updated = await withClientPhones([data.phone, ...(data.extraPhones ?? [])], async (tx) => {
     if (data.phone || data.extraPhones?.length) {
-      await lockClientPhones(tx, [data.phone, ...(data.extraPhones ?? [])]);
       const owned = await phoneOwnershipError(req, data, existing.id, tx);
       if (owned) throw new PhoneOwnedError(owned);
     }
@@ -1325,6 +1319,12 @@ cardRouter.patch("/:id", requireAuth, async (req, res) => {
     // старые и вставить новые — в ОДНОЙ транзакции с самой карточкой ниже, иначе
     // карточка сохранится, а места — нет (или наоборот) при сбое между запросами.
     if (desiredPlaces !== undefined) {
+      // Больше пяти мест бывает только после объединения карточек (26.12.2026): такой список можно сохранить и
+      // сократить, а добавить к нему новое место — нет. Считаем здесь: строка карточки уже занята нашей записью.
+      if (desiredPlaces.length > MAX_DESIRED_PLACES &&
+          desiredPlaces.length > (await tx.clientDesiredPlace.count({ where: { clientId: existing.id } }))) {
+        throw new DesiredPlacesLimitError(`Мест поиска не больше ${MAX_DESIRED_PLACES}. Уберите лишние и добавьте новое`);
+      }
       await tx.clientDesiredPlace.deleteMany({ where: { clientId: existing.id } });
       if (desiredPlaces.length) {
         await tx.clientDesiredPlace.createMany({
@@ -1388,9 +1388,10 @@ cardRouter.patch("/:id", requireAuth, async (req, res) => {
       include: { desiredPlaces: { orderBy: { createdAt: "asc" } } },
     });
   }).catch((err: unknown) => {
-    if (err instanceof PhoneOwnedError) return err;
+    if (err instanceof PhoneOwnedError || err instanceof DesiredPlacesLimitError) return err;
     throw err;
   });
+  if (updated instanceof DesiredPlacesLimitError) return res.status(400).json({ error: updated.message });
   if (updated instanceof PhoneOwnedError) return res.status(409).json({ error: updated.message });
   if (!updated) return res.status(409).json(conflict);
 

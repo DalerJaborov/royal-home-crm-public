@@ -41,7 +41,7 @@ import { outgoingWhisper } from "../../lib/telephony/whisperSync.js";
 import { beginOrigination, endOrigination, hasLiveCall, trackCall } from "../../lib/telephony/callTracker.js";
 import { secondsUntilRedialAllowed } from "../../lib/telephony/agentNoPickupGuard.js";
 import { findClientByPhoneDigits } from "../../lib/whatsappPhone.js";
-import { cardHasPhone, findPhoneOwners, lockClientPhones, phoneTail } from "../../lib/clientPhones.js";
+import { cardHasPhone, findPhoneOwners, phoneTail, withClientPhones } from "../../lib/clientPhones.js";
 import { findStaffPhone, staffPhoneError, STAFF_PHONE_ERROR_CODE } from "../../lib/staffPhoneGuard.js";
 import { anyParams } from "../../lib/routeParams.js";
 import { originateLiveVoiceCallToClient } from "../../lib/telephony/liveVoiceBridge.js";
@@ -842,9 +842,8 @@ communicationsRouter.post("/dial", requireAuth, async (req, res) => {
     if (staffMatch) {
       return res.status(409).json({ error: staffPhoneError(staffMatch), code: STAFF_PHONE_ERROR_CODE });
     }
-    const created = await prisma.$transaction(async (tx) => {
-      // Под замком номера (26.12.2026): пока шли проверки, номер могли записать другой карточке.
-      await lockClientPhones(tx, [digits]);
+    // Под замком номера (26.12.2026): пока шли проверки, номер могли записать другой карточке.
+    const created = await withClientPhones([digits], async (tx) => {
       if ((await findPhoneOwners([digits], { limit: 1, db: tx })).length > 0) return null;
       return tx.client.create({
         data: {

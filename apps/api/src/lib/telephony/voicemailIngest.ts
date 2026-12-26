@@ -5,7 +5,7 @@ import { scheduleSellerFactsRefresh } from "../sellerFacts.js";
 import { transcribeAudio } from "../../ai/transcribe.js";
 import { translateTranscript } from "../../ai/translateTranscript.js";
 import { findClientByPhoneDigits } from "../whatsappPhone.js";
-import { findPhoneOwners, lockClientPhones } from "../clientPhones.js";
+import { findPhoneOwners, withClientPhones } from "../clientPhones.js";
 import { logSystemError } from "../systemError.js";
 import { logTimeline } from "../timeline.js";
 import { describeError } from "../describeError.js";
@@ -304,14 +304,13 @@ async function createVoicemailClient(
   defaultKind: string,
   /** `IncomingCall.source` звонка, к которому относится сообщение: из WhatsApp — карточка «из WhatsApp». */
   callSource: string | null = null
-): Promise<{ id: string; shortId: number; fullName: string; assignedAgentId: string | null } | null> {
+): Promise<{ id: string; shortId: number; fullName: string; assignedAgentId: string | null; created: boolean } | null> {
   try {
-    return await prisma.$transaction(async (tx) => {
-      // Расшифровка шла минуты: под замком номера смотрим, не занял ли его кто-то за это время (26.12.2026).
-      await lockClientPhones(tx, [vm.phone]);
+    // Расшифровка шла минуты: под замком номера смотрим, не занял ли его кто-то за это время (26.12.2026).
+    return await withClientPhones([vm.phone], async (tx) => {
       const [owner] = await findPhoneOwners([vm.phone], { limit: 1, db: tx });
-      if (owner) return { id: owner.id, shortId: owner.shortId, fullName: owner.fullName, assignedAgentId: owner.assignedAgentId };
-      return tx.client.create({
+      if (owner) return { id: owner.id, shortId: owner.shortId, fullName: owner.fullName, assignedAgentId: owner.assignedAgentId, created: false };
+      const card = await tx.client.create({
         data: {
           // МАСКА, А НЕ НОМЕР ЦЕЛИКОМ — то же правило, что у карточки по живому
           // звонку (lib/telephony/incomingCalls.ts, владелец 20.08.2026: номер не
@@ -326,6 +325,7 @@ async function createVoicemailClient(
         },
         select: { id: true, shortId: true, fullName: true, assignedAgentId: true },
       });
+      return { ...card, created: true };
     });
   } catch (err) {
     void logSystemError(
@@ -602,8 +602,9 @@ async function processVoicemail(config: RecordingFetchConfig, vm: VoicemailFile)
     );
   } else if (!client && settings.autoCreateClient) {
     if (transcript && transcript.trim().length >= MIN_TRANSCRIPT_FOR_CLIENT) {
-      client = await createVoicemailClient(vm, settings.defaultKind, await voicemailCallSource(vm));
-      created = client != null;
+      const card = await createVoicemailClient(vm, settings.defaultKind, await voicemailCallSource(vm));
+      client = card;
+      created = card?.created ?? false;
     } else {
       void logSystemError(
         "telephony",
@@ -613,7 +614,7 @@ async function processVoicemail(config: RecordingFetchConfig, vm: VoicemailFile)
     }
   }
 
-  const call = await linkIncomingCall(vm, client?.id ?? null);
+  const call = await linkIncomingCall(vm, client?.id ?? null, created);
 
   /**
    * Задача «перезвонить» в этой CRM — это nextAction на записи хронологии (та же
@@ -807,7 +808,9 @@ async function voicemailCallSource(vm: VoicemailFile): Promise<string | null> {
  */
 async function linkIncomingCall(
   vm: VoicemailFile,
-  clientId: string | null
+  clientId: string | null,
+  /** Карточку завело это сообщение. У найденной признак не ставим: по нему разбор переписывает поля и стирает заглушку. */
+  clientCreated: boolean
 ): Promise<{ id: string; interactionId: string | null; answeredByConsultant: boolean } | null> {
   /**
    * УЖЕ ПРИВЯЗАН ПРОШЛЫМ ПРОХОДОМ (03.10.2026). Проход, умерший после привязки, но
@@ -847,7 +850,7 @@ async function linkIncomingCall(
         endedAt: vm.recordedAt,
         answered: false,
         clientId,
-        autoCreatedClient: !!clientId,
+        autoCreatedClient: clientCreated,
         voicemailFile: vm.name,
       },
       select: { id: true, interactionId: true, answeredByConsultant: true },

@@ -47,7 +47,7 @@ import { announceDealCurrencyRecalc, DEAL_CURRENCY_CONFIRM_CODE, DealCurrencyErr
 import { confirmReelAdsStoppedByHand, countLiveReelAds, REEL_AD_STILL_LIVE, stopReelAdsBeforePurge } from "../../lib/ads/reelsAutoBoostStop.js";
 import { applySellerPhoneFix, planOwnerPhoneChange, type OwnerPhonePlan } from "../../lib/propertyOwnerRelink.js";
 import { removeMessagePhoto } from "../../lib/messagePhoto.js";
-import { addFreeExtraPhones, clientPhoneTailsMatch, findPhoneOwners, lockClientPhones, phoneTail } from "../../lib/clientPhones.js";
+import { addFreeExtraPhones, clientPhoneTailsMatch, findPhoneOwners, phoneTail, withClientPhones } from "../../lib/clientPhones.js";
 import { sameFlatParams } from "../../lib/propertySameFlat.js";
 import { generateSeoFields } from "../../ai/seoGenerator.js";
 import { embedAndSaveProperty, EMBEDDING_RELEVANT_FIELDS } from "../../ai/embeddings.js";
@@ -515,7 +515,9 @@ async function createPropertyImpl(req: PropertyCreateInput) {
   // priceActuallyChanged в PATCH — см. комментарий там).
   const { clientId: sellerClientId, sellerName: _sellerName, ...rest } = data;
   let draftAttachment: DraftAttachmentPlan | null = null;
-  let property = await prisma.$transaction(async (tx) => {
+  // Номера собственника — под замком, общим со всеми, кто пишет номер в карточку клиента (26.12.2026, lib/clientPhones.ts).
+  let property = await withClientPhones(sellerPhoneTail.length === 9 ? ownerPhones : [], async (tx) => {
+    draftAttachment = null;
     // Recheck after slow AI/geocoding, then consume in the same transaction as insertion.
     // A deletion or competing tab can no longer create a second object from this generation.
     const sourceDraft = draftId ? (await lockOwnDraft(tx, req.agent.id), await assertActiveDraft(tx, req.agent.id, { draftId, revision: draftRevision })) : null;
@@ -613,10 +615,8 @@ async function createPropertyImpl(req: PropertyCreateInput) {
     let liveAutoSellerId: string | null = null;
     if (sellerPhoneTail.length === 9) {
       // Keep the seller and the object in the same transaction as draft confirmation.
-      // Номеров в поле может быть до трёх: замки на все, в одном порядке (иначе две транзакции ждут друг друга).
+      // Номеров в поле может быть до трёх: замки на все уже взяты в начале транзакции.
       const ownerTails = [...new Set(ownerPhones.map(phoneTail).filter((t) => t.length === 9))];
-      // Замок общий со всеми, кто пишет номер в карточку клиента (26.12.2026, lib/clientPhones.ts).
-      await lockClientPhones(tx, ownerPhones);
       /**
        * ПРОДАВЕЦ ИЩЕТСЯ ПО КАЖДОМУ НОМЕРУ ПОЛЯ ПО ПОРЯДКУ (ревью #650, п.1): первый новый, а второй — у
        * существующей карточки собственника; поиск только по первому заводил дубль, и объект уходил к нему.
@@ -1329,9 +1329,10 @@ crudRouter.patch("/:id", requireAuth, async (req, res) => {
   let priceDelivery: PropertyPriceDelivery | null;
   let dealRecalc: DealCurrencyRecalc | null = null;
   try {
-    ({ updated, priceBefore, priceDelivery } = await prisma.$transaction(async (tx) => {
-      // Замок номера продавца — первым, до строк объекта и клиента (lib/clientPhones.ts, 26.12.2026).
-      if (ownerPhonePlan.kind === "fixSellerPhone") await lockClientPhones(tx, [ownerPhonePlan.phone]);
+    ({ updated, priceBefore, priceDelivery } = await withClientPhones(ownerPhonePlan.kind === "fixSellerPhone" ? [ownerPhonePlan.phone] : [], async (tx) => {
+      dealRecalc = null;
+      // Порядок тот же, что у правки карточки клиента (card.ts): номер, клиент, объект — иначе две правки ждут друг друга.
+      if (ownerPhonePlan.kind === "fixSellerPhone") await tx.$queryRaw`SELECT "id" FROM "Client" WHERE "id" = ${ownerPhonePlan.clientId} FOR UPDATE`;
       // The price, its audit record and outbound work use the same locked predecessor.
       if (data.status !== undefined) {
         if (!await statusStillAllowed(tx, { id: existing.id, status: existing.status }, data.status, can(req, "properties.moderate"), data.instagramUrl)) {

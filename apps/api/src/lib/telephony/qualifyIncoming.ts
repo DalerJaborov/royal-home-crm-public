@@ -1,5 +1,5 @@
 import { maskClientPhone } from "../clientPhone.js";
-import { findPhoneOwners, lockClientPhones } from "../clientPhones.js";
+import { findPhoneOwners, withClientPhones } from "../clientPhones.js";
 import { clientSourceForCall } from "./callSource.js";
 import { formatPropertyCode, type QualifyIncomingCallInput, type QualifyIncomingCallResult } from "@royal-home/shared";
 import { prisma } from "../../db.js";
@@ -140,10 +140,11 @@ export async function qualifyIncomingCall(input: {
    * решала, заводить ли карточку молча, а не запрещала работать с человеком.
    */
   let clientId = call.clientId;
+  let card: { id: string; created: boolean } | null = null;
   if (!clientId) {
-    const created = await createClientForCall(call.phone, call.source);
-    if (!created) return { error: "no_client" };
-    clientId = created;
+    card = await createClientForCall(call.phone, call.source);
+    if (!card) return { error: "no_client" };
+    clientId = card.id;
   }
 
   const client = await prisma.client.findUnique({
@@ -157,9 +158,23 @@ export async function qualifyIncomingCall(input: {
       status: true,
       requirementsNotes: true,
       acceptedAt: true,
+      budgetMin: true,
+      budgetMax: true,
+      desiredDistrictId: true,
+      desiredRooms: true,
+      desiredType: true,
     },
   });
   if (!client) return { error: "no_client" };
+  /**
+   * КАРТОЧКА ДАВНЯЯ, А НЕ ЗАВЕДЕНА ЭТИМ ЗВОНКОМ — ЗАПОЛНЯЕМ ТОЛЬКО ПУСТОЕ (26.12.2026). Номер может быть запасным у
+   * карточки, которую агент вёл давно, и одна фраза из разговора затирала его заметки и бюджет. Сказанное в звонке не
+   * теряется: оно в записи хронологии ниже. Человеку, который сам правит уже привязанный звонок, верим как раньше.
+   */
+  const keepFilled = card ? !card.created : !call.autoCreatedClient && input.operatorId === null;
+  const vacant = (value: unknown) => !keepFilled || value === null || value === "";
+  // Бюджет — парой: новый верх к старому низу дал бы перевёрнутый диапазон.
+  const budgetVacant = vacant(client.budgetMin) && vacant(client.budgetMax);
 
   const { kind, fullName, requirementsNotes, budgetMin, budgetMax, desiredDistrictId, desiredRooms, desiredType } =
     input.data;
@@ -523,12 +538,12 @@ export async function qualifyIncomingCall(input: {
         ...(nameToWrite && (call.autoCreatedClient || isPlaceholderName(client.fullName))
           ? { fullName: nameToWrite }
           : {}),
-        ...(requirementsNotes ? { requirementsNotes } : {}),
-        ...(budgetMin !== undefined ? { budgetMin } : {}),
-        ...(budgetMax !== undefined ? { budgetMax } : {}),
-        ...(desiredDistrictId ? { desiredDistrictId } : {}),
-        ...(desiredRooms !== undefined ? { desiredRooms } : {}),
-        ...(desiredType ? { desiredType } : {}),
+        ...(requirementsNotes && vacant(client.requirementsNotes) ? { requirementsNotes } : {}),
+        ...(budgetMin !== undefined && budgetVacant ? { budgetMin } : {}),
+        ...(budgetMax !== undefined && budgetVacant ? { budgetMax } : {}),
+        ...(desiredDistrictId && vacant(client.desiredDistrictId) ? { desiredDistrictId } : {}),
+        ...(desiredRooms !== undefined && vacant(client.desiredRooms) ? { desiredRooms } : {}),
+        ...(desiredType && vacant(client.desiredType) ? { desiredType } : {}),
         // Клиент сам позвонил — это контакт, и он должен считаться контактом:
         // иначе CRM «остужает» статус и напоминает агенту про клиента, который
         // звонит каждый день (см. lib/clientAutoStatus.ts, lib/cardReminders.ts).
@@ -873,16 +888,16 @@ async function markIrrelevant(input: {
  * звонок был непринятым, либо номер когда-то помечали «не по делу».
  *
  * Заводится ровно тем же способом, что и автоматически в момент разговора, — чтобы
- * не появилось второго определения «как выглядит карточка по звонку». Возвращает id
- * существующей карточки, если она всё-таки нашлась (номер могли завести руками,
- * пока оператор печатал).
+ * не появилось второго определения «как выглядит карточка по звонку». Если карточка
+ * всё-таки нашлась (номер завели руками, пока оператор печатал, или он запасной у давнего
+ * клиента), возвращает её с `created: false`: заполненное в ней не перезаписывают.
  */
 /** `callSource` — `IncomingCall.source`: звонок из WhatsApp заводит клиента «из WhatsApp». */
-export async function createClientForCall(phone: string, callSource?: string | null): Promise<string | null> {
+export async function createClientForCall(phone: string, callSource?: string | null): Promise<{ id: string; created: boolean } | null> {
   const existing = await prisma.client.findUnique({ where: { phone }, select: { id: true, deletedAt: true } });
   // Карточка в Корзине: оживлять её разбором звонка не наше решение — её удалил
   // человек. Отдаём отказ, оператор увидит понятное сообщение.
-  if (existing) return existing.deletedAt ? null : existing.id;
+  if (existing) return existing.deletedAt ? null : { id: existing.id, created: false };
 
   // Номер сотрудника — карточку под ручную квалификацию не заводим (см.
   // lib/staffPhoneGuard.ts): оператор своими руками подтвердил «это покупатель»
@@ -894,11 +909,10 @@ export async function createClientForCall(phone: string, callSource?: string | n
   }
 
   try {
-    return await prisma.$transaction(async (tx) => {
-      // Номер мог быть (или только что стать) запасным у живой карточки: второй по нему не заводим (26.12.2026).
-      await lockClientPhones(tx, [phone]);
+    // Номер мог быть (или только что стать) запасным у живой карточки: второй по нему не заводим (26.12.2026).
+    return await withClientPhones([phone], async (tx) => {
       const [owner] = await findPhoneOwners([phone], { limit: 1, db: tx });
-      if (owner) return owner.id;
+      if (owner) return { id: owner.id, created: false };
       const created = await tx.client.create({
         data: {
           // Номер в имени — замаскирован (B16, 02.10.2026): имя видно в списках и
@@ -913,10 +927,11 @@ export async function createClientForCall(phone: string, callSource?: string | n
         },
         select: { id: true },
       });
-      return created.id;
+      return { id: created.id, created: true };
     });
   } catch (err) {
-    void logSystemError("telephony", `Карточка при разборе звонка не заведена: ${err instanceof Error ? err.message : err}`);
+    void logSystemError("telephony", `Карточка при разборе звонка с ${maskClientPhone(phone)} не заведена: ${err instanceof Error ? err.message : err}. ` +
+      `Звонок и номер остались в разделе «Звонки», в «Без разбора»: заведите карточку оттуда.`);
     return null;
   }
 }

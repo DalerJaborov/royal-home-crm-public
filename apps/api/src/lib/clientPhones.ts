@@ -1,5 +1,6 @@
 import { prisma, type TxClient } from "../db.js";
 import { Prisma } from "../generated/prisma/client.js";
+import { isTransactionConflict, isTransactionTimeout } from "./transactionConflict.js";
 
 /**
  * ВСЕ НОМЕРА КЛИЕНТА В ОДНОМ МЕСТЕ (18.08.2026).
@@ -92,6 +93,38 @@ export function clientPhoneTailsMatch(tails: readonly string[], alias = "Client"
 export async function lockClientPhones(tx: Pick<TxClient, "$queryRaw">, phones: readonly (string | null | undefined)[]): Promise<void> {
   const tails = [...new Set(phones.map((p) => phoneTail(p ?? "")).filter(Boolean))].sort();
   for (const tail of tails) await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtext(${`client-phone-tail:${tail}`}))`;
+}
+
+/** То, что получает колбэк prisma.$transaction: шире TxClient, и его принимает смена ответственного (lib/changeClientAgent.ts). */
+type PhoneTx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
+
+/** Объединение карточек держит строку клиента до 30 секунд — столько же ждут и те, кто пишет номер. */
+const PHONE_TX_LIMITS = { maxWait: 10_000, timeout: 30_000 } as const;
+
+/**
+ * ТРАНЗАКЦИЯ, КОТОРАЯ ПИШЕТ НОМЕР КЛИЕНТА, — ТОЛЬКО ЭТОЙ ДВЕРЬЮ (26.12.2026).
+ *
+ * Берёт замок номеров первым и ждёт дольше, чем Prisma по умолчанию (2 с на соединение и 5 с на всё): занятый пул или
+ * идущее объединение карточек обрывали создание карточки, и заявка пропадала. Не уложилась или столкнулась с другой
+ * записью — повторяется с начала (один раз, если не сказано иначе). Поэтому `work` ничего не отправляет наружу, а
+ * переменные снаружи себя заново обнуляет в начале. Пустой список номеров допустим: остаются срок и повтор.
+ */
+export async function withClientPhones<T>(
+  phones: readonly (string | null | undefined)[],
+  work: (tx: PhoneTx) => Promise<T>,
+  opts: { isolationLevel?: Prisma.TransactionIsolationLevel; attempts?: number } = {}
+): Promise<T> {
+  const { attempts = 2, isolationLevel } = opts;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await prisma.$transaction(async (tx) => {
+        await lockClientPhones(tx, phones);
+        return work(tx);
+      }, { ...PHONE_TX_LIMITS, ...(isolationLevel ? { isolationLevel } : {}) });
+    } catch (err) {
+      if (attempt >= attempts || !(isTransactionTimeout(err) || isTransactionConflict(err))) throw err;
+    }
+  }
 }
 
 /** Где именно совпал номер — нужно и для сообщения об ошибке, и для приоритета. */
@@ -219,8 +252,7 @@ export async function pickFreeExtraPhones(
  */
 export async function appendFreeExtraPhones(clientId: string, phones: readonly string[]): Promise<string[]> {
   if (dedupePhones(phones).length === 0) return [];
-  return prisma.$transaction(async (tx) => {
-    await lockClientPhones(tx, phones);
+  return withClientPhones(phones, async (tx) => {
     await tx.$queryRaw`SELECT "id" FROM "Client" WHERE "id" = ${clientId} FOR UPDATE`;
     const card = await tx.client.findFirst({
       where: { id: clientId, deletedAt: null },
@@ -234,10 +266,28 @@ export async function appendFreeExtraPhones(clientId: string, phones: readonly s
   });
 }
 
+/** Номер WhatsApp, если он не занят другой живой карточкой, иначе null: у номера один хозяин. Зовётся под замком номера. */
+export async function freeWhatsAppPhone(db: Pick<TxClient, "$queryRaw">, phone: string | null | undefined, exceptClientId?: string): Promise<string | null> {
+  if (!phone) return null;
+  const [owner] = await findPhoneOwners([phone], { ...(exceptClientId ? { exceptClientId } : {}), limit: 1, db });
+  return owner ? null : phone;
+}
+
+/**
+ * Записать карточке номер WhatsApp, если поле пустое и номер ничей (26.12.2026). Одна дверь для автоматики; уже
+ * записанный номер не перетирает. true — записан.
+ */
+export async function fillWhatsAppPhone(clientId: string, phone: string): Promise<boolean> {
+  return withClientPhones([phone], async (tx) => {
+    if (!(await freeWhatsAppPhone(tx, phone, clientId))) return false;
+    return (await tx.client.updateMany({ where: { id: clientId, whatsappPhone: null }, data: { whatsappPhone: phone } })).count > 0;
+  });
+}
+
 /**
  * Дописать карточке ничьи номера запасными внутри чужой транзакции. Занятые (в том числе уже
  * записанные у этой же карточки) молча пропускаем; основной номер не меняем. Номера уже должны
- * быть под замком (lockClientPhones) — его берёт вызывающий, первым в своей транзакции.
+ * быть под замком — их запирает вызывающий (withClientPhones).
  */
 export async function addFreeExtraPhones(tx: TxClient, clientId: string, phones: readonly string[]): Promise<void> {
   if (phones.length === 0) return;

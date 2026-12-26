@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import request from "supertest";
+import ts from "typescript";
 import { app } from "../src/app.js";
 import { prisma } from "../src/db.js";
 import { signAccessToken } from "../src/auth/jwt.js";
@@ -91,23 +92,90 @@ describe("одновременная запись одного номера", ()
   });
 });
 
-describe("сторож: номер в карточку пишут только под замком", () => {
-  it("каждый файл, который пишет extraPhones, берёт замок номера или зовёт дверь", () => {
-    const src = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "src");
-    // Слияние переносит номера от дубля к основной карточке: хозяин у номера уже есть, вторым он не становится.
-    // Учебная карточка живым номером не владеет: там поле только очищается.
-    const allowed = new Set(["lib/clientMerge.ts", "lib/trainee/trainingScope.ts"]);
-    const offenders: string[] = [];
-    let writers = 0;
+/** Запись номера вне двери — только здесь и только с причиной. */
+const PHONE_OUTSIDE_DOOR: Record<string, string> = {
+  "lib/clientMerge.ts": "номера переезжают от дубля к основной карточке: хозяин у них уже есть, вторым он не становится",
+  "lib/clientPhones.ts": "addFreeExtraPhones: помощник, его зовут внутри withClientPhones",
+  "lib/propertyOwnerRelink.ts": "applySellerPhoneFix: его зовёт правка объекта внутри withClientPhones",
+};
+/** Набор полей собран выше по файлу (`...data`): номера в нём нет или он уже под замком. */
+const OPAQUE_OUTSIDE_DOOR: Record<string, string> = {
+  "ai/assistant/tools/createClientTool.ts": "транзакцию открывает подтверждение действия (lib/assistantActions.ts), замок — lockClientPhones",
+  "lib/cardSuggestions.ts": "запрос покупателя из разговора: бюджет, район, комнаты, заметки",
+  "lib/changeClientAgent.ts": "смена ответственного: даты, статусы, счётчики",
+  "lib/duplicateReview.ts": "снятие отметки о похожей карточке",
+  "lib/manualDataCorrection.ts": "только имя и фамилия (CLIENT_LABELS)",
+  "lib/sellerCardState.ts": "часы молчания и статус",
+  "lib/telephony/autoLeadFromCall.ts": "возврат в работу",
+  "messengers/conversation.ts": "бюджет, комнаты и тип из реплики",
+  "routes/clients/intents.ts": "пожелания покупателя, схема без номеров",
+  "routes/import.ts": "разовый перенос списка: повторы отсекает сама загрузка, замок на каждый номер держал бы всех",
+  "services/leads/intake.ts": "способы связи без номеров; новая карточка ядра — под LOCK TABLE \"Client\"",
+};
+const PHONE_FIELDS = new Set(["phone", "whatsappPhone", "extraPhones"]);
+const WRITES = new Set(["create", "createMany", "createManyAndReturn", "update", "updateMany", "updateManyAndReturn", "upsert"]);
+
+/** Имена полей записи; то, что собрано не на месте (`...data`, `data: enrich`), — как "...". */
+function fieldsOf(node: ts.Expression, out = new Set<string>()): Set<string> {
+  if (ts.isObjectLiteralExpression(node)) {
+    for (const p of node.properties) {
+      if (ts.isSpreadAssignment(p)) fieldsOf(p.expression, out);
+      else if (p.name) out.add(p.name.getText());
+    }
+  } else if (ts.isConditionalExpression(node)) [node.whenTrue, node.whenFalse].forEach((n) => fieldsOf(n, out));
+  else if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node)) fieldsOf(node.expression, out);
+  else out.add("...");
+  return out;
+}
+
+describe("сторож: номер в карточку пишут только через withClientPhones", () => {
+  const src = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "src");
+  const phoneOutside = new Set<string>();
+  const opaqueOutside = new Set<string>();
+  const lockOutside = new Set<string>();
+  let inDoor = 0;
+  beforeAll(() => {
     for (const file of fs.readdirSync(src, { recursive: true, encoding: "utf8" })) {
       const rel = file.replace(/\\/g, "/");
       if (!rel.endsWith(".ts") || rel.startsWith("generated/")) continue;
       const text = fs.readFileSync(path.join(src, file), "utf8");
-      if (!/data: ?\{[^}]*extraPhones: ?(\{|\[)|extraPhones: extraOwnerPhones/.test(text)) continue;
-      writers += 1;
-      if (!allowed.has(rel) && !text.includes("lockClientPhones(")) offenders.push(rel);
+      if (rel !== "lib/clientPhones.ts" && text.includes("lockClientPhones(")) lockOutside.add(rel);
+      if (!/\bclient\s*\.\s*(create|update|upsert)/.test(text)) continue;
+      const visit = (node: ts.Node, door: boolean): void => {
+        if (ts.isCallExpression(node)) {
+          const callee = node.expression;
+          if (ts.isIdentifier(callee) && callee.text === "withClientPhones") door = true;
+          if (ts.isPropertyAccessExpression(callee) && WRITES.has(callee.name.text) && ts.isPropertyAccessExpression(callee.expression) && callee.expression.name.text === "client") {
+            const arg = node.arguments[0];
+            const fields = new Set<string>();
+            for (const p of arg && ts.isObjectLiteralExpression(arg) ? arg.properties : []) {
+              if (ts.isPropertyAssignment(p) && ["data", "create", "update"].includes(p.name.getText())) fieldsOf(p.initializer, fields);
+              else if (ts.isShorthandPropertyAssignment(p) && p.name.text === "data") fields.add("...");
+            }
+            const phone = [...fields].some((f) => PHONE_FIELDS.has(f));
+            if (door && (phone || fields.has("..."))) inDoor += 1;
+            else if (phone) phoneOutside.add(rel);
+            else if (fields.has("...")) opaqueOutside.add(rel);
+          }
+        }
+        ts.forEachChild(node, (child) => visit(child, door));
+      };
+      visit(ts.createSourceFile(rel, text, ts.ScriptTarget.Latest, true), false);
     }
-    expect(writers).toBeGreaterThanOrEqual(5);
-    expect(offenders, "запись номера мимо lib/clientPhones.ts (lockClientPhones / appendFreeExtraPhones)").toEqual([]);
+  });
+
+  it("поля номера пишет только дверь или место из списка с причиной", () => {
+    expect(inDoor).toBeGreaterThanOrEqual(15);
+    expect([...phoneOutside].sort(), "номер записан мимо withClientPhones (lib/clientPhones.ts)").toEqual(Object.keys(PHONE_OUTSIDE_DOOR).sort());
+    expect([...opaqueOutside].sort(), "набор полей не виден: есть номер — в withClientPhones, нет — в список с причиной").toEqual(Object.keys(OPAQUE_OUTSIDE_DOOR).sort());
+  });
+
+  it("сам замок вне двери берёт только подтверждение помощника", () => {
+    expect([...lockOutside]).toEqual(["ai/assistant/tools/createClientTool.ts"]);
+  });
+
+  it("номер не подмешивают в набор полей приёма заявки отдельной строкой", () => {
+    const intake = fs.readFileSync(path.join(src, "services/leads/intake.ts"), "utf8");
+    expect(intake).not.toMatch(/enrich\.(phone|whatsappPhone|extraPhones)\s*=/);
   });
 });

@@ -3,7 +3,7 @@ import type { Prisma } from "../../generated/prisma/client.js";
 import { attachContactProfile } from "../contactProfiles.js";
 import { formatClientName, stationDialRefusal, type ClientKind } from "@royal-home/shared";
 import { findClientByPhoneDigits } from "../whatsappPhone.js";
-import { findPhoneOwners, lockClientPhones } from "../clientPhones.js";
+import { findPhoneOwners, withClientPhones } from "../clientPhones.js";
 import { describeError } from "../describeError.js";
 import { findAgentsWithPermission } from "../recipients.js";
 import { sendPushToAgent, sendPushToAgents } from "../../push.js";
@@ -935,9 +935,8 @@ async function createCardForUnknownCaller(entry: LiveIncoming): Promise<void> {
     // уже никогда не убирала: ветка удаления в qualifyIncoming.ts требует
     // `call.autoCreatedClient`, а он остался невыставленным. Мусорная карточка
     // с настоящим номером оставалась в базе навсегда.
-    const client = await prisma.$transaction(async (tx) => {
-      // Под замком номера (26.12.2026): номер могли записать другой карточке запасным, пока звонок искал владельца.
-      await lockClientPhones(tx, [entry.phone]);
+    // Под замком номера (26.12.2026): номер могли записать другой карточке запасным, пока звонок искал владельца.
+    const client = await withClientPhones([entry.phone], async (tx) => {
       if ((await findPhoneOwners([entry.phone], { limit: 1, db: tx })).length > 0) return null;
       const created = await tx.client.create({
         data: {
@@ -972,7 +971,8 @@ async function createCardForUnknownCaller(entry: LiveIncoming): Promise<void> {
     entry.autoCreatedClient = true;
   } catch (err) {
     if (!isUniqueViolation(err)) {
-      void logSystemError("telephony", `Карточка по входящему звонку не заведена: ${describeError(err)}`);
+      void logSystemError("telephony", `Карточка по входящему звонку ${maskClientPhone(entry.phone)} не заведена: ${describeError(err)}. ` +
+        `Номер остался в разделе «Звонки»: карточку заведёт разбор звонка или сотрудник.`);
       return;
     }
     await bindToPhoneOwner(entry);

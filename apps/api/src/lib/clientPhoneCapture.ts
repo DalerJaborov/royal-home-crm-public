@@ -1,7 +1,7 @@
 import { prisma, type TxClient } from "../db.js";
 import { bareOwnPhoneFact, explicitOwnPhoneFact, fullPhoneIdentity, contextualOwnPhoneFact } from "./clientPhoneFacts.js";
 import { clientPhoneHash } from "./clientPhoneOrigins.js";
-import { clientPhoneTailsMatch, hasSearchableTail, lockClientPhones, phoneTail } from "./clientPhones.js";
+import { clientPhoneTailsMatch, hasSearchableTail, phoneTail, withClientPhones } from "./clientPhones.js";
 import { Prisma } from "../generated/prisma/client.js";
 import { automationSwitchOn } from "./automationSwitches.js";
 import { isOwnAgencyNumber } from "./publicAgencyContact.js";
@@ -62,8 +62,8 @@ export type Source = { kind: "CALL" | "CONVERSATION"; id: string; at: Date; text
 export type ClientPhoneCaptureOutcome = "saved" | "skipped" | "conflict";
 
 /** Called only with authenticated incoming client text or attributed raw call transcript. Never model output. */
-export async function captureExplicitClientPhone(source: Source, tx?: TxClient): Promise<boolean> {
-  return (await captureExplicitClientPhoneOutcome(source, tx)) === "saved";
+export async function captureExplicitClientPhone(source: Source): Promise<boolean> {
+  return (await captureExplicitClientPhoneOutcome(source)) === "saved";
 }
 
 /**
@@ -103,14 +103,13 @@ export async function clientOwnPhoneFact(source: Source, tx?: TxClient): Promise
   return { fact, contextual };
 }
 
-export async function captureExplicitClientPhoneOutcome(source: Source, tx?: TxClient): Promise<ClientPhoneCaptureOutcome> {
-  const found = await clientOwnPhoneFact(source, tx);
+export async function captureExplicitClientPhoneOutcome(source: Source): Promise<ClientPhoneCaptureOutcome> {
+  const found = await clientOwnPhoneFact(source);
   if (!found) return "skipped";
   const contextual = found.contextual;
   const acceptedFact = found.fact;
-  const apply=async(db:TxClient):Promise<ClientPhoneCaptureOutcome>=>{
-    const identity=fullPhoneIdentity(acceptedFact.phone);
-    await lockClientPhones(db, [identity]);
+  const identity=fullPhoneIdentity(acceptedFact.phone);
+  return withClientPhones([identity], async (db): Promise<ClientPhoneCaptureOutcome> => {
     if (source.kind === "CALL") await db.$queryRaw`SELECT id FROM "Interaction" WHERE id = ${source.id} FOR UPDATE`;
     else if (source.telegram) await db.$queryRaw`SELECT id FROM "TelegramConversation" WHERE id = ${source.id} FOR UPDATE`;
     else await db.$queryRaw`SELECT id FROM "BotConversation" WHERE id = ${source.id} FOR UPDATE`;
@@ -133,8 +132,7 @@ export async function captureExplicitClientPhoneOutcome(source: Source, tx?: TxC
     // Trigger records the timestamp; explicit source is written in the same transaction, never inferred for old numbers.
     if(!acceptedFact.correction) await db.clientPhoneOrigin.updateMany({where:{clientId:client.id,phoneHash:clientPhoneHash(acceptedFact.phone)},data:{source:source.kind,sourceId:source.id}});
     return "saved";
-  };
-  return tx ? apply(tx) : prisma.$transaction(apply);
+  });
 }
 
 /** Post-commit enrichment of literal public user messages; transactional append itself stays side-effect free. */
