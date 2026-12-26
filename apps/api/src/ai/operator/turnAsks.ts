@@ -12,10 +12,11 @@
  */
 import { BW, EW, TAIL } from "../wordBoundary.js";
 import { customerRentOnlyWords, customerSellerOrJobWords, readBuyerNeeds } from "../customerBuyerNeeds.js";
+import { officialDistrictsIn } from "../../lib/searchPlace.js";
 import type { OperatorCatalogQuery } from "./types.js";
 import { extractAllPhones } from "../../lib/shared/phoneText.js";
 import { findPhoneSpans } from "../../lib/phoneTextMask.js";
-import { foldCustomerText, foldCustomerTextForRole } from "../customerAgentRole.js";
+import { customerRoleSignals, foldCustomerText, foldCustomerTextForRole } from "../customerAgentRole.js";
 
 /** Бюджет без валюты от этой суммы — сомони (квартира в Душанбе за 400 000 долларов — не наш рынок); ниже — неясно. */
 export const OPERATOR_BUDGET_TJS_FROM = 150_000;
@@ -78,6 +79,52 @@ export function operatorDistrictsAsk(own: string): "sure" | "loose" | null {
     }
   }
   return loose ? "loose" : null;
+}
+
+/**
+ * ЦЕНЫ РАЙОНА ИЛИ ГОРОДА (живой случай 26.12.2026, Instagram: «Нархҳои манзил дар ноҳияи Сино чӣ аст?» получил «скажет специалист»).
+ * Вопрос о ценах вообще, а не об одном объекте. Читаем строго: слово цены («чанд» — только «чанд пул / чанд аст» и в конце, иначе
+ * это «сколько хон, сколько этажей») и либо жильё с районом, либо в предложении больше ничего нет
+ * («Какие цены в Сино?»), поэтому «сколько стоит ремонт в Сино» и «ваши услуги» сюда не попадают.
+ *  · район назван — достаточно и «квартира» в единственном числе;
+ *  · места нет или назван Душанбе — только множественное («цены на квартиры», «нархи хонаҳо»): «сколько стоит квартира?» — об одной;
+ *  · другое место, два района сразу, сумма, «есть у вас / доред» — прежний путь.
+ */
+const PRICES_WORD = new RegExp(`${BW}(?:цен(?:а|у|ы|е|ам|ах)?|(?<!не\\s)стоит(?!\\s+ли)|стоят|стоимост${TAIL}|почем|нарх(?!ам|ат)${TAIL}|(?:ба\\s+)?чанд(?=\\s*(?:пул|сомон|доллар|аст|мешав|мешад|$))(?:\\s*пул${TAIL})?)${EW}`, "u");
+const PRICES_HOUSE = new RegExp(`${BW}(?:квартир${TAIL}|дом(?:а|ов|ик${TAIL})?|хона(?!м|т|ш)${TAIL}|хавли${TAIL}|манзил(?!ам|ат)${TAIL}|участ(?:ок|ка|ки|ков)|замин${TAIL}|новостро${TAIL}|` +
+  `жиль[ея]|недвижимост${TAIL}|двушк${TAIL}|однушк${TAIL}|тр[её]шк${TAIL}|вариант${TAIL}|объект(?:ы|ов|хо${TAIL})|офис(?:ы|ов|хо${TAIL})|магазин(?:ы|ов|хо${TAIL}))${EW}`, "u");
+const PRICES_PLURAL = new RegExp(`${BW}(?:квартир(?:ы|й|ам|ах)?|дома|домов|жиль[ея]|недвижимост${TAIL}|участки|участков|новостройк[иа]${TAIL}|новостроек|двушки|однушки|трешки|(?:хона|хавли|квартира|манзил|замин)хо${TAIL})${EW}`, "u");
+const PRICES_DISTRICT = new RegExp(`${BW}(?:син(?:о|ою|е|ой|ого|оги|ои)|фирдавс${TAIL}|ш[оа]хманс[уо]р${TAIL}|(?:исмоил${TAIL}|и)\\s+сомони${TAIL})${EW}`, "gu");
+/** Слова, с которыми «цены в Сино» остаётся вопросом только о ценах. */
+const PRICES_FILLER = new RegExp(`${BW}(?:как(?:ие|ая|ова|овы|ой)|сколь?ко|скажите|подскажите|напишите|пожалуйста|можно|узнать|а|и|у|вас|в|на|по|там|сейчас|примерно|район(?:е|а|у|и)?|нохия(?:и|аш)?|дар|аз|` +
+  `\\d|комнатн${TAIL}|хучраг${TAIL}|хонаг${TAIL}|душанб${TAIL}|шахр${TAIL}|город${TAIL}|чи|чй|чист|аст|хаст|чихел|хел|хели|кадом|хозир|холо|гуед|салом|ассалому?|алейкум|алайкум|здравствуйте|добрый|день|вечер|шумо|сомони|пул)${EW}`, "gu");
+/** Не «какие цены», а другое: услуги, метр, ремонт, торг, рост цен, своё жильё, наличие. */
+const NOT_PRICES = new RegExp(`${BW}(?:почему|чаро|торг${TAIL}|савдо|договорн${TAIL}|скидк${TAIL}|вырас${TAIL}|раст[уе]т|упад${TAIL}|пада${TAIL}|сниз${TAIL}|мебарояд|мефарояд|комисси${TAIL}|услуг${TAIL}|хизмат${TAIL}|процент${TAIL}|фоиз${TAIL}|квадрат${TAIL}|кв|м2|метр${TAIL}|сотк${TAIL}|сотих|ремонт|строи${TAIL}|оценк${TAIL}|оцени${TAIL}|` +
+  `оформл${TAIL}|доставк${TAIL}|налог${TAIL}|андоз${TAIL}|жк|газ|свет|мебел${TAIL}|реклам${TAIL}|рудаки|рудак${TAIL}|мо[йяюеи]|мое[йг]${TAIL}|свою|наш${TAIL}|есть|имеются|имеется|доред|дорен|дорет)${EW}`, "u");
+/** «Дар шаҳри Душанбе» место поиска не сужает. */
+const CITY_WORDS = /^(?:шахр|душанб|город)/u;
+export function operatorDistrictPricesAsk(own: string): OperatorCatalogQuery | null {
+  const signals = customerRoleSignals(own);
+  if (signals.sell || signals.ownHouse || signals.serviceWanted) return null;
+  // Латиница — тем же свёрнутым алфавитом: слова цены, жильё и район читаются одинаково на обоих письмах.
+  const folded = foldCustomerTextForRole(own);
+  if (!PRICES_WORD.test(folded) || NOT_PRICES.test(folded) || NOT_CATALOG.test(folded)) return null;
+  const districts = officialDistrictsIn(folded);
+  if (districts.length > 1) return null;
+  const latin = !/[\u0400-\u04FF]/u.test(own);
+  const { districtName, placeText, budgetMinTjs, budgetMaxTjs, budgetMinUsd, budgetMaxUsd, budgetUnclear, ...query } =
+    operatorCatalogQuery(latin ? folded : own, folded);
+  if (budgetMinTjs || budgetMaxTjs || budgetMinUsd || budgetMaxUsd || budgetUnclear) return null;
+  const district = districtName ?? districts[0];
+  if (placeText && !district && !CITY_WORDS.test(foldCustomerText(placeText))) return null;
+  if (!district && !PRICES_PLURAL.test(folded)) return null;
+  // Без жилья или без района в словах не должно остаться ничего постороннего: «ремонт в Сино», «квартиры зарафшон», «ЖК …» —
+  // не вопрос о ценах района или всего города.
+  if (!district || !PRICES_HOUSE.test(folded)) {
+    const rest = [PRICES_DISTRICT, PRICES_WORD, PRICES_HOUSE, PRICES_FILLER].reduce((text, re) => text.replace(new RegExp(re.source, "gu"), " "), folded);
+    if (rest.trim()) return null;
+  }
+  return { ...query, ...(district ? { districtName: district } : {}), prices: true };
 }
 
 /** «Сначала узнать, потом номер», «номер потом», «аввал гӯед, баъд рақам». */
@@ -209,6 +256,8 @@ export interface OperatorTurnAsks {
   catalogQuery?: OperatorCatalogQuery;
   /** Районы наличия: что спросить у каталога; `loose` — только когда в разговоре нет известного объекта. */
   districts?: { query: OperatorCatalogQuery; loose: boolean };
+  /** Цены района или города: что спросить у каталога (понимание берёт это, только когда объекта в разговоре нет). */
+  districtPrices?: OperatorCatalogQuery;
   answerFirst: boolean;
   /** Явный номер другого человека («номер брата», «рақами дӯстам») и в этом ходе нет своего слова («мой номер»). */
   otherPersonContact: boolean;
@@ -269,12 +318,14 @@ export function operatorTurnAsks(own: string, folded: string): OperatorTurnAsks 
     (QUESTIONISH.test(own.toLowerCase()) || QUESTIONISH.test(folded) || criteria ||
       /(?:порекоменд|посовет|предлож|подбер|подобр|нибудь|есть\s+ли|пешниход|маслихат)/u.test(folded));
   const districts = seller ? null : operatorDistrictsAsk(own);
+  const districtPrices = seller || districts ? null : operatorDistrictPricesAsk(own);
   const split = splitOwnAndOtherPhones(own);
   const ownNumber = !!split?.own.length || OWN_NUMBER.test(folded);
   return {
     catalogQuestion,
     ...(catalogQuestion && query ? { catalogQuery: query } : {}),
     ...(districts ? { districts: { query: districtsQuery(own, folded), loose: districts === "loose" } } : {}),
+    ...(districtPrices ? { districtPrices } : {}),
     answerFirst: ANSWER_FIRST.test(folded),
     otherPersonContact: !ownNumber && OTHER_PERSON.test(folded),
     ownNumber,

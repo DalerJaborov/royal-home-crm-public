@@ -12,8 +12,40 @@ import { botMayOffer, botPublicVisibility, BOT_OFFER_SELECT } from "./propertyMa
 import { customerOwnSiteListingId, reconcileCustomerOwnSiteIdentity, type CustomerOwnSiteIdentity } from "./customerOwnSiteIdentity.js";
 import { adStillNamesProperty, staleAdPropertyDays } from "./conversationProperty.js";
 
-/** Same CRM_MEDIA full/tail convention. DISTINCT+LIMIT9 preserves ambiguity. */
+/**
+ * НАША РЕКЛАМА — ТОЖЕ ПУБЛИКАЦИЯ (26.12.2026, чаты Instagram, где пересланная реклама осталась «missing»). Рекламный креатив живёт
+ * отдельной публикацией: его номера нет ни в карточке, ни в журналах постов, только в `Ad` (mediaId, код поста, материалы креатива).
+ * Старый путь (messengers/sharedMedia.ts::propertyByOtherPublication) его смотрел, ядро — нет. Спрашиваем только когда свои
+ * публикации промолчали: у гибкого объявления объектов несколько, и точный ответ карточки оно портить не должно.
+ * Материал, доказанно привязанный к объекту, сильнее списка объявления; несколько объектов — все (решит resolver: неоднозначно).
+ * Срок рекламы здесь не спрашиваем: клиент сам прислал этот пост, а не пришёл по старой метке.
+ */
+async function adCandidates(match: { mediaIds: string[] } | { shortcode: string }): Promise<string[]> {
+  const found = "shortcode" in match
+    ? Prisma.sql`a."postShortcode" = ${match.shortcode}`
+    : Prisma.sql`(a."mediaId" IN (${Prisma.join(match.mediaIds)}) OR asset."hit")`;
+  const ids = "shortcode" in match ? [match.shortcode] : match.mediaIds;
+  const rows = await prisma.$queryRaw<{ propertyId: string }[]>(Prisma.sql`
+    SELECT DISTINCT p."id" AS "propertyId" FROM "Ad" a
+    LEFT JOIN LATERAL (
+      SELECT true AS "hit", item->>'propertyId' AS "propertyId"
+      FROM jsonb_array_elements(CASE WHEN jsonb_typeof(a."creativeAssets") = 'array' THEN a."creativeAssets" ELSE '[]'::jsonb END) item
+      WHERE item->>'id' IN (${Prisma.join(ids)}) OR item->>'videoId' IN (${Prisma.join(ids)})
+    ) asset ON true
+    LEFT JOIN "AdProperty" link ON link."adId" = a."id" AND asset."propertyId" IS NULL
+    JOIN "Property" p ON p."id" = COALESCE(asset."propertyId", link."propertyId", a."propertyId")
+    WHERE a."platform" = 'META' AND a."excluded" = false AND ${found} LIMIT 9`);
+  return rows.map((row) => row.propertyId);
+}
+
 async function mediaCandidates(reference: string): Promise<string[]> {
+  const own = await ownPublicationCandidates(reference);
+  if (own.length || !/^[A-Za-z0-9_-]{1,200}$/.test(reference)) return own;
+  return adCandidates({ mediaIds: crmMediaKeys(reference) });
+}
+
+/** Same CRM_MEDIA full/tail convention. DISTINCT+LIMIT9 preserves ambiguity. */
+async function ownPublicationCandidates(reference: string): Promise<string[]> {
   if (!/^[A-Za-z0-9_-]{1,200}$/.test(reference)) return [];
   const keys = crmMediaKeys(reference);
   const query = async (tail: boolean) => {
@@ -51,6 +83,24 @@ async function mediaCandidates(reference: string): Promise<string[]> {
   return [...new Set([...exact, ...await query(true)])].slice(0, 9);
 }
 
+function sameInstagramPost(link: string | null, shortcode: string): boolean {
+  const parsed = link ? customerPropertyUrl(link) : null;
+  return parsed?.kind === "instagram" && parsed.shortcode === shortcode;
+}
+
+/** Объекты по коду поста в журналах публикаций; код сверяется целиком, подборка из нескольких объектов отдаёт все. */
+async function publicationsByShortcode(shortcode: string): Promise<string[]> {
+  const where = { status: "PUBLISHED", permalink: { contains: `/${shortcode}` } };
+  const [photos, reposts, digests] = await Promise.all([
+    prisma.propertyPhotoPost.findMany({ where, select: { permalink: true, propertyId: true }, take: 9 }),
+    prisma.propertySocialRepost.findMany({ where, select: { permalink: true, propertyId: true }, take: 9 }),
+    prisma.socialDigestPost.findMany({ where, select: { permalink: true, propertyIds: true }, take: 9 }),
+  ]);
+  const rows = [...photos, ...reposts].map((row) => ({ permalink: row.permalink, ids: [row.propertyId] }))
+    .concat(digests.map((row) => ({ permalink: row.permalink, ids: row.propertyIds })));
+  return [...new Set(rows.filter((row) => sameInstagramPost(row.permalink, shortcode)).flatMap((row) => row.ids))].slice(0, 9);
+}
+
 export const customerPropertyRegistry: CustomerPropertyRegistry = {
   async ad(id) {
     const ad = await prisma.ad.findUnique({
@@ -78,10 +128,11 @@ export const customerPropertyRegistry: CustomerPropertyRegistry = {
     });
     // A capped partial prefix scan cannot prove that the sole exact match is unique.
     if (rows.length === 9) return rows.map((row) => row.id);
-    return rows.filter((row) => {
-      const parsed = row.instagramUrl ? customerPropertyUrl(row.instagramUrl) : null;
-      return parsed?.kind === "instagram" && parsed.shortcode === url.shortcode;
-    }).map((row) => row.id);
+    const cards = rows.filter((row) => sameInstagramPost(row.instagramUrl, url.shortcode)).map((row) => row.id);
+    if (cards.length) return cards;
+    // В карточке — одна ссылка, а публикаций у объекта больше: повтор ролика, фото-пост, подборка, реклама (26.12.2026).
+    const posts = await publicationsByShortcode(url.shortcode);
+    return posts.length ? posts : adCandidates({ shortcode: url.shortcode });
   },
   async selector(reference) {
     const uuid = /^uuid:(.+)$/.exec(reference)?.[1];

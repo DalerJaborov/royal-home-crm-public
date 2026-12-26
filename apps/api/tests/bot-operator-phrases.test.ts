@@ -38,7 +38,9 @@ const SAMPLE: Readonly<Record<PhraseKey, PhraseVars>> = {
   our_phone: { phone: "+992 00 000 00 02" }, our_phone_ask: { phone: "+992 00 000 00 02" },
   catalog_match: { id: 265, what: "2-комнатная квартира, Сино", price: "420 000 сомони" },
   catalog_nearest: { id: 265, what: "2-комнатная квартира, Сино", price: "420 000 сомони" },
-  catalog_none: {}, catalog_none_budget: {}, catalog_unknown: {}, catalog_districts: { districts: ["Сино", "Фирдавси"] }, developer_answer: {}, other_person_ask: {}, third_party_received: {}, honest_by_specialist: {},
+  catalog_none: {}, catalog_none_budget: {}, catalog_unknown: {}, catalog_districts: { districts: ["Сино", "Фирдавси"] },
+  catalog_prices: { what: "квартиры в районе Сино", from: "420 000", to: "2 700 000 сомони" }, catalog_prices_from: { what: "квартиры в районе Сино", from: "420 000 сомони" },
+  developer_answer: {}, other_person_ask: {}, third_party_received: {}, honest_by_specialist: {},
 };
 const LANGUAGES: readonly OperatorLanguage[] = ["ru", "tg"];
 /** Вопрос («?») — только у вопроса о роли: тогда в ответе из двух шагов вопрос всегда один. */

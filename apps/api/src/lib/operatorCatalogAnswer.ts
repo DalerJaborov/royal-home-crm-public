@@ -103,6 +103,34 @@ function districtsOf(list: Candidate[]): OperatorCatalogFacts {
   return names.length ? { status: "districts", districts: { ru: names, tg: names.map(name => DISTRICT_TG[name]) } } : { status: "none" };
 }
 
+/** Меньше стольких объектов — «от и до» звучало бы как разброс рынка: называем только «от». */
+export const OPERATOR_PRICES_RANGE_FROM = 3;
+const PRICES_WHAT: Record<string, { ru: string; tg: string }> = { APARTMENT: { ru: "квартиры", tg: "хонаҳо" }, HOUSE: { ru: "дома", tg: "ҳавлиҳо" },
+  LAND: { ru: "участки", tg: "заминҳо" }, COMMERCIAL: { ru: "коммерческие помещения", tg: "объектҳои тиҷоратӣ" }, HOUSING: { ru: "жильё", tg: "хонаҳо" } };
+
+/**
+ * Цены района или города (26.12.2026): самая низкая и самая высокая цена карточек — ровно тех, чью цену бот вправе назвать
+ * (в продаже, опубликовано, правдоподобная). Только цены в сомони, как в карточке: пересчёт долларов был бы чужой цифрой. Вид
+ * назван — только он; не назван («хонаҳо», «цены в Сино») — жильё, без участков и коммерции. Загородное району не засчитываем.
+ */
+function pricesOf(list: Candidate[], q: OperatorCatalogQuery): OperatorCatalogFacts {
+  const asked = q.districtName ? canonicalDistrict(q.districtName) : null;
+  const fit = list.filter(p => {
+    const district = p.match.suburban ? null : canonicalDistrict(p.district?.name);
+    return p.currency === "TJS" && !!district && (!q.districtName || district === asked) &&
+      (q.type ? p.type === q.type : p.type === "APARTMENT" || p.type === "HOUSE") && exactFit(p, q);
+  });
+  if (!fit.length) return { status: "none" };
+  const amounts = fit.map(p => Number(p.price));
+  const min = Math.min(...amounts), max = Math.max(...amounts);
+  const what = PRICES_WHAT[q.type ?? (fit.every(p => p.type === "APARTMENT") ? "APARTMENT" : "HOUSING")]!;
+  const rooms = q.rooms && fit.every(p => p.type === "APARTMENT") ? q.rooms : null;
+  const kind = rooms ? { ru: `${rooms}-комнатные квартиры`, tg: `хонаҳои ${rooms}-ҳуҷрагӣ` } : what;
+  return { status: "prices", what: asked ? { ru: `${kind.ru} в районе ${asked}`, tg: `дар ноҳияи ${DISTRICT_TG[asked]} ${kind.tg}` }
+    : { ru: `${kind.ru} в Душанбе`, tg: `дар Душанбе ${kind.tg}` }, from: operatorPriceText(min, "TJS"),
+    to: fit.length >= OPERATOR_PRICES_RANGE_FROM && max > min ? operatorPriceText(max, "TJS") : null };
+}
+
 export async function operatorCatalogFacts(q: OperatorCatalogQuery): Promise<OperatorCatalogFacts> {
   const [rate, fallbackMoney, index] = await Promise.all([loadUsdRateInfo().then(info => info.rate), loadMoneyContext(),
     marketIndexForBot(CITY).catch(() => null)]);
@@ -121,8 +149,9 @@ export async function operatorCatalogFacts(q: OperatorCatalogQuery): Promise<Ope
     renovation: q.renovation ?? null };
   const named = !!(q.type || q.rooms || q.districtName || q.placeText || budgetMaxTjs || budgetMinTjs || q.renovation);
   const found = plausible(await findMatchingProperties({ ...base, budgetMin: budgetMinTjs, budgetMax: budgetMaxTjs },
-    { limit: q.districts ? PROPERTY_MATCH_POOL : CANDIDATES }));
+    { limit: q.districts || q.prices ? PROPERTY_MATCH_POOL : CANDIDATES }));
   if (q.districts) return districtsOf(found.filter(p => exactFit(p, q) && !p.match.belowBudget));
+  if (q.prices) return pricesOf(found, q);
   // Ничего не названо («какая квартира есть?»): есть ли вообще что предложить — без выбора за клиента.
   if (!named) return found.length ? { status: "any" } : { status: "none" };
   const exact = found.find(p => exactFit(p, q));

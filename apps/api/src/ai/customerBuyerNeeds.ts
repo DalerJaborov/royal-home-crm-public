@@ -66,7 +66,7 @@ const TYPES: Array<{ type: BuyerPropertyType; re: RegExp }> = [
 
 // ---- Комнаты ----
 
-const ROOM_NOUN = `(?:комнат${TAIL}|комн${TAIL}|ҳуҷр${TAIL}|хучр${TAIL}|хонагӣ|хонаги|хона${EW}|хонаи${EW})`;
+const ROOM_NOUN = `(?:комнат${TAIL}|комн${TAIL}|ҳуҷр${TAIL}|хучр${TAIL}|хонагӣ|хонаги|хонага|хона${EW}|хонаи${EW})`;
 const ROOM_WORDS: Array<{ n: number; re: RegExp }> = [
   { n: 1, re: new RegExp(`${BW}(?:однушк${TAIL}|одно\\s*комнат${TAIL}|одно-комнат${TAIL}|одной\\s+комнат${TAIL}|одну\\s+комнат${TAIL}|як\\s*${ROOM_NOUN})`, "iu") },
   { n: 2, re: new RegExp(`${BW}(?:двушк${TAIL}|двух\\s*комнат${TAIL}|двухкомн${TAIL}|двух-комнат${TAIL}|две\\s+комнат${TAIL}|двумя\\s+комнат${TAIL}|ду\\s*${ROOM_NOUN})`, "iu") },

@@ -13,7 +13,7 @@ import { decide, initialOperatorState, markOperatorContentSilence, operatorQuest
 import { OPERATOR_PHRASES, renderOperatorReply, renderOperatorStep } from "./phrases.js";
 import { readOperatorState, seedStateFromBotWelcome, serializeOperatorState, type StoredOperatorState } from "./state.js";
 import { logSystemError } from "../../lib/systemError.js";
-import { districtsAsked, districtsTurn, understandFallback, understandTurn, type OperatorTurnInput } from "./understand.js";
+import { districtsAsked, districtsTurn, pricesAsked, pricesTurn, understandFallback, understandTurn, type OperatorTurnInput } from "./understand.js";
 import { REVIEWER_RESET } from "../../lib/botReviewers.js";
 import { composeOperatorReply } from "./compose.js";
 import { clientOwnWords } from "../untrustedContent.js";
@@ -158,11 +158,11 @@ const REPEAT_WINDOW = 2;
 /** Фразы, чей смысл — факт (объект, цена, место, характеристики, время клиента): повтор факта не прячется за другим вариантом. */
 export const OPERATOR_FACT_KEYS: ReadonlySet<OperatorStepOut["key"]> = new Set(["property_price", "property_no_price", "property_sold",
   "property_place", "property_place_price", "property_details", "property_details_price", "property_details_other", "callback_time_noted",
-  "catalog_match", "catalog_nearest", "catalog_districts"]);
+  "catalog_match", "catalog_nearest", "catalog_districts", "catalog_prices", "catalog_prices_from"]);
 /** Фразы, которые несут цену объекта. */
 const PRICE_LINE_KEYS: ReadonlySet<OperatorStepOut["key"]> = new Set(["property_price", "property_place_price", "property_details_price"]);
 /** Ответ каталога: клиент спросил снова («сначала скажите, есть ли за 400 000») — тот же факт другими словами, а не тишина. */
-const CATALOG_LINE_KEYS: ReadonlySet<OperatorStepOut["key"]> = new Set(["catalog_match", "catalog_nearest", "catalog_districts"]);
+const CATALOG_LINE_KEYS: ReadonlySet<OperatorStepOut["key"]> = new Set(["catalog_match", "catalog_nearest", "catalog_districts", "catalog_prices", "catalog_prices_from"]);
 const sameLine = (text: string) => text.normalize("NFKC").replace(/\s+/gu, " ").trim().toLowerCase();
 export function withoutOwnRepeats(decision: { steps: OperatorStepOut[]; language: OperatorLanguage; actions: OperatorAction[]; silent: boolean },
   recent: OperatorTurnRequest["input"]["recent"], sent: readonly string[] = [], opts: { priceAsked?: boolean; catalogAsked?: boolean } = {}): void {
@@ -277,10 +277,14 @@ export async function runOperatorTurn(request: OperatorTurnRequest): Promise<Ope
   let understanding = await understandTurn(request.input, previous, request.ctx, request.model, request.timeoutMs);
   // Вопрос к каталогу — каталог спрашиваем ДО решения: decide.ts остаётся чистой функцией и только читает ответ.
   // «В каких районах у вас есть?» — сначала районы; не назвал (пусто, выключен, сбой) — понимание прежнее, ответ прежний.
+  // «Какие цены в Сино?» — тем же порядком: каталог назвал цены — ответ каталога, иначе всё как раньше.
   const districtsQuery = districtsAsked(understanding, previous);
-  const districts = districtsQuery ? await catalogFactsFor(request, districtsQuery) : null;
-  if (districtsQuery && districts?.status === "districts") understanding = districtsTurn(understanding, districtsQuery);
-  const ctx: OperatorContext = districts?.status === "districts" ? { ...request.ctx, catalog: districts }
+  const pricesQuery = districtsQuery ? null : pricesAsked(understanding, previous, request.ctx);
+  const cityQuery = districtsQuery ?? pricesQuery;
+  const named = cityQuery ? await catalogFactsFor(request, cityQuery) : null;
+  if (districtsQuery && named?.status === "districts") understanding = districtsTurn(understanding, districtsQuery);
+  else if (pricesQuery && named?.status === "prices") understanding = pricesTurn(understanding, pricesQuery);
+  const ctx: OperatorContext = named?.status === "districts" || named?.status === "prices" ? { ...request.ctx, catalog: named }
     : understanding.catalogQuestion ? { ...request.ctx, catalog: await catalogFactsFor(request, understanding.catalogQuery) } : request.ctx;
   try {
     const decision = decide(previous, understanding, ctx);

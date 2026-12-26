@@ -131,6 +131,9 @@ function noteDetail(field: OperatorDetailField, value: string | null): string | 
   return stated && field === "budget" ? budgetPhraseFromWords(stated)?.text ?? stated : stated;
 }
 
+/** Голосовое не скачалось (26.12.2026): бот просит написать текстом один раз, а сотрудник должен знать, что оно было. */
+const VOICE_FAILED_NOTE = "Присылал голосовое, оно не открылось: послушайте в переписке";
+
 /** Заметка агенту (по-русски, это не текст клиенту): роль, детали, пожелания, слова клиента. */
 export function operatorLeadNote(s: OperatorState, u: Understanding, ctx: OperatorContext): string {
   const parts: string[] = [];
@@ -153,6 +156,7 @@ export function operatorLeadNote(s: OperatorState, u: Understanding, ctx: Operat
   if (s.callback.textOnly) parts.push(textOnlyNote(ctx));
   else if (s.noCall) parts.push("Просит не звонить");
   if (s.flags.whatsappCall) parts.push(WHATSAPP_CALL_NOTE);
+  if (u.attachments.voice === "failed" || s.spoken.voice_failed) parts.push(VOICE_FAILED_NOTE);
   if (u.quote) parts.push(`Слова клиента: «${u.quote}»`);
   return parts.join(". ").slice(0, 600);
 }
@@ -447,7 +451,8 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
   // Роль не меняем (ревью 05.12.2026): ссылка ещё не значит «покупатель». На рекламе для собственников и вакансии не спрашиваем.
   /** После заявки вопрос уже задан дважды: пометка агенту уходит обычной полкой ответа после заявки, а не тишиной. */
   let unknownRefAfterLead = false, unknownRefNoted = false;
-  if (ctx.propertyRefUnknown && !u.attachments.foreignPost && !u.offTopic && !u.rude && !u.complaint &&
+  // Каталог уже ответил на вопрос хода о ценах района (26.12.2026): ответ важнее просьбы номера объекта.
+  if (ctx.propertyRefUnknown && ctx.catalog?.status !== "prices" && !u.attachments.foreignPost && !u.offTopic && !u.rude && !u.complaint &&
     ctx.ad.topic !== "seller" && ctx.ad.topic !== "job" &&
     u.role !== "seller" && u.role !== "job" && u.role !== "rent" && s.role !== "seller" && s.role !== "job" && s.role !== "rent") {
     const canAsk = (s.spoken.ask_property_ref ?? 0) < 2 && !u.phone;
@@ -485,7 +490,11 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
   // ── вложение без своих слов: один короткий ответ, повтор — тишина и один сигнал человеку (20.11.2026) ─────────
   if (!u.hasText && !u.attachments.ownPost && !agreeing) {
     const before = answers.length + flow.length;
-    if (u.attachments.voice === "failed") { if (!said("voice_failed")) answers.push(draft("voice_failed")); }
+    if (u.attachments.voice === "failed") {
+      if (!said("voice_failed")) answers.push(draft("voice_failed"));
+      // Заявка уже у сотрудника: он узнаёт о голосовом сразу, а не из переписки (26.12.2026).
+      if (s.leadAccepted) actions.push({ type: "append_note", note: VOICE_FAILED_NOTE, phone: null });
+    }
     // Один «?» — «ау, вы тут?» (прод 24.11.2026, f0de425b: «?» после пяти дней тишины остался без ответа). После заявки —
     // напоминание, что она у агента (раз в сутки); до заявки при неясной роли — вопрос о роли.
     else if (/^[?？]+$/u.test(u.quote.trim()) && !u.attachments.media && !u.attachments.foreignPost) {
@@ -524,6 +533,11 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
       return draft(found.status === "match" ? "catalog_match" : "catalog_nearest", { id: found.id, what: found.what[language], price: found.price[language] });
     }
     if (found?.status === "districts") return draft("catalog_districts", { districts: found.districts[language] });
+    if (found?.status === "prices") {
+      const what = found.what[language], from = found.from[language], to = found.to?.[language];
+      // Валюта звучит один раз, в конце: «от 420 000 до 2 700 000 сомони».
+      return to ? draft("catalog_prices", { what, from: from.replace(/ \p{L}+$/u, ""), to }) : draft("catalog_prices_from", { what, from });
+    }
     if (found?.status === "any") return draft("stock_yes");
     if (found?.status === "none") return draft("catalog_none");
     if (found?.status === "none_budget") return draft("catalog_none_budget");
@@ -671,7 +685,8 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
         : draft("property_no_price", { id: f.shortId }));
       note(`Спрашивает объект №${f.shortId}${u.quote ? `: «${u.quote}»` : ""}`);
     }
-    const answeredProperty = answers.some(item => item.key.startsWith("property_"));
+    // Цены района — тоже полный ответ: «передал агенту» следом лишнее, вопрос агент увидит пометкой ниже (26.12.2026).
+    const answeredProperty = answers.some(item => item.key.startsWith("property_") || item.key.startsWith("catalog_prices"));
     if (newOutOfArea) {
       // Заявка уже ушла, а объект оказался не в Душанбе: пометка с признаком (этап 1.5 — решение директора), клиенту без отказа.
       note(operatorLeadNote(s, u, ctx), { outOfArea: true });
@@ -1027,9 +1042,11 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
 
   // Районы наличия названы (25.12.2026): следом ОДИН вопрос по делу — сумма, а названа — комнаты, без просьбы номера в том же
   // ходе. Второй раз не спрашиваем; номер, показ, время звонка в тех же словах — обычный путь контакта.
-  if (ctx.catalog?.status === "districts" && u.catalogQuestion && !u.phone && !u.phoneProblem && !holdContact && !u.showing && !u.callback.when &&
-    u.question !== "staff" && !said("catalog_districts")) {
-    const need = (["budget", "rooms"] as const).find(field => !s.details[field]);
+  // Цены района (26.12.2026) — так же, но сначала комнаты: от них цена зависит больше всего.
+  const cityAnswer = ctx.catalog?.status === "districts" || ctx.catalog?.status === "prices" ? ctx.catalog.status : null;
+  if (cityAnswer && u.catalogQuestion && !u.phone && !u.phoneProblem && !holdContact && !u.showing && !u.callback.when &&
+    u.question !== "staff" && !(cityAnswer === "districts" ? said("catalog_districts") : said("catalog_prices") || said("catalog_prices_from"))) {
+    const need = (cityAnswer === "prices" ? ["rooms", "budget"] as const : ["budget", "rooms"] as const).find(field => !s.details[field]);
     if (need) {
       flow.push(draft("role_details_missing", { missing: [need] })); s.asked.details = Math.max(s.asked.details, 1);
       greetBack();
