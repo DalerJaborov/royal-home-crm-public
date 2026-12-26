@@ -21,7 +21,8 @@ import { captureSettingsSnapshot } from "../lib/settingsSnapshots.js";
 import { logSystemError } from "../lib/systemError.js";
 import { loadSmsConfig, sendSms, smsBalance, smsConfigured, toSmsPhone } from "../lib/sms/index.js";
 import { smsReserveRefusals } from "../lib/sms/balanceGuard.js";
-import { PAYOM_NOT_DELIVERED, PAYOM_STATUSES } from "../lib/sms/payom.js";
+import { PAYOM_STATUSES } from "../lib/sms/payom.js";
+import { applySmsReceipt, SMS_PURPOSE_LABELS } from "../lib/sms/receipts.js";
 import { isPayomWebhookKey } from "../lib/sms/webhookKey.js";
 import { recordRecruitmentSmsReceipt } from "../lib/recruitmentCommunications.js";
 
@@ -114,7 +115,7 @@ smsRouter.get("/balance", requireAuth, requirePermission("settings.view"), async
   const r = await smsBalance();
   if (!r.ok) return res.status(502).json({ error: r.error });
   const refused = await smsReserveRefusals(30).catch(() => []);
-  res.json({ balance: r.balance, currency: r.currency, refused30d: refused.map((x) => ({ purpose: x.purpose, label: PURPOSE_LABELS[x.purpose] ?? x.purpose, count: x.count })) });
+  res.json({ balance: r.balance, currency: r.currency, refused30d: refused.map((x) => ({ purpose: x.purpose, label: SMS_PURPOSE_LABELS[x.purpose] ?? x.purpose, count: x.count })) });
 });
 
 const payomWebhookSchema = z.object({
@@ -123,17 +124,6 @@ const payomWebhookSchema = z.object({
   /** Unix-время события в миллисекундах. */
   timestamp: z.number().int().positive(),
 });
-
-const PURPOSE_LABELS: Record<string, string> = {
-  LOGIN_CODE: "код входа",
-  PROPERTY_SHARE: "объект клиенту",
-  CALL_PROPERTIES: "объекты после звонка",
-  SHOWING_CONFIRM: "показ по звонку",
-  TEST: "проверка",
-  MISSED_CALL_WA: "после пропущенного звонка",
-  OWNER_REPORT: "отчёт собственнику",
-  STAFF_WELCOME: "приглашение сотруднику",
-};
 
 /**
  * Статус доставки от Payom. Отвечаем 200 и на то, что не смогли применить
@@ -147,26 +137,6 @@ smsRouter.post("/webhook/payom/:key", async (req, res) => {
   const { id, status, timestamp } = parsed.data;
   const at = new Date(timestamp);
   await recordRecruitmentSmsReceipt(id, status, at);
-
-  // Одним условным UPDATE: вебхуки приходят вразнобой и могут прийти дважды —
-  // пишется только более свежий, повтор того же события ничего не меняет.
-  const updated = await prisma.smsMessage.updateMany({
-    where: {
-      provider: "payom",
-      providerMessageId: id,
-      OR: [{ deliveryStatusAt: null }, { deliveryStatusAt: { lt: at } }],
-    },
-    data: { deliveryStatus: status, deliveryStatusAt: at },
-  });
-
-  if (updated.count > 0 && PAYOM_NOT_DELIVERED.includes(status)) {
-    const row = await prisma.smsMessage.findFirst({ where: { provider: "payom", providerMessageId: id }, select: { purpose: true } });
-    // Без номера и id в тексте: одинаковые отказы складываются в одну строку журнала.
-    void logSystemError(
-      "sms",
-      `СМС не доставлено (${PURPOSE_LABELS[row?.purpose ?? ""] ?? row?.purpose ?? "?"}): Payom вернул ${status}. ` +
-        "Если так со всеми — проверьте в кабинете payom.tj, одобрено ли имя отправителя и есть ли баланс."
-    );
-  }
+  await applySmsReceipt(id);
   res.json({ ok: true });
 });

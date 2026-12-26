@@ -964,6 +964,10 @@
       "count": 1,
       "reason": "учтено при вводе сторожа: служебная библиотека"
     },
+    "apps/api/src/lib/siteEditFields.ts": {
+      "danger": 2,
+      "reason": "переехало из routes/siteNotifications.ts (26.12.2026): запись принятой правки сайта в объект, не вывод наружу"
+    },
     "apps/api/src/lib/siteSync.ts": {
       "count": 3,
       "reason": "учтено при вводе сторожа: служебная библиотека"
@@ -1370,10 +1374,6 @@
       "count": 4,
       "danger": 37,
       "reason": "Настройки компании: «...» — разбор тела запроса настроек и строки аккаунтов мессенджеров (признак отвергнутого ключа), поля объекта сюда не попадают"
-    },
-    "apps/api/src/routes/siteNotifications.ts": {
-      "danger": 2,
-      "reason": "учтено при вводе сторожа: ответ REST"
     },
     "apps/api/src/routes/socialVideos.ts": {
       "count": 3,

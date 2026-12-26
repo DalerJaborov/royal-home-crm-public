@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { fallbackDeadline, type DeliveryChannel } from "../lib/codeDelivery";
 import { loginRetryAfterMs } from "../lib/loginRetry";
@@ -15,6 +15,22 @@ import { currentPushEndpoint } from "../lib/pushEndpoint";
  */
 
 export type StepUpMethod = "totp" | "code";
+
+/**
+ * Чем подтверждать — спрашиваем сервер и НЕ угадываем (26.12.2026). Раньше любой сбой вопроса читался как «кодом из СМС»:
+ * у кого включён код из приложения, тому уходила СМС, которую сервер заведомо не примет. Теперь сбой — это сбой: экран
+ * показывает «Повторить», код не отправляется. `S` — остальные поля ответа, нужные экрану.
+ */
+export function useStepUpStatus<S extends { method: StepUpMethod }>() {
+  const [status, setStatus] = useState<S | null>(null);
+  const [failed, setFailed] = useState(false);
+  const load = useCallback(() => {
+    setFailed(false);
+    api<S>("/auth/step-up").then(setStatus).catch(() => setFailed(true));
+  }, []);
+  useEffect(load, [load]);
+  return { status, setStatus, failed, retry: load };
+}
 
 interface SendCodeResponse {
   channel: DeliveryChannel;

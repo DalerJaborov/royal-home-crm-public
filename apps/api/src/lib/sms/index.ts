@@ -32,6 +32,7 @@ import { describeError } from "../describeError.js";
 import { crmPublicBase } from "../crmPublicUrl.js";
 import { payomBalance, payomSend, type PayomCredentials, type ProviderSendResult } from "./payom.js";
 import { toSmsPhone } from "./phone.js";
+import { applySmsReceipt } from "./receipts.js";
 import { shortenLinksInSmsText } from "../shortLinks.js";
 import { payomWebhookKey } from "./webhookKey.js";
 import { smsLength } from "./length.js";
@@ -206,7 +207,14 @@ export async function sendSms(params: {
     void logSystemError("sms", `СМС не отправлено (${params.purpose}): ${result.error}`);
     return { ok: false, error: result.error, ...(params.includeReceipt ? { failureOutcome: result.failureOutcome ?? "unknown" } : {}) };
   }
-  return { ok: true, id: row.id, ...acceptance, parts: result.parts };
+  // Вебхук мог прийти раньше этой строки: применяем уже лежащую квитанцию (26.12.2026). Сбой сверки отправку не отменяет.
+  const early = result.messageId
+    ? await applySmsReceipt(result.messageId).catch((err) => {
+        void logSystemError("sms", `Статус доставки СМС не сверен: ${describeError(err)}`, { dedupKey: "sms-receipt-apply" });
+        return null;
+      })
+    : null;
+  return { ok: true, id: row.id, ...acceptance, ...(early && params.includeReceipt ? { deliveryStatus: early } : {}), parts: result.parts };
 }
 
 export async function smsBalance(): Promise<{ ok: true; balance: number; currency: string } | { ok: false; error: string }> {

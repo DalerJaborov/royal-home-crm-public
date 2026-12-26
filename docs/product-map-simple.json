@@ -16,10 +16,10 @@
   "paths": 835,
   "cron": 176,
   "jobs": 40,
-  "conditions": 4860,
-  "untranslatedUnique": 612,
-  "untranslatedTotal": 761,
-  "partialUnique": 1293,
+  "conditions": 4853,
+  "untranslatedUnique": 610,
+  "untranslatedTotal": 760,
+  "partialUnique": 1290,
   "translatedShare": 84
  },
  "untranslated": [
@@ -211,7 +211,6 @@
   "(await callbackHoldFor(row.clientId, phoneTail(row.phone), now)) === \"wait\"",
   "(await countLiveReelAds(tx, property.id)) > 0",
   "(await countStoppingReelAds(next)) > 0",
-  "(await findPhoneOwners([digits], { limit: 1, db: tx })).length > 0",
   "(await markNotInRegistry(property.id, req.agent!.id)) === 0",
   "(await postToTeamGroup({ kind, dedupKey: `deal:${d.id}`, html, image, stickerFileId: await sticker(), voiceTe…",
   "(await prisma.deal.count({ where: { propertyId: existing.id } })) > 0",
@@ -295,6 +294,7 @@
   "await handledByQuietHours([agentId], payload)",
   "await initiativeOptedOut({ clientId: client.id, conversationId: target.kind === \"bot\" ? target.id : null })",
   "await isCustomerAgentTurnOff({ channel: options.channel ?? source.channel, accountId: options.accountId, conv…",
+  "await isDuplicateDelivery(SITE_LISTING_CHANGE_CHANNEL, deliveryKey, { isNewEvent: () => siteChangeHappenedAga…",
   "await loopGuard(chatId, now)",
   "await manualRobotCallLimitReached(req.agent!.id)",
   "await outboundRedialRecentlyDialed(row.clientId, row.phone, now)",
@@ -329,7 +329,6 @@
   "changedFields.includes(\"instagramUrl\") && agentReelLinkClosed(existing.status, can(req, \"properties.editForei…",
   "channel && !bot.toggles.channels[channel]",
   "channel === \"INSTAGRAM\" && body.token?.trim()",
-  "client instanceof PhoneOwnedError",
   "client.assignedAgentId !== req.agent!.id",
   "client.assignedAgentId !== req.agent!.id && !can(req, \"clients.viewAll\")",
   "client?.assignedAgentId === access.viewerId",
@@ -375,7 +374,6 @@
   "deal.version !== parsed.data.version",
   "decideClientCardAccess(scopeToOwnAgent(req), { ...client, acceptedAt: null }, false) === \"denied\"",
   "delivery.propertyId !== p.id || delivery.versionId !== row.id || delivery.createdById !== req.agent!.id || de…",
-  "desiredPlaces && desiredPlaces.length > MAX_DESIRED_PLACES && desiredPlaces.length > (await prisma.clientDesi…",
   "digits.replace(/\\D/g, \"\").length < 5",
   "dispatchLikelyInProgress(p.videoHandoffDispatchStartedAt, now)",
   "dropMetaLoginState(state) === \"assets\"",
@@ -385,6 +383,7 @@
   "err instanceof ChunkedUploadError",
   "err instanceof ClientMergeOpenDealError",
   "err instanceof ClientMergeTrashedError",
+  "err instanceof ClientPurgeBlockedError",
   "err instanceof ConversationClientLinkError",
   "err instanceof DealAnnulError",
   "err instanceof DealCurrencyError",
@@ -490,8 +489,6 @@
   "ownAgentId && existing.assignedAgentId !== ownAgentId",
   "ownAgentId && ownAgentId === client.assignedAgentId && !client.acceptedAt",
   "ownAgentId && taskOwnerId !== ownAgentId",
-  "owner && (!force || owner.phone === data.phone)",
-  "ownerPhonePlan.kind === \"fixSellerPhone\" && !(await applySellerPhoneFix(tx, ownerPhonePlan, req.agent!.id, ex…",
   "pair.botReplyDelaySec !== undefined || pair.botReplyMaxWaitSec !== undefined || pair.followUpWindowStart !== …",
   "pair.liveVoicePrompt !== undefined && pair.liveVoicePrompt.trim() && pair.liveVoicePrompt.trim() !== DEFAULT_…",
   "pair.workHoursStart !== undefined || pair.workHoursEnd !== undefined || pair.alarmHoursStart !== undefined ||…",
@@ -549,6 +546,7 @@
   "req.agent!.id !== deal.agentId",
   "req.agent!.id !== result.deal.agentId",
   "req.agent!.role !== \"ADMIN\" && req.agent!.role !== \"DIRECTOR\" && (client.assignmentCompletedAt || client.dele…",
+  "req.params.id === req.agent!.sid",
   "request?.kind !== \"PRICE_CHANGE\" || request.status !== \"PENDING\" || readPriceUndoGuard(request.payload)?.assi…",
   "requestedTail !== phoneTail(client.phone)",
   "reserved && reactivationWeekKey(reserved) === payload.weekKey",
@@ -596,6 +594,7 @@
   "state.blockedUntil && state.blockedUntil > new Date()",
   "state?.contactKeyFingerprint && state.contactKeyFingerprint !== fingerprint",
   "state?.enabled && !state.sourceStopped && state.sellerKeyRekeyPage !== null && deadline - Date.now() > 12000",
+  "stepUpMethod(agent) === \"totp\"",
   "stillTalking(c, shootingDate)",
   "stopping || customerBusy[lane]",
   "stored?.state === \"done\" && (canManageProperty(req, property) || (await canManageOrIsHandoffMontajer(req, pro…",
@@ -622,7 +621,6 @@
   "typeof rest.sharePostTelegram === \"boolean\"",
   "typeof rest.sipExtension === \"string\"",
   "typeof update?.update_id !== \"number\"",
-  "updated instanceof PhoneOwnedError",
   "uploadedParts.length !== session.totalParts",
   "value.startsWith(\"••••\")",
   "verdict.startsWith(\"ask_\")",
@@ -4134,11 +4132,6 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 78,
-     "direct": false,
-     "conf": "через общую часть"
-    },
-    {
      "i": 79,
      "direct": false,
      "conf": "через общую часть"
@@ -6054,16 +6047,6 @@
     },
     {
      "i": 74,
-     "direct": false,
-     "conf": "через общую часть"
-    },
-    {
-     "i": 76,
-     "direct": true,
-     "conf": "точно"
-    },
-    {
-     "i": 78,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -9494,11 +9477,6 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 78,
-     "direct": false,
-     "conf": "через общую часть"
-    },
-    {
      "i": 79,
      "direct": false,
      "conf": "через общую часть"
@@ -9648,11 +9626,6 @@
      "i": 49,
      "direct": false,
      "conf": "через часть экрана"
-    },
-    {
-     "i": 78,
-     "direct": false,
-     "conf": "через общую часть"
     },
     {
      "i": 79,
@@ -15500,9 +15473,7 @@
     "idempotencyGuard",
     "pultWriteRefresh"
    ],
-   "screens": [
-    "/profile"
-   ],
+   "screens": [],
    "tree": [
     {
      "t": "если нет: продление ключ доступа",
@@ -15590,6 +15561,20 @@
      ]
     },
     {
+     "t": "если stepUpMethod(agent) === \"totp\"",
+     "k": "if",
+     "a": [],
+     "c": [
+      {
+       "t": "отказ: такое уже есть: «У вас включён код из приложения-аутентификатора. Введите его, СМС не…»",
+       "k": "do",
+       "a": [],
+       "c": []
+      }
+     ],
+     "raw": "stepUpMethod(agent) === \"totp\""
+    },
+    {
      "t": "если нет: получилось",
      "k": "if",
      "a": [],
@@ -15633,12 +15618,7 @@
     "предел частоты запросов",
     "вход выполнен"
    ],
-   "screens": [
-    "/hall-of-fame",
-    "/profile",
-    "/team",
-    "/team/:id"
-   ],
+   "screens": [],
    "tree": [
     {
      "t": "всё хорошо, отвечает данными",
@@ -15750,7 +15730,7 @@
      ]
     },
     {
-     "t": "если есть двухфакторный код включено (сотрудник) и есть двухфакторный код секрет (сотрудник)",
+     "t": "если stepUpMethod(agent) === \"totp\"",
      "k": "if",
      "a": [],
      "c": [
@@ -15758,17 +15738,11 @@
        "t": "если !secret || !verifyTotpCode(agent.phone, secret, parsed.data.code)",
        "k": "if",
        "a": [],
-       "c": [
-        {
-         "t": "отказ: не вошёл в систему: «Неверный код из приложения-аутентификатора»",
-         "k": "do",
-         "a": [],
-         "c": []
-        }
-       ],
+       "c": [],
        "raw": "!secret || !verifyTotpCode(agent.phone, secret, parsed.data.code)"
       }
-     ]
+     ],
+     "raw": "stepUpMethod(agent) === \"totp\""
     },
     {
      "t": "иначе",
@@ -15779,14 +15753,7 @@
        "t": "если нет: получилось",
        "k": "if",
        "a": [],
-       "c": [
-        {
-         "t": "отказ: не вошёл в систему",
-         "k": "do",
-         "a": [],
-         "c": []
-        }
-       ]
+       "c": []
       }
      ]
     },
@@ -17404,6 +17371,19 @@
      "raw": "client.assignedAgentId !== req.agent!.id && !can(req, \"clients.viewAll\")"
     },
     {
+     "t": "если есть такая запись",
+     "k": "if",
+     "a": [],
+     "c": [
+      {
+       "t": "отказ: такое уже есть: «По этому клиенту уже есть заявка — она ждёт решения руководства»",
+       "k": "do",
+       "a": [],
+       "c": []
+      }
+     ]
+    },
+    {
      "t": "если нет: получилось",
      "k": "if",
      "a": [],
@@ -18727,6 +18707,40 @@
        "k": "do",
        "a": [],
        "c": []
+      }
+     ]
+    },
+    {
+     "t": "пробует сделать",
+     "k": "try",
+     "a": [],
+     "c": [
+      {
+       "t": "все изменения разом: либо всё, либо ничего",
+       "k": "do",
+       "a": [],
+       "c": []
+      }
+     ]
+    },
+    {
+     "t": "если не получилось",
+     "k": "catch",
+     "a": [],
+     "c": [
+      {
+       "t": "если err instanceof ClientPurgeBlockedError",
+       "k": "if",
+       "a": [],
+       "c": [
+        {
+         "t": "отказ: такое уже есть",
+         "k": "do",
+         "a": [],
+         "c": []
+        }
+       ],
+       "raw": "err instanceof ClientPurgeBlockedError"
       }
      ]
     },
@@ -21011,20 +21025,6 @@
      "raw": "parsed.data.status && parsed.data.status !== existing.status"
     },
     {
-     "t": "если desiredPlaces && desiredPlaces.length > MAX_DESIRED_PLACES && desiredPlaces.length > (await prisma.clientDesi…",
-     "k": "if",
-     "a": [],
-     "c": [
-      {
-       "t": "отказ: данные неверные: «Мест поиска не больше …. Уберите лишние и…»",
-       "k": "do",
-       "a": [],
-       "c": []
-      }
-     ],
-     "raw": "desiredPlaces && desiredPlaces.length > MAX_DESIRED_PLACES && desiredPlaces.length > (await prisma.clientDesi…"
-    },
-    {
      "t": "если есть owned",
      "k": "if",
      "a": [],
@@ -21051,35 +21051,14 @@
      ]
     },
     {
-     "t": "поломка: «owned»",
+     "t": "все изменения разом: либо всё, либо ничего",
      "k": "do",
      "a": [
-      "все изменения разом: либо всё, либо ничего",
       "меняет: клиент",
       "удаляет: клиент желаемое place",
       "заводит: клиент желаемое place"
      ],
      "c": [
-      {
-       "t": "если есть телефон или есть extra phones количество",
-       "k": "if",
-       "a": [],
-       "c": [
-        {
-         "t": "если есть owned",
-         "k": "if",
-         "a": [],
-         "c": [
-          {
-           "t": "поломка: «owned»",
-           "k": "do",
-           "a": [],
-           "c": []
-          }
-         ]
-        }
-       ]
-      },
       {
        "t": "меняет: клиент",
        "k": "do",
@@ -21155,20 +21134,6 @@
        "raw": "typeof data.phone === \"string\" && data.phone !== existing.phone"
       }
      ]
-    },
-    {
-     "t": "если updated instanceof PhoneOwnedError",
-     "k": "if",
-     "a": [],
-     "c": [
-      {
-       "t": "отказ: такое уже есть",
-       "k": "do",
-       "a": [],
-       "c": []
-      }
-     ],
-     "raw": "updated instanceof PhoneOwnedError"
     },
     {
      "t": "если нет: updated",
@@ -21520,39 +21485,10 @@
        ]
       },
       {
-       "t": "все изменения разом: либо всё, либо ничего",
+       "t": "заводит: клиент",
        "k": "do",
-       "a": [
-        "заводит: клиент"
-       ],
-       "c": [
-        {
-         "t": "если (await findPhoneOwners([digits], { limit: 1, db: tx })).length > 0",
-         "k": "if",
-         "a": [],
-         "c": [],
-         "raw": "(await findPhoneOwners([digits], { limit: 1, db: tx })).length > 0"
-        },
-        {
-         "t": "заводит: клиент",
-         "k": "do",
-         "a": [],
-         "c": []
-        }
-       ]
-      },
-      {
-       "t": "если нет: заведён",
-       "k": "if",
        "a": [],
-       "c": [
-        {
-         "t": "отказ: такое уже есть: «Этот номер только что записали другому клиенту. Наберите ещё раз»",
-         "k": "do",
-         "a": [],
-         "c": []
-        }
-       ]
+       "c": []
       }
      ]
     },
@@ -22389,61 +22325,10 @@
      ]
     },
     {
-     "t": "поломка: «Клиент с таким телефоном уже существует»",
+     "t": "заводит: клиент",
      "k": "do",
-     "a": [
-      "все изменения разом: либо всё, либо ничего",
-      "заводит: клиент"
-     ],
-     "c": [
-      {
-       "t": "если owner && (!force || owner.phone === data.phone)",
-       "k": "if",
-       "a": [],
-       "c": [
-        {
-         "t": "поломка: «Клиент с таким телефоном уже существует»",
-         "k": "do",
-         "a": [],
-         "c": []
-        }
-       ],
-       "raw": "owner && (!force || owner.phone === data.phone)"
-      },
-      {
-       "t": "если есть owned",
-       "k": "if",
-       "a": [],
-       "c": [
-        {
-         "t": "поломка: «owned»",
-         "k": "do",
-         "a": [],
-         "c": []
-        }
-       ]
-      },
-      {
-       "t": "заводит: клиент",
-       "k": "do",
-       "a": [],
-       "c": []
-      }
-     ]
-    },
-    {
-     "t": "если client instanceof PhoneOwnedError",
-     "k": "if",
      "a": [],
-     "c": [
-      {
-       "t": "отказ: такое уже есть",
-       "k": "do",
-       "a": [],
-       "c": []
-      }
-     ],
-     "raw": "client instanceof PhoneOwnedError"
+     "c": []
     },
     {
      "t": "если нет: право «clients.assign»",
@@ -26770,7 +26655,7 @@
        "a": [],
        "c": [
         {
-         "t": "поломка: «Клиент этой сделки в Корзине — сначала восстановите карточку»",
+         "t": "поломка: «Объект не найден»",
          "k": "do",
          "a": [
           "все изменения разом: либо всё, либо ничего",
@@ -26779,13 +26664,6 @@
           "меняет: сделка"
          ],
          "c": [
-          {
-           "t": "если есть is reviving cancelled",
-           "k": "if",
-           "a": [],
-           "c": [],
-           "more": true
-          },
           {
            "t": "если есть is completing",
            "k": "if",
@@ -37358,14 +37236,7 @@
      "t": "если !verifyTotpCode(agent.phone, secret, parsed.data.code)",
      "k": "if",
      "a": [],
-     "c": [
-      {
-       "t": "отказ: не вошёл в систему: «Неверный код — проверьте время на телефоне и попробуйте снова»",
-       "k": "do",
-       "a": [],
-       "c": []
-      }
-     ],
+     "c": [],
      "raw": "!verifyTotpCode(agent.phone, secret, parsed.data.code)"
     },
     {
@@ -37446,14 +37317,7 @@
      "t": "если !verifyTotpCode(agent.phone, secret, parsed.data.code)",
      "k": "if",
      "a": [],
-     "c": [
-      {
-       "t": "отказ: не вошёл в систему: «Неверный код»",
-       "k": "do",
-       "a": [],
-       "c": []
-      }
-     ],
+     "c": [],
      "raw": "!verifyTotpCode(agent.phone, secret, parsed.data.code)"
     },
     {
@@ -39327,6 +39191,20 @@
     "/profile"
    ],
    "tree": [
+    {
+     "t": "если req.params.id === req.agent!.sid",
+     "k": "if",
+     "a": [],
+     "c": [
+      {
+       "t": "отказ: такое уже есть: «Это устройство, с которого вы сейчас работаете. Чтобы выйти, нажмите…»",
+       "k": "do",
+       "a": [],
+       "c": []
+      }
+     ],
+     "raw": "req.params.id === req.agent!.sid"
+    },
     {
      "t": "если нет: получилось",
      "k": "if",
@@ -41676,7 +41554,7 @@
      ]
     },
     {
-     "t": "если нет: заведён (заявка)",
+     "t": "если есть такая запись",
      "k": "if",
      "a": [],
      "c": [
@@ -41687,6 +41565,12 @@
        "c": []
       }
      ]
+    },
+    {
+     "t": "заводит: объект удалить заявка",
+     "k": "do",
+     "a": [],
+     "c": []
     },
     {
      "t": "создано",
@@ -49561,12 +49445,6 @@
        ],
        "c": [
         {
-         "t": "если вид — «fixSellerPhone»",
-         "k": "if",
-         "a": [],
-         "c": []
-        },
-        {
          "t": "если статус задан",
          "k": "if",
          "a": [],
@@ -49588,18 +49466,10 @@
          "c": []
         },
         {
-         "t": "если ownerPhonePlan.kind === \"fixSellerPhone\" && !(await applySellerPhoneFix(tx, ownerPhonePlan, req.agent!.id, ex…",
+         "t": "если вид — «fixSellerPhone»",
          "k": "if",
          "a": [],
-         "c": [
-          {
-           "t": "поломка",
-           "k": "do",
-           "a": [],
-           "c": []
-          }
-         ],
-         "raw": "ownerPhonePlan.kind === \"fixSellerPhone\" && !(await applySellerPhoneFix(tx, ownerPhonePlan, req.agent!.id, ex…"
+         "c": []
         },
         {
          "t": "меняет: объект",
@@ -63228,25 +63098,6 @@
      ]
     },
     {
-     "t": "меняет: sms сообщение",
-     "k": "do",
-     "a": [],
-     "c": []
-    },
-    {
-     "t": "если количество больше 0 и payom not delivered содержит есть статус",
-     "k": "if",
-     "a": [],
-     "c": [
-      {
-       "t": "запись в журнал ошибок",
-       "k": "do",
-       "a": [],
-       "c": []
-      }
-     ]
-    },
-    {
      "t": "всё хорошо, отвечает данными",
      "k": "do",
      "a": [],
@@ -67784,6 +67635,12 @@
      "a": [],
      "c": [
       {
+       "t": "если это не доставка завершить",
+       "k": "if",
+       "a": [],
+       "c": []
+      },
+      {
        "t": "всё хорошо, отвечает данными",
        "k": "do",
        "a": [],
@@ -68477,7 +68334,7 @@
      ]
     },
     {
-     "t": "если это дубль доставка",
+     "t": "если await isDuplicateDelivery(SITE_LISTING_CHANGE_CHANNEL, deliveryKey, { isNewEvent: () => siteChangeHappenedAga…",
      "k": "if",
      "a": [],
      "c": [
@@ -68487,7 +68344,8 @@
        "a": [],
        "c": []
       }
-     ]
+     ],
+     "raw": "await isDuplicateDelivery(SITE_LISTING_CHANGE_CHANNEL, deliveryKey, { isNewEvent: () => siteChangeHappenedAga…"
     },
     {
      "t": "пробует сделать",
@@ -68509,7 +68367,7 @@
          "c": []
         },
         {
-         "t": "если действие — «deleted» и есть опубликованные on сайт",
+         "t": "если действие — «deleted»",
          "k": "if",
          "a": [],
          "c": [
@@ -69138,6 +68996,12 @@
      "a": [],
      "c": [
       {
+       "t": "если это не доставка завершить",
+       "k": "if",
+       "a": [],
+       "c": []
+      },
+      {
        "t": "если есть already и нет: удалён at",
        "k": "if",
        "a": [],
@@ -69153,23 +69017,24 @@
      ]
     },
     {
-     "t": "если вид — «OTHER» и есть причина",
-     "k": "if",
-     "a": [],
-     "c": [
-      {
-       "t": "запись в журнал ошибок",
-       "k": "do",
-       "a": [],
-       "c": []
-      }
-     ]
-    },
-    {
      "t": "пробует сделать",
      "k": "try",
      "a": [],
-     "c": []
+     "c": [
+      {
+       "t": "если вид — «OTHER» и есть причина",
+       "k": "if",
+       "a": [],
+       "c": [
+        {
+         "t": "запись в журнал ошибок",
+         "k": "do",
+         "a": [],
+         "c": []
+        }
+       ]
+      }
+     ]
     },
     {
      "t": "если не получилось",

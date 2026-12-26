@@ -405,3 +405,12 @@ describe("auth transitions clear update snapshots", () => {
     expect(data.size).toBe(0);
   });
 });
+
+describe("неверный код подтверждения (26.12.2026)", () => {
+  it("422 WRONG_CODE: ни обновления токена, ни второго такого же запроса", async () => {
+    useAuthStore.getState().setSession(A, "tokA");
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ error: "Неверный код", code: "WRONG_CODE" }), { status: 422, headers: { "Content-Type": "application/json" } }));
+    await expect(api("/auth/step-up", { method: "POST", body: { code: "000000" } })).rejects.toThrow("Неверный код");
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+});

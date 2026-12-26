@@ -55,8 +55,13 @@ describe("Журнал событий безопасности", () => {
   });
 
   it("отзыв устройства и отвязка Telegram записаны", async () => {
-    const session = await prisma.session.findFirst({ where: { agentId, revokedAt: null } });
-    const del = await request(app).delete(`/api/v1/me/sessions/${session!.id}`).set("Authorization", `Bearer ${token}`);
+    // Текущее устройство отсюда не отзывается (26.12.2026), поэтому отзываем второе.
+    const current = await prisma.session.findFirst({ where: { agentId, revokedAt: null } });
+    const other = await prisma.session.create({ data: { agentId, deviceKey: `other-${runId}`, device: "Второе устройство" } });
+    const own = await request(app).delete(`/api/v1/me/sessions/${current!.id}`).set("Authorization", `Bearer ${token}`);
+    expect(own.status).toBe(409);
+    expect(await prisma.auditLog.count({ where: { entityId: agentId, action: "SESSION_REVOKED" } })).toBe(0);
+    const del = await request(app).delete(`/api/v1/me/sessions/${other.id}`).set("Authorization", `Bearer ${token}`);
     expect(del.status).toBe(204);
     await audit("SESSION_REVOKED");
 

@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **835**. Развилок в самих путях: **2709**; вместе с задачами по расписанию и фоновыми заданиями — **4899**. Модулей: **93**.
+Путей: **835**. Развилок в самих путях: **2702**; вместе с задачами по расписанию и фоновыми заданиями — **4892**. Модулей: **93**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -2167,6 +2167,9 @@
 - если !agent || !agent.isActive
   - return res.status(401).json({ error: "Не авторизован" });
     · ответ 401 — «Не авторизован»
+- если stepUpMethod(agent) === "totp"
+  - return res.status(409).json({ error: "У вас включён код из приложения-аутентификатора. Введите его, СМС не ну…
+    · ответ 409 — «У вас включён код из приложения-аутентификатора. Введите его, СМС не…»
 - const issued = await issueLoginCode(agent, parsed.data.channel, { purpose: "step-up", excludePushEndpoint: pa…
   · зовёт issueLoginCode()
 - если !issued.ok
@@ -2184,11 +2187,11 @@
 
 `apps/api/src/routes/auth.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, предел частоты запросов, вход выполнен
 
-- const agent = await prisma.agent.findUnique({ where: { id: req.agent!.id }, select: { totpEnabled: true, role…
+- const agent = await prisma.agent.findUnique({ where: { id: req.agent!.id }, select: { totpEnabled: true, totp…
   · читает в базе: agent
 - const until = elevatedUntil(req.agent!.id, req.agent!.sid);
   · зовёт elevatedUntil()
-- res.json({ elevated: until !== null || stepUpExemptRole(agent?.role), method: agent?.totpEnabled ? "totp" : "…
+- res.json({ elevated: until !== null || stepUpExemptRole(agent?.role), method: stepUpMethod(agent), expiresAt:…
   · ответ 200
 
 ### POST /api/v1/auth/step-up
@@ -2222,18 +2225,18 @@
 - если !agent || !agent.isActive
   - return res.status(401).json({ error: "Не авторизован" });
     · ответ 401 — «Не авторизован»
-- если agent.totpEnabled && agent.totpSecret
+- если stepUpMethod(agent) === "totp"
   - const secret = decryptSecretSafe(agent.totpSecret);
     · зовёт decryptSecretSafe()
   - если !secret || !verifyTotpCode(agent.phone, secret, parsed.data.code)
-    - return res.status(401).json({ error: "Неверный код из приложения-аутентификатора" });
-      · ответ 401 — «Неверный код из приложения-аутентификатора»
+    - return rejectWrongCode(res, "Неверный код из приложения-аутентификатора");
+      · зовёт rejectWrongCode()
 - иначе
   - const checked = await verifyLoginCode(agent.id, parsed.data.code, "step-up", await codeSourceFor(agent.id, cl…
     · зовёт verifyLoginCode()
   - если !checked.ok
-    - return res.status(401).json({ error: checked.error });
-      · ответ 401
+    - return rejectWrongCode(res, checked.error);
+      · зовёт rejectWrongCode()
 - grantSessionElevation(agent.id, req.agent!.sid, STEP_UP_MINUTES);
   · зовёт grantSessionElevation()
 - res.json({ elevated: true });
@@ -2841,6 +2844,11 @@
 - если client.assignedAgentId !== req.agent!.id && !can(req, "clients.viewAll")
   - return res.status(403).json({ error: "Заявку заводит агент, который ведёт карточку" });
     · ответ 403 — «Заявку заводит агент, который ведёт карточку»
+- const existing = await prisma.clientDeleteRequest.findFirst({ where: { clientId: client.id, status: "PENDING"…
+  · читает в базе: clientDeleteRequest
+- если existing
+  - return res.status(409).json({ error: "По этому клиенту уже есть заявка — она ждёт решения руководства" });
+    · ответ 409 — «По этому клиенту уже есть заявка — она ждёт решения руководства»
 - const filed = await fileClientDeleteRequest({ clientId: client.id, requestedById: req.agent!.id, reason: pars…
   · зовёт fileClientDeleteRequest()
 - если !filed.ok
@@ -3298,6 +3306,17 @@
 - если !client || !client.deletedAt
   - return res.status(404).json({ error: "Клиент не найден в корзине" });
     · ответ 404 — «Клиент не найден в корзине»
+- пробует
+  - await prisma.$transaction((tx)
+    · всё внутри — одной транзакцией
+- если сорвалось
+  - если err instanceof ClientPurgeBlockedError
+    - return res.status(409).json({ error: err.message });
+      · ответ 409
+  - throw err;
+    · пробрасывает ошибку дальше
+- await cancelClientCallbackRequests(client.id).catch(()
+  · зовёт cancelClientCallbackRequests()
 - const purged = await prisma.$transaction(async (tx)
   · пробрасывает ошибку дальше
   · всё внутри — одной транзакцией
@@ -3306,10 +3325,8 @@
   · удаляет в базе: dealReview
   · удаляет в базе: deal
   · удаляет в базе: client
-  - const dealIds = await assertClientPurgeable(tx, client);
+  - const dealIds = await assertClientPurgeable(tx, client.id);
     · зовёт assertClientPurgeable()
-  - await cancelClientCallbackRequests(client.id, tx);
-    · зовёт cancelClientCallbackRequests()
   - const files = await listDealDocumentFileNames(dealIds, tx);
     · зовёт listDealDocumentFileNames()
   - await tx.$executeRaw`UPDATE "BotConversation" SET "clientId"=NULL, "leadDraft"=(CASE WHEN jsonb_typeof("leadD…
@@ -4121,9 +4138,6 @@
 - если parsed.data.status && parsed.data.status !== existing.status
   - return res.status(400).json({ error: "Статус клиента вручную не меняется: в CRM его больше нет. Работу с клие…
     · ответ 400 — «Статус клиента вручную не меняется: в CRM его больше нет. Работу с…»
-- если desiredPlaces && desiredPlaces.length > MAX_DESIRED_PLACES && desiredPlaces.length > (await prisma.clientDesi…
-  - return res.status(400).json({ error: `Мест поиска не больше ${MAX_DESIRED_PLACES}. Уберите лишние и добавьте …
-    · ответ 400 — «Мест поиска не больше ${MAX_DESIRED_PLACES}. Уберите лишние и…»
 - const owned = await phoneOwnershipError(req, data, existing.id);
   · зовёт phoneOwnershipError()
 - если owned
@@ -4133,20 +4147,12 @@
   - return res.status(409).json({ error: staffError, code: STAFF_PHONE_ERROR_CODE });
     · ответ 409
 - const updated = await prisma.$transaction(async (tx)
-  · ошибка PhoneOwnedError — «owned»
+  · пробрасывает ошибку дальше
   · всё внутри — одной транзакцией
   · меняет в базе: client
   · удаляет в базе: clientDesiredPlace
   · создаёт в базе: clientDesiredPlace
   · читает в базе: client
-  - если data.phone || data.extraPhones?.length
-    - await lockClientPhones(tx, [data.phone, ...(data.extraPhones ?? [])]);
-      · зовёт lockClientPhones()
-    - const owned = await phoneOwnershipError(req, data, existing.id, tx);
-      · зовёт phoneOwnershipError()
-    - если owned
-      - throw new PhoneOwnedError(owned);
-        · ошибка PhoneOwnedError — «owned»
   - const claimed = await tx.client.update({ where: { id: existing.id, deletedAt: null }, data: { ...data, update…
     · пробрасывает ошибку дальше
     · меняет в базе: client
@@ -4178,9 +4184,6 @@
       · зовёт followSellerPhoneChange()
   - return tx.client.findUniqueOrThrow({ where: { id: existing.id }, include: { desiredPlaces: { orderBy: { creat…
     · читает в базе: client
-- если updated instanceof PhoneOwnedError
-  - return res.status(409).json({ error: updated.message });
-    · ответ 409
 - если !updated
   - return res.status(409).json(conflict);
     · ответ 409
@@ -4291,19 +4294,8 @@
   - если staffMatch
     - return res.status(409).json({ error: staffPhoneError(staffMatch), code: STAFF_PHONE_ERROR_CODE });
       · ответ 409
-  - const created = await prisma.$transaction(async (tx)
-    · всё внутри — одной транзакцией
+  - client = await prisma.client.create({ data: { fullName: `Исходящий ***${digits.replace(/\D/g, "").slice(-2)}`…
     · создаёт в базе: client
-    - await lockClientPhones(tx, [digits]);
-      · зовёт lockClientPhones()
-    - если (await findPhoneOwners([digits], { limit: 1, db: tx })).length > 0
-      - return null;
-        · дословно из кода
-    - return tx.client.create({ data: { fullName: `Исходящий ***${digits.replace(/\D/g, "").slice(-2)}`, phone: dig…
-      · создаёт в базе: client
-  - если !created
-    - return res.status(409).json({ error: "Этот номер только что записали другому клиенту. Наберите ещё раз" });
-      · ответ 409 — «Этот номер только что записали другому клиенту. Наберите ещё раз»
 - const result = await originateCallToClient(req.agent!.id, client, { archiveReview });
   · команда телефонии
 - если archiveReview && (result.ok || result.status === 502)
@@ -4634,27 +4626,8 @@
     - если fuzzyClient
       - return res.status(200).json({ warning: `Похожее имя и похожий номер уже есть в базе — карточка «${hint.fullNa…
         · ответ 200
-- const client = await prisma.$transaction(async (tx)
-  · ошибка PhoneOwnedError — «Клиент с таким телефоном уже существует»
-  · всё внутри — одной транзакцией
+- const client = await prisma.client.create({ data: { ...data, assignedAt: new Date(), ...(data.kind === "BUYER…
   · создаёт в базе: client
-  - await lockClientPhones(tx, [data.phone, ...(data.extraPhones ?? [])]);
-    · зовёт lockClientPhones()
-  - const [owner] = await findPhoneOwners([data.phone], { limit: 1, db: tx });
-    · зовёт findPhoneOwners()
-  - если owner && (!force || owner.phone === data.phone)
-    - throw new PhoneOwnedError("Клиент с таким телефоном уже существует");
-      · ошибка PhoneOwnedError — «Клиент с таким телефоном уже существует»
-  - const owned = await phoneOwnershipError(req, data, undefined, tx);
-    · зовёт phoneOwnershipError()
-  - если owned
-    - throw new PhoneOwnedError(owned);
-      · ошибка PhoneOwnedError — «owned»
-  - return tx.client.create({ data: { ...data, assignedAt: new Date(), ...(data.kind === "BUYER" ? { requirements…
-    · создаёт в базе: client
-- если client instanceof PhoneOwnedError
-  - return res.status(409).json({ error: client.message });
-    · ответ 409
 - если !can(req, "clients.assign")
   - assignedAgentId = creator.id;
     · дословно из кода
@@ -6276,21 +6249,14 @@
       · дословно из кода
   - пробует
     - const updated = await prisma.$transaction(async (tx)
-      · ошибка DealConflictError — «Клиент этой сделки в Корзине — сначала восстановите карточку»
+      · ошибка DealConflictError — «Объект не найден»
       · всё внутри — одной транзакцией
-      · обращается к базе своим SQL
       · читает в базе: property
       · меняет в базе: property
       · меняет в базе: client
       · считает в базе: deal
       · читает в базе: deal
       · меняет в базе: deal
-      - если isRevivingCancelled
-        - const [card] = await tx.$queryRaw<{ deletedAt: Date | null }[]>`SELECT "deletedAt" FROM "Client" WHERE id = $…
-          · обращается к базе своим SQL
-        - если !card || card.deletedAt
-          - throw new DealConflictError("Клиент этой сделки в Корзине — сначала восстановите карточку");
-            · ошибка DealConflictError — «Клиент этой сделки в Корзине — сначала восстановите карточку»
       - если isCompleting
         - const property = await tx.property.findUnique({ where: { id: existing.propertyId } });
           · читает в базе: property
@@ -9866,8 +9832,8 @@
 - const secret = decryptSecretSafe(agent.totpSecret)!;
   · зовёт decryptSecretSafe()
 - если !verifyTotpCode(agent.phone, secret, parsed.data.code)
-  - return res.status(401).json({ error: "Неверный код — проверьте время на телефоне и попробуйте снова" });
-    · ответ 401 — «Неверный код — проверьте время на телефоне и попробуйте снова»
+  - return rejectWrongCode(res, "Неверный код — проверьте время на телефоне и попробуйте снова");
+    · зовёт rejectWrongCode()
 - await prisma.agent.update({ where: { id: agent.id }, data: { totpEnabled: true } });
   · меняет в базе: agent
 - logAudit(req, "TOTP_ENABLE", "Agent", agent.id);
@@ -9895,8 +9861,8 @@
 - const secret = decryptSecretSafe(agent.totpSecret)!;
   · зовёт decryptSecretSafe()
 - если !verifyTotpCode(agent.phone, secret, parsed.data.code)
-  - return res.status(401).json({ error: "Неверный код" });
-    · ответ 401 — «Неверный код»
+  - return rejectWrongCode(res, "Неверный код");
+    · зовёт rejectWrongCode()
 - await prisma.agent.update({ where: { id: agent.id }, data: { totpEnabled: false, totpSecret: null } });
   · меняет в базе: agent
 - logAudit(req, "TOTP_DISABLE", "Agent", agent.id);
@@ -10418,6 +10384,9 @@
 
 `apps/api/src/routes/me.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен
 
+- если req.params.id === req.agent!.sid
+  - return res.status(409).json({ error: "Это устройство, с которого вы сейчас работаете. Чтобы выйти, нажмите «В…
+    · ответ 409 — «Это устройство, с которого вы сейчас работаете. Чтобы выйти, нажмите…»
 - const ok = await revokeSession(req.agent!.id, req.params.id);
   · зовёт revokeSession()
 - если !ok
@@ -10434,7 +10403,7 @@
 
 - const sessions = await listActiveSessions(req.agent!.id);
   · зовёт listActiveSessions()
-- res.json({ maxDevices: MAX_DEVICES, sessions: sessions.map((s)
+- res.json({ maxDevices: MAX_DEVICES, inactivityDays: Math.round(SESSION_INACTIVITY_MS / (24 * 60 * 60 * 1000))…
   · ответ 200
 
 ### POST /api/v1/me/telegram-link
@@ -11304,11 +11273,13 @@
 - если !canManageProperty(req, property)
   - return res.status(403).json({ error: "Заявку заводит агент, который ведёт этот объект" });
     · ответ 403 — «Заявку заводит агент, который ведёт этот объект»
-- const request = await createPropertyDeleteRequest({ propertyId: property.id, requestedById: req.agent!.id, re…
-  · зовёт createPropertyDeleteRequest()
-- если !request.created
-  - return request.reason === "pending" ? res.status(409).json({ error: "По этому объекту уже есть заявка — она ж…
+- const existing = await prisma.propertyDeleteRequest.findFirst({ where: { propertyId: property.id, status: "PE…
+  · читает в базе: propertyDeleteRequest
+- если existing
+  - return res.status(409).json({ error: "По этому объекту уже есть заявка — она ждёт решения руководства" });
     · ответ 409 — «По этому объекту уже есть заявка — она ждёт решения руководства»
+- const request = await prisma.propertyDeleteRequest.create({ data: { propertyId: property.id, requestedById: r…
+  · создаёт в базе: propertyDeleteRequest
 - logAudit(req, "DELETE_REQUEST", "Property", property.id, { requestId: request.id, reason: parsed.data.reason,…
   · зовёт logAudit()
 - const author = await prisma.agent.findUnique({ where: { id: req.agent!.id }, select: { fullName: true } });
@@ -14036,9 +14007,6 @@
     · читает в базе: property
     · меняет в базе: property
     · создаёт в базе: priceChange
-    - если ownerPhonePlan.kind === "fixSellerPhone"
-      - await lockClientPhones(tx, [ownerPhonePlan.phone]);
-        · зовёт lockClientPhones()
     - если data.status !== undefined
       - если !await statusStillAllowed(tx, { id: existing.id, status: existing.status }, data.status, can(req, "properties…
         - throw new PropertyConflictError();
@@ -14048,9 +14016,9 @@
         · обращается к базе своим SQL
     - const before = writesPrice ? await tx.property.findUniqueOrThrow({ where: { id: existing.id } }) : existing;
       · читает в базе: property
-    - если ownerPhonePlan.kind === "fixSellerPhone" && !(await applySellerPhoneFix(tx, ownerPhonePlan, req.agent!.id, ex…
-      - throw new PropertyConflictError();
-        · ошибка PropertyConflictError
+    - если ownerPhonePlan.kind === "fixSellerPhone"
+      - await applySellerPhoneFix(tx, ownerPhonePlan, req.agent!.id, existing.shortId);
+        · зовёт applySellerPhoneFix()
     - const result = await tx.property.updateMany({ where: clientVersion !== undefined ? { id: req.params.id, versi…
       · меняет в базе: property
     - если clientVersion !== undefined && result.count === 0
@@ -18419,13 +18387,8 @@
     · ответ 400 — «Неверные данные»
 - await recordRecruitmentSmsReceipt(id, status, at);
   · зовёт recordRecruitmentSmsReceipt()
-- const updated = await prisma.smsMessage.updateMany({ where: { provider: "payom", providerMessageId: id, OR: […
-  · меняет в базе: smsMessage
-- если updated.count > 0 && PAYOM_NOT_DELIVERED.includes(status)
-  - const row = await prisma.smsMessage.findFirst({ where: { provider: "payom", providerMessageId: id }, select: …
-    · читает в базе: smsMessage
-  - void logSystemError( "sms", `СМС не доставлено (${PURPOSE_LABELS[row?.purpose ?? ""] ?? row?.purpose ?? "?"})…
-    · запись в журнал ошибок
+- await applySmsReceipt(id);
+  · зовёт applySmsReceipt()
 - res.json({ ok: true });
   · ответ 200
 
@@ -20035,6 +19998,9 @@
   - return res.status(200).json({ ignored: true });
     · ответ 200
 - если messageId && (await isDuplicateDelivery("GOOGLE_BUDGET", messageId))
+  - если !(await isDeliveryComplete("GOOGLE_BUDGET", messageId))
+    - return res.status(503).json({ error: "Ещё обрабатывается" });
+      · ответ 503 — «Ещё обрабатывается»
   - return res.status(200).json({ ok: true, duplicate: true });
     · ответ 200
 - пробует
@@ -20060,7 +20026,7 @@
   - await createNotifications( recipients.map((r)
     · зовёт createNotifications()
   - если messageId
-    - void markProcessedMessageComplete("GOOGLE_BUDGET", messageId);
+    - await markProcessedMessageComplete("GOOGLE_BUDGET", messageId);
       · зовёт markProcessedMessageComplete()
   - res.status(200).json({ ok: true });
     · ответ 200
@@ -20068,7 +20034,7 @@
   - void logSystemError("api", `Бюджетное оповещение Google не доставлено: ${err instanceof Error ? err.message :…
     · запись в журнал ошибок
   - если messageId
-    - void releaseProcessedMessage("GOOGLE_BUDGET", messageId);
+    - await releaseProcessedMessage("GOOGLE_BUDGET", messageId);
       · зовёт releaseProcessedMessage()
   - res.status(500).json({ error: "Повторите доставку" });
     · ответ 500 — «Повторите доставку»
@@ -20457,18 +20423,18 @@
   - result = await generateCoverImage(parsed.data.topic);
     · зовёт generateCoverImage()
 - если сорвалось
-  - void releaseProcessedMessage(SITE_COVER_IMAGE_CHANNEL, deliveryKey);
+  - await releaseProcessedMessage(SITE_COVER_IMAGE_CHANNEL, deliveryKey);
     · зовёт releaseProcessedMessage()
   - throw err;
     · пробрасывает ошибку дальше
 - если !result.ok || !result.image
-  - void releaseProcessedMessage(SITE_COVER_IMAGE_CHANNEL, deliveryKey);
+  - await releaseProcessedMessage(SITE_COVER_IMAGE_CHANNEL, deliveryKey);
     · зовёт releaseProcessedMessage()
   - return res.status(502).json({ error: result.error ?? "Не удалось нарисовать обложку" });
     · ответ 502
 - пробует
 - если сорвалось
-  - void releaseProcessedMessage(SITE_COVER_IMAGE_CHANNEL, deliveryKey);
+  - await releaseProcessedMessage(SITE_COVER_IMAGE_CHANNEL, deliveryKey);
     · зовёт releaseProcessedMessage()
   - void logSystemError( "api", `Обложка статьи нарисована, но не записалась на диск (${coversDir}): ${describeEr…
     · запись в журнал ошибок
@@ -20477,7 +20443,7 @@
 - const url = publicUploadUrl(relative);
   · зовёт publicUploadUrl()
 - если !url
-  - void releaseProcessedMessage(SITE_COVER_IMAGE_CHANNEL, deliveryKey);
+  - await releaseProcessedMessage(SITE_COVER_IMAGE_CHANNEL, deliveryKey);
     · зовёт releaseProcessedMessage()
   - return res.status(503).json({ error: "Не настроен публичный адрес CRM (CRM_PUBLIC_URL)" });
     · ответ 503 — «Не настроен публичный адрес CRM (CRM_PUBLIC_URL)»
@@ -20542,7 +20508,7 @@
 - если !property
   - return res.status(404).json({ error: "Объект не найден" });
     · ответ 404 — «Объект не найден»
-- если await isDuplicateDelivery(SITE_LISTING_CHANGE_CHANNEL, deliveryKey)
+- если await isDuplicateDelivery(SITE_LISTING_CHANGE_CHANNEL, deliveryKey, { isNewEvent: () => siteChangeHappenedAga…
   - return res.status(201).json({ ok: true, duplicate: true });
     · ответ 201
 - пробует
@@ -20552,11 +20518,11 @@
     · меняет в базе: property
     - await tx.siteEditNotification.create({ data: { propertyId: property.id, action: action.toUpperCase(), changes…
       · создаёт в базе: siteEditNotification
-    - если action === "deleted" && property.publishedOnSite
-      - await tx.property.update({ where: { id: property.id }, data: { publishedOnSite: false } });
+    - если action === "deleted"
+      - await tx.property.updateMany({ where: { id: property.id, publishedOnSite: true }, data: { publishedOnSite: fa…
         · меняет в базе: property
 - если сорвалось
-  - void releaseProcessedMessage(SITE_LISTING_CHANGE_CHANNEL, deliveryKey);
+  - await releaseProcessedMessage(SITE_LISTING_CHANGE_CHANNEL, deliveryKey);
     · зовёт releaseProcessedMessage()
   - throw err;
     · пробрасывает ошибку дальше
@@ -20626,7 +20592,7 @@
       - void notifyDirectorsOfSiteEdit(existing.id, "DELETED");
         · зовёт notifyDirectorsOfSiteEdit()
     - если сорвалось
-      - void releaseProcessedMessage("SITE_LISTING_DELETED", deliveryKey);
+      - await releaseProcessedMessage("SITE_LISTING_DELETED", deliveryKey);
         · зовёт releaseProcessedMessage()
       - throw err;
         · пробрасывает ошибку дальше
@@ -20797,7 +20763,7 @@
       - return res.json({ ok: true, messages: [], botOff: true });
         · ответ 200
     - если сорвалось
-      - void releaseProcessedMessage(WEBSITE_CHAT_CHANNEL, chatDeliveryKey);
+      - await releaseProcessedMessage(WEBSITE_CHAT_CHANNEL, chatDeliveryKey);
         · зовёт releaseProcessedMessage()
       - void logSystemError("api", `Чат на сайте: сообщение не записано: ${describeError(err)}`);
         · запись в журнал ошибок
@@ -20830,29 +20796,32 @@
 - const phone = normalizeDigits(data.phone.replace(/[^\d]/g, ""));
   · зовёт normalizeDigits()
 - если await isDuplicateDelivery(WEBSITE_LEAD_CHANNEL, leadDeliveryKey)
+  - если !(await isDeliveryComplete(WEBSITE_LEAD_CHANNEL, leadDeliveryKey))
+    - return res.status(503).set("Retry-After", "15").json({ error: "Эта заявка ещё обрабатывается, повторите позже…
+      · ответ 503 — «Эта заявка ещё обрабатывается, повторите позже»
   - const already = await prisma.client.findUnique({ where: { phone }, select: { id: true, deletedAt: true } });
     · читает в базе: client
   - если already && !already.deletedAt
     - return res.status(200).json({ ok: true, created: false, clientId: already.id });
       · ответ 200
-- const districtId = await findDistrictIdByName(data.districtName);
-  · зовёт findDistrictIdByName()
-- const decision = classifyInbound({ clientText: data.comment ?? "", budgetMin: data.budgetMin, budgetMax: data…
-  · зовёт classifyInbound()
-- если decision.kind === "OTHER" && decision.reason
-  - void logSystemError( "ai", `Заявка с сайта заведена как «прочее обращение»: ${decision.reason}. Агенту не наз…
-    · запись в журнал ошибок
-- const pageUrlPropertyId = await resolvePropertyFromPageUrl(data.pageUrl);
-  · зовёт resolvePropertyFromPageUrl()
 - пробует
+  - const districtId = await findDistrictIdByName(data.districtName);
+    · зовёт findDistrictIdByName()
+  - const decision = classifyInbound({ clientText: data.comment ?? "", budgetMin: data.budgetMin, budgetMax: data…
+    · зовёт classifyInbound()
+  - если decision.kind === "OTHER" && decision.reason
+    - void logSystemError( "ai", `Заявка с сайта заведена как «прочее обращение»: ${decision.reason}. Агенту не наз…
+      · запись в журнал ошибок
+  - const pageUrlPropertyId = await resolvePropertyFromPageUrl(data.pageUrl);
+    · зовёт resolvePropertyFromPageUrl()
   - ({ clientId, created } = await createLeadFromChannel({ fullName: data.fullName, phone, source: "WEBSITE", kin…
     · зовёт createLeadFromChannel()
 - если сорвалось
-  - void releaseProcessedMessage(WEBSITE_LEAD_CHANNEL, leadDeliveryKey);
+  - await releaseProcessedMessage(WEBSITE_LEAD_CHANNEL, leadDeliveryKey);
     · зовёт releaseProcessedMessage()
   - throw err;
     · пробрасывает ошибку дальше
-- void markProcessedMessageComplete(WEBSITE_LEAD_CHANNEL, leadDeliveryKey);
+- await markProcessedMessageComplete(WEBSITE_LEAD_CHANNEL, leadDeliveryKey);
   · зовёт markProcessedMessageComplete()
 - res.status(created ? 201 : 200).json({ ok: true, created, clientId });
   · ответ (код зависит от условия)

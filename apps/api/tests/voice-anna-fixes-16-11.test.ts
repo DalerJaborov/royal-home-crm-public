@@ -20,7 +20,7 @@ import { districtListForPrompt, districtPickAllowed, mentionsRudakiDistrict, str
 import { isRudakiProperty, isSuburbanProperty, propertyOutsideServiceArea, queryOutsideServiceArea, textMentionsSuburb } from "../src/lib/suburbanProperty.js";
 import { SUBURB_SEARCH_REFUSAL, SUBURBS_OWNER_WORDS } from "../src/lib/serviceArea.js";
 import { missingRequestFields, sanitizeClientRequest } from "../src/lib/telephony/liveVoiceClientTools.js";
-import { resolveDistrict } from "../src/routes/webhooks.js";
+import { resolveDistrict } from "../src/lib/siteEditFields.js";
 import { geoMatchKey } from "../src/lib/geoNormalize.js";
 import { officialDistrictIn } from "../src/lib/searchPlace.js";
 import { PROPERTY_TOOLS, RUDAKI_VOICE_HINT, voiceDistrictFromModel } from "../src/lib/telephony/liveVoicePropertyTools.js";

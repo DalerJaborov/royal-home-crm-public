@@ -224,7 +224,7 @@ describe("вход по коду без пароля", () => {
     const send = await request(app).post("/api/v1/auth/step-up/send-code").set(auth).send({});
     expect(send.status).toBe(200);
     const code = lastCode();
-    expect((await request(app).post("/api/v1/auth/step-up").set(auth).send({ code: other(code) })).status).toBe(401);
+    expect((await request(app).post("/api/v1/auth/step-up").set(auth).send({ code: other(code) })).status).toBe(422);
     const good = await request(app).post("/api/v1/auth/step-up").set(auth).send({ code });
     expect(good.status).toBe(200);
     expect(good.body.elevated).toBe(true);

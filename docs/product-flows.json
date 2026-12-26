@@ -2,7 +2,7 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 835,
-  "forks": 4899,
+  "forks": 4892,
   "mounts": 93,
   "cron": 176,
   "jobs": 40,
@@ -9590,6 +9590,21 @@
      ]
     },
     {
+     "k": "if",
+     "t": "stepUpMethod(agent) === \"totp\"",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(409).json({ error: \"У вас включён код из приложения-аутентификатора. Введите его, СМС не ну…",
+       "a": [
+        "ответ 409 — «У вас включён код из приложения-аутентификатора. Введите его, СМС не…»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
      "k": "do",
      "t": "const issued = await issueLoginCode(agent, parsed.data.channel, { purpose: \"step-up\", excludePushEndpoint: pa…",
      "a": [
@@ -9665,7 +9680,7 @@
    "tree": [
     {
      "k": "do",
-     "t": "const agent = await prisma.agent.findUnique({ where: { id: req.agent!.id }, select: { totpEnabled: true, role…",
+     "t": "const agent = await prisma.agent.findUnique({ where: { id: req.agent!.id }, select: { totpEnabled: true, totp…",
      "a": [
       "читает в базе: agent"
      ],
@@ -9681,7 +9696,7 @@
     },
     {
      "k": "do",
-     "t": "res.json({ elevated: until !== null || stepUpExemptRole(agent?.role), method: agent?.totpEnabled ? \"totp\" : \"…",
+     "t": "res.json({ elevated: until !== null || stepUpExemptRole(agent?.role), method: stepUpMethod(agent), expiresAt:…",
      "a": [
       "ответ 200"
      ],
@@ -9829,7 +9844,7 @@
     },
     {
      "k": "if",
-     "t": "agent.totpEnabled && agent.totpSecret",
+     "t": "stepUpMethod(agent) === \"totp\"",
      "a": [],
      "c": [
       {
@@ -9847,9 +9862,9 @@
        "c": [
         {
          "k": "do",
-         "t": "return res.status(401).json({ error: \"Неверный код из приложения-аутентификатора\" });",
+         "t": "return rejectWrongCode(res, \"Неверный код из приложения-аутентификатора\");",
          "a": [
-          "ответ 401 — «Неверный код из приложения-аутентификатора»"
+          "зовёт rejectWrongCode()"
          ],
          "c": []
         }
@@ -9877,9 +9892,9 @@
        "c": [
         {
          "k": "do",
-         "t": "return res.status(401).json({ error: checked.error });",
+         "t": "return rejectWrongCode(res, checked.error);",
          "a": [
-          "ответ 401"
+          "зовёт rejectWrongCode()"
          ],
          "c": []
         }
@@ -12513,6 +12528,29 @@
     },
     {
      "k": "do",
+     "t": "const existing = await prisma.clientDeleteRequest.findFirst({ where: { clientId: client.id, status: \"PENDING\"…",
+     "a": [
+      "читает в базе: clientDeleteRequest"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "existing",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(409).json({ error: \"По этому клиенту уже есть заявка — она ждёт решения руководства\" });",
+       "a": [
+        "ответ 409 — «По этому клиенту уже есть заявка — она ждёт решения руководства»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
      "t": "const filed = await fileClientDeleteRequest({ clientId: client.id, requestedById: req.agent!.id, reason: pars…",
      "a": [
       "зовёт fileClientDeleteRequest()"
@@ -14573,6 +14611,59 @@
      ]
     },
     {
+     "k": "try",
+     "t": "пробует",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "await prisma.$transaction((tx)",
+       "a": [
+        "всё внутри — одной транзакцией"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "catch",
+     "t": "если сорвалось",
+     "a": [],
+     "c": [
+      {
+       "k": "if",
+       "t": "err instanceof ClientPurgeBlockedError",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return res.status(409).json({ error: err.message });",
+         "a": [
+          "ответ 409"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "throw err;",
+       "a": [
+        "пробрасывает ошибку дальше"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "await cancelClientCallbackRequests(client.id).catch(()",
+     "a": [
+      "зовёт cancelClientCallbackRequests()"
+     ],
+     "c": []
+    },
+    {
      "k": "do",
      "t": "const purged = await prisma.$transaction(async (tx)",
      "a": [
@@ -14587,17 +14678,9 @@
      "c": [
       {
        "k": "do",
-       "t": "const dealIds = await assertClientPurgeable(tx, client);",
+       "t": "const dealIds = await assertClientPurgeable(tx, client.id);",
        "a": [
         "зовёт assertClientPurgeable()"
-       ],
-       "c": []
-      },
-      {
-       "k": "do",
-       "t": "await cancelClientCallbackRequests(client.id, tx);",
-       "a": [
-        "зовёт cancelClientCallbackRequests()"
        ],
        "c": []
       },
@@ -18192,21 +18275,6 @@
      ]
     },
     {
-     "k": "if",
-     "t": "desiredPlaces && desiredPlaces.length > MAX_DESIRED_PLACES && desiredPlaces.length > (await prisma.clientDesi…",
-     "a": [],
-     "c": [
-      {
-       "k": "do",
-       "t": "return res.status(400).json({ error: `Мест поиска не больше ${MAX_DESIRED_PLACES}. Уберите лишние и добавьте …",
-       "a": [
-        "ответ 400 — «Мест поиска не больше ${MAX_DESIRED_PLACES}. Уберите лишние и…»"
-       ],
-       "c": []
-      }
-     ]
-    },
-    {
      "k": "do",
      "t": "const owned = await phoneOwnershipError(req, data, existing.id);",
      "a": [
@@ -18248,7 +18316,7 @@
      "k": "do",
      "t": "const updated = await prisma.$transaction(async (tx)",
      "a": [
-      "ошибка PhoneOwnedError — «owned»",
+      "пробрасывает ошибку дальше",
       "всё внутри — одной транзакцией",
       "меняет в базе: client",
       "удаляет в базе: clientDesiredPlace",
@@ -18256,44 +18324,6 @@
       "читает в базе: client"
      ],
      "c": [
-      {
-       "k": "if",
-       "t": "data.phone || data.extraPhones?.length",
-       "a": [],
-       "c": [
-        {
-         "k": "do",
-         "t": "await lockClientPhones(tx, [data.phone, ...(data.extraPhones ?? [])]);",
-         "a": [
-          "зовёт lockClientPhones()"
-         ],
-         "c": []
-        },
-        {
-         "k": "do",
-         "t": "const owned = await phoneOwnershipError(req, data, existing.id, tx);",
-         "a": [
-          "зовёт phoneOwnershipError()"
-         ],
-         "c": []
-        },
-        {
-         "k": "if",
-         "t": "owned",
-         "a": [],
-         "c": [
-          {
-           "k": "do",
-           "t": "throw new PhoneOwnedError(owned);",
-           "a": [
-            "ошибка PhoneOwnedError — «owned»"
-           ],
-           "c": []
-          }
-         ]
-        }
-       ]
-      },
       {
        "k": "do",
        "t": "const claimed = await tx.client.update({ where: { id: existing.id, deletedAt: null }, data: { ...data, update…",
@@ -18437,21 +18467,6 @@
        "t": "return tx.client.findUniqueOrThrow({ where: { id: existing.id }, include: { desiredPlaces: { orderBy: { creat…",
        "a": [
         "читает в базе: client"
-       ],
-       "c": []
-      }
-     ]
-    },
-    {
-     "k": "if",
-     "t": "updated instanceof PhoneOwnedError",
-     "a": [],
-     "c": [
-      {
-       "k": "do",
-       "t": "return res.status(409).json({ error: updated.message });",
-       "a": [
-        "ответ 409"
        ],
        "c": []
       }
@@ -18951,59 +18966,11 @@
       },
       {
        "k": "do",
-       "t": "const created = await prisma.$transaction(async (tx)",
+       "t": "client = await prisma.client.create({ data: { fullName: `Исходящий ***${digits.replace(/\\D/g, \"\").slice(-2)}`…",
        "a": [
-        "всё внутри — одной транзакцией",
         "создаёт в базе: client"
        ],
-       "c": [
-        {
-         "k": "do",
-         "t": "await lockClientPhones(tx, [digits]);",
-         "a": [
-          "зовёт lockClientPhones()"
-         ],
-         "c": []
-        },
-        {
-         "k": "if",
-         "t": "(await findPhoneOwners([digits], { limit: 1, db: tx })).length > 0",
-         "a": [],
-         "c": [
-          {
-           "k": "do",
-           "t": "return null;",
-           "a": [
-            "дословно из кода"
-           ],
-           "c": []
-          }
-         ]
-        },
-        {
-         "k": "do",
-         "t": "return tx.client.create({ data: { fullName: `Исходящий ***${digits.replace(/\\D/g, \"\").slice(-2)}`, phone: dig…",
-         "a": [
-          "создаёт в базе: client"
-         ],
-         "c": []
-        }
-       ]
-      },
-      {
-       "k": "if",
-       "t": "!created",
-       "a": [],
-       "c": [
-        {
-         "k": "do",
-         "t": "return res.status(409).json({ error: \"Этот номер только что записали другому клиенту. Наберите ещё раз\" });",
-         "a": [
-          "ответ 409 — «Этот номер только что записали другому клиенту. Наберите ещё раз»"
-         ],
-         "c": []
-        }
-       ]
+       "c": []
       }
      ]
     },
@@ -20457,91 +20424,11 @@
     },
     {
      "k": "do",
-     "t": "const client = await prisma.$transaction(async (tx)",
+     "t": "const client = await prisma.client.create({ data: { ...data, assignedAt: new Date(), ...(data.kind === \"BUYER…",
      "a": [
-      "ошибка PhoneOwnedError — «Клиент с таким телефоном уже существует»",
-      "всё внутри — одной транзакцией",
       "создаёт в базе: client"
      ],
-     "c": [
-      {
-       "k": "do",
-       "t": "await lockClientPhones(tx, [data.phone, ...(data.extraPhones ?? [])]);",
-       "a": [
-        "зовёт lockClientPhones()"
-       ],
-       "c": []
-      },
-      {
-       "k": "do",
-       "t": "const [owner] = await findPhoneOwners([data.phone], { limit: 1, db: tx });",
-       "a": [
-        "зовёт findPhoneOwners()"
-       ],
-       "c": []
-      },
-      {
-       "k": "if",
-       "t": "owner && (!force || owner.phone === data.phone)",
-       "a": [],
-       "c": [
-        {
-         "k": "do",
-         "t": "throw new PhoneOwnedError(\"Клиент с таким телефоном уже существует\");",
-         "a": [
-          "ошибка PhoneOwnedError — «Клиент с таким телефоном уже существует»"
-         ],
-         "c": []
-        }
-       ]
-      },
-      {
-       "k": "do",
-       "t": "const owned = await phoneOwnershipError(req, data, undefined, tx);",
-       "a": [
-        "зовёт phoneOwnershipError()"
-       ],
-       "c": []
-      },
-      {
-       "k": "if",
-       "t": "owned",
-       "a": [],
-       "c": [
-        {
-         "k": "do",
-         "t": "throw new PhoneOwnedError(owned);",
-         "a": [
-          "ошибка PhoneOwnedError — «owned»"
-         ],
-         "c": []
-        }
-       ]
-      },
-      {
-       "k": "do",
-       "t": "return tx.client.create({ data: { ...data, assignedAt: new Date(), ...(data.kind === \"BUYER\" ? { requirements…",
-       "a": [
-        "создаёт в базе: client"
-       ],
-       "c": []
-      }
-     ]
-    },
-    {
-     "k": "if",
-     "t": "client instanceof PhoneOwnedError",
-     "a": [],
-     "c": [
-      {
-       "k": "do",
-       "t": "return res.status(409).json({ error: client.message });",
-       "a": [
-        "ответ 409"
-       ],
-       "c": []
-      }
-     ]
+     "c": []
     },
     {
      "k": "if",
@@ -27695,9 +27582,8 @@
          "k": "do",
          "t": "const updated = await prisma.$transaction(async (tx)",
          "a": [
-          "ошибка DealConflictError — «Клиент этой сделки в Корзине — сначала восстановите карточку»",
+          "ошибка DealConflictError — «Объект не найден»",
           "всё внутри — одной транзакцией",
-          "обращается к базе своим SQL",
           "читает в базе: property",
           "меняет в базе: property",
           "меняет в базе: client",
@@ -27706,36 +27592,6 @@
           "меняет в базе: deal"
          ],
          "c": [
-          {
-           "k": "if",
-           "t": "isRevivingCancelled",
-           "a": [],
-           "c": [
-            {
-             "k": "do",
-             "t": "const [card] = await tx.$queryRaw<{ deletedAt: Date | null }[]>`SELECT \"deletedAt\" FROM \"Client\" WHERE id = $…",
-             "a": [
-              "обращается к базе своим SQL"
-             ],
-             "c": []
-            },
-            {
-             "k": "if",
-             "t": "!card || card.deletedAt",
-             "a": [],
-             "c": [
-              {
-               "k": "do",
-               "t": "throw new DealConflictError(\"Клиент этой сделки в Корзине — сначала восстановите карточку\");",
-               "a": [
-                "ошибка DealConflictError — «Клиент этой сделки в Корзине — сначала восстановите карточку»"
-               ],
-               "c": []
-              }
-             ]
-            }
-           ]
-          },
           {
            "k": "if",
            "t": "isCompleting",
@@ -44329,9 +44185,9 @@
      "c": [
       {
        "k": "do",
-       "t": "return res.status(401).json({ error: \"Неверный код — проверьте время на телефоне и попробуйте снова\" });",
+       "t": "return rejectWrongCode(res, \"Неверный код — проверьте время на телефоне и попробуйте снова\");",
        "a": [
-        "ответ 401 — «Неверный код — проверьте время на телефоне и попробуйте снова»"
+        "зовёт rejectWrongCode()"
        ],
        "c": []
       }
@@ -44458,9 +44314,9 @@
      "c": [
       {
        "k": "do",
-       "t": "return res.status(401).json({ error: \"Неверный код\" });",
+       "t": "return rejectWrongCode(res, \"Неверный код\");",
        "a": [
-        "ответ 401 — «Неверный код»"
+        "зовёт rejectWrongCode()"
        ],
        "c": []
       }
@@ -47123,6 +46979,21 @@
    "handlerRef": null,
    "tree": [
     {
+     "k": "if",
+     "t": "req.params.id === req.agent!.sid",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(409).json({ error: \"Это устройство, с которого вы сейчас работаете. Чтобы выйти, нажмите «В…",
+       "a": [
+        "ответ 409 — «Это устройство, с которого вы сейчас работаете. Чтобы выйти, нажмите…»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
      "k": "do",
      "t": "const ok = await revokeSession(req.agent!.id, req.params.id);",
      "a": [
@@ -47190,7 +47061,7 @@
     },
     {
      "k": "do",
-     "t": "res.json({ maxDevices: MAX_DEVICES, sessions: sessions.map((s)",
+     "t": "res.json({ maxDevices: MAX_DEVICES, inactivityDays: Math.round(SESSION_INACTIVITY_MS / (24 * 60 * 60 * 1000))…",
      "a": [
       "ответ 200"
      ],
@@ -50491,26 +50362,34 @@
     },
     {
      "k": "do",
-     "t": "const request = await createPropertyDeleteRequest({ propertyId: property.id, requestedById: req.agent!.id, re…",
+     "t": "const existing = await prisma.propertyDeleteRequest.findFirst({ where: { propertyId: property.id, status: \"PE…",
      "a": [
-      "зовёт createPropertyDeleteRequest()"
+      "читает в базе: propertyDeleteRequest"
      ],
      "c": []
     },
     {
      "k": "if",
-     "t": "!request.created",
+     "t": "existing",
      "a": [],
      "c": [
       {
        "k": "do",
-       "t": "return request.reason === \"pending\" ? res.status(409).json({ error: \"По этому объекту уже есть заявка — она ж…",
+       "t": "return res.status(409).json({ error: \"По этому объекту уже есть заявка — она ждёт решения руководства\" });",
        "a": [
         "ответ 409 — «По этому объекту уже есть заявка — она ждёт решения руководства»"
        ],
        "c": []
       }
      ]
+    },
+    {
+     "k": "do",
+     "t": "const request = await prisma.propertyDeleteRequest.create({ data: { propertyId: property.id, requestedById: r…",
+     "a": [
+      "создаёт в базе: propertyDeleteRequest"
+     ],
+     "c": []
     },
     {
      "k": "do",
@@ -62654,21 +62533,6 @@
        "c": [
         {
          "k": "if",
-         "t": "ownerPhonePlan.kind === \"fixSellerPhone\"",
-         "a": [],
-         "c": [
-          {
-           "k": "do",
-           "t": "await lockClientPhones(tx, [ownerPhonePlan.phone]);",
-           "a": [
-            "зовёт lockClientPhones()"
-           ],
-           "c": []
-          }
-         ]
-        },
-        {
-         "k": "if",
          "t": "data.status !== undefined",
          "a": [],
          "c": [
@@ -62714,14 +62578,14 @@
         },
         {
          "k": "if",
-         "t": "ownerPhonePlan.kind === \"fixSellerPhone\" && !(await applySellerPhoneFix(tx, ownerPhonePlan, req.agent!.id, ex…",
+         "t": "ownerPhonePlan.kind === \"fixSellerPhone\"",
          "a": [],
          "c": [
           {
            "k": "do",
-           "t": "throw new PropertyConflictError();",
+           "t": "await applySellerPhoneFix(tx, ownerPhonePlan, req.agent!.id, existing.shortId);",
            "a": [
-            "ошибка PropertyConflictError"
+            "зовёт applySellerPhoneFix()"
            ],
            "c": []
           }
@@ -82358,34 +82222,11 @@
     },
     {
      "k": "do",
-     "t": "const updated = await prisma.smsMessage.updateMany({ where: { provider: \"payom\", providerMessageId: id, OR: […",
+     "t": "await applySmsReceipt(id);",
      "a": [
-      "меняет в базе: smsMessage"
+      "зовёт applySmsReceipt()"
      ],
      "c": []
-    },
-    {
-     "k": "if",
-     "t": "updated.count > 0 && PAYOM_NOT_DELIVERED.includes(status)",
-     "a": [],
-     "c": [
-      {
-       "k": "do",
-       "t": "const row = await prisma.smsMessage.findFirst({ where: { provider: \"payom\", providerMessageId: id }, select: …",
-       "a": [
-        "читает в базе: smsMessage"
-       ],
-       "c": []
-      },
-      {
-       "k": "do",
-       "t": "void logSystemError( \"sms\", `СМС не доставлено (${PURPOSE_LABELS[row?.purpose ?? \"\"] ?? row?.purpose ?? \"?\"})…",
-       "a": [
-        "запись в журнал ошибок"
-       ],
-       "c": []
-      }
-     ]
     },
     {
      "k": "do",
@@ -89351,6 +89192,21 @@
      "a": [],
      "c": [
       {
+       "k": "if",
+       "t": "!(await isDeliveryComplete(\"GOOGLE_BUDGET\", messageId))",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return res.status(503).json({ error: \"Ещё обрабатывается\" });",
+         "a": [
+          "ответ 503 — «Ещё обрабатывается»"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
        "k": "do",
        "t": "return res.status(200).json({ ok: true, duplicate: true });",
        "a": [
@@ -89471,7 +89327,7 @@
        "c": [
         {
          "k": "do",
-         "t": "void markProcessedMessageComplete(\"GOOGLE_BUDGET\", messageId);",
+         "t": "await markProcessedMessageComplete(\"GOOGLE_BUDGET\", messageId);",
          "a": [
           "зовёт markProcessedMessageComplete()"
          ],
@@ -89509,7 +89365,7 @@
        "c": [
         {
          "k": "do",
-         "t": "void releaseProcessedMessage(\"GOOGLE_BUDGET\", messageId);",
+         "t": "await releaseProcessedMessage(\"GOOGLE_BUDGET\", messageId);",
          "a": [
           "зовёт releaseProcessedMessage()"
          ],
@@ -91277,7 +91133,7 @@
      "c": [
       {
        "k": "do",
-       "t": "void releaseProcessedMessage(SITE_COVER_IMAGE_CHANNEL, deliveryKey);",
+       "t": "await releaseProcessedMessage(SITE_COVER_IMAGE_CHANNEL, deliveryKey);",
        "a": [
         "зовёт releaseProcessedMessage()"
        ],
@@ -91300,7 +91156,7 @@
      "c": [
       {
        "k": "do",
-       "t": "void releaseProcessedMessage(SITE_COVER_IMAGE_CHANNEL, deliveryKey);",
+       "t": "await releaseProcessedMessage(SITE_COVER_IMAGE_CHANNEL, deliveryKey);",
        "a": [
         "зовёт releaseProcessedMessage()"
        ],
@@ -91329,7 +91185,7 @@
      "c": [
       {
        "k": "do",
-       "t": "void releaseProcessedMessage(SITE_COVER_IMAGE_CHANNEL, deliveryKey);",
+       "t": "await releaseProcessedMessage(SITE_COVER_IMAGE_CHANNEL, deliveryKey);",
        "a": [
         "зовёт releaseProcessedMessage()"
        ],
@@ -91368,7 +91224,7 @@
      "c": [
       {
        "k": "do",
-       "t": "void releaseProcessedMessage(SITE_COVER_IMAGE_CHANNEL, deliveryKey);",
+       "t": "await releaseProcessedMessage(SITE_COVER_IMAGE_CHANNEL, deliveryKey);",
        "a": [
         "зовёт releaseProcessedMessage()"
        ],
@@ -91656,7 +91512,7 @@
     },
     {
      "k": "if",
-     "t": "await isDuplicateDelivery(SITE_LISTING_CHANGE_CHANNEL, deliveryKey)",
+     "t": "await isDuplicateDelivery(SITE_LISTING_CHANGE_CHANNEL, deliveryKey, { isNewEvent: () => siteChangeHappenedAga…",
      "a": [],
      "c": [
       {
@@ -91693,12 +91549,12 @@
         },
         {
          "k": "if",
-         "t": "action === \"deleted\" && property.publishedOnSite",
+         "t": "action === \"deleted\"",
          "a": [],
          "c": [
           {
            "k": "do",
-           "t": "await tx.property.update({ where: { id: property.id }, data: { publishedOnSite: false } });",
+           "t": "await tx.property.updateMany({ where: { id: property.id, publishedOnSite: true }, data: { publishedOnSite: fa…",
            "a": [
             "меняет в базе: property"
            ],
@@ -91717,7 +91573,7 @@
      "c": [
       {
        "k": "do",
-       "t": "void releaseProcessedMessage(SITE_LISTING_CHANGE_CHANNEL, deliveryKey);",
+       "t": "await releaseProcessedMessage(SITE_LISTING_CHANGE_CHANNEL, deliveryKey);",
        "a": [
         "зовёт releaseProcessedMessage()"
        ],
@@ -92015,7 +91871,7 @@
          "c": [
           {
            "k": "do",
-           "t": "void releaseProcessedMessage(\"SITE_LISTING_DELETED\", deliveryKey);",
+           "t": "await releaseProcessedMessage(\"SITE_LISTING_DELETED\", deliveryKey);",
            "a": [
             "зовёт releaseProcessedMessage()"
            ],
@@ -92767,7 +92623,7 @@
          "c": [
           {
            "k": "do",
-           "t": "void releaseProcessedMessage(WEBSITE_CHAT_CHANNEL, chatDeliveryKey);",
+           "t": "await releaseProcessedMessage(WEBSITE_CHAT_CHANNEL, chatDeliveryKey);",
            "a": [
             "зовёт releaseProcessedMessage()"
            ],
@@ -92914,6 +92770,21 @@
      "a": [],
      "c": [
       {
+       "k": "if",
+       "t": "!(await isDeliveryComplete(WEBSITE_LEAD_CHANNEL, leadDeliveryKey))",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return res.status(503).set(\"Retry-After\", \"15\").json({ error: \"Эта заявка ещё обрабатывается, повторите позже…",
+         "a": [
+          "ответ 503 — «Эта заявка ещё обрабатывается, повторите позже»"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
        "k": "do",
        "t": "const already = await prisma.client.findUnique({ where: { phone }, select: { id: true, deletedAt: true } });",
        "a": [
@@ -92939,49 +92810,49 @@
      ]
     },
     {
-     "k": "do",
-     "t": "const districtId = await findDistrictIdByName(data.districtName);",
-     "a": [
-      "зовёт findDistrictIdByName()"
-     ],
-     "c": []
-    },
-    {
-     "k": "do",
-     "t": "const decision = classifyInbound({ clientText: data.comment ?? \"\", budgetMin: data.budgetMin, budgetMax: data…",
-     "a": [
-      "зовёт classifyInbound()"
-     ],
-     "c": []
-    },
-    {
-     "k": "if",
-     "t": "decision.kind === \"OTHER\" && decision.reason",
-     "a": [],
-     "c": [
-      {
-       "k": "do",
-       "t": "void logSystemError( \"ai\", `Заявка с сайта заведена как «прочее обращение»: ${decision.reason}. Агенту не наз…",
-       "a": [
-        "запись в журнал ошибок"
-       ],
-       "c": []
-      }
-     ]
-    },
-    {
-     "k": "do",
-     "t": "const pageUrlPropertyId = await resolvePropertyFromPageUrl(data.pageUrl);",
-     "a": [
-      "зовёт resolvePropertyFromPageUrl()"
-     ],
-     "c": []
-    },
-    {
      "k": "try",
      "t": "пробует",
      "a": [],
      "c": [
+      {
+       "k": "do",
+       "t": "const districtId = await findDistrictIdByName(data.districtName);",
+       "a": [
+        "зовёт findDistrictIdByName()"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "const decision = classifyInbound({ clientText: data.comment ?? \"\", budgetMin: data.budgetMin, budgetMax: data…",
+       "a": [
+        "зовёт classifyInbound()"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "decision.kind === \"OTHER\" && decision.reason",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "void logSystemError( \"ai\", `Заявка с сайта заведена как «прочее обращение»: ${decision.reason}. Агенту не наз…",
+         "a": [
+          "запись в журнал ошибок"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "const pageUrlPropertyId = await resolvePropertyFromPageUrl(data.pageUrl);",
+       "a": [
+        "зовёт resolvePropertyFromPageUrl()"
+       ],
+       "c": []
+      },
       {
        "k": "do",
        "t": "({ clientId, created } = await createLeadFromChannel({ fullName: data.fullName, phone, source: \"WEBSITE\", kin…",
@@ -92999,7 +92870,7 @@
      "c": [
       {
        "k": "do",
-       "t": "void releaseProcessedMessage(WEBSITE_LEAD_CHANNEL, leadDeliveryKey);",
+       "t": "await releaseProcessedMessage(WEBSITE_LEAD_CHANNEL, leadDeliveryKey);",
        "a": [
         "зовёт releaseProcessedMessage()"
        ],
@@ -93017,7 +92888,7 @@
     },
     {
      "k": "do",
-     "t": "void markProcessedMessageComplete(WEBSITE_LEAD_CHANNEL, leadDeliveryKey);",
+     "t": "await markProcessedMessageComplete(WEBSITE_LEAD_CHANNEL, leadDeliveryKey);",
      "a": [
       "зовёт markProcessedMessageComplete()"
      ],

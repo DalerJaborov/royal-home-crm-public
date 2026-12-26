@@ -44,8 +44,10 @@ import {
   listActiveSessions,
   revokeSession,
   MAX_DEVICES,
+  SESSION_INACTIVITY_MS,
 } from "../lib/sessions.js";
 import { isElevated, requireElevation } from "../lib/stepUp.js";
+import { rejectWrongCode } from "../lib/wrongCode.js";
 import { buildRegistrationOptions, confirmRegistration, listPasskeys, removePasskey, passkeyLoginEnabled } from "../lib/passkeys.js";
 import { sendPushToAgent } from "../push.js";
 import { buildRoyalScoreView } from "../lib/royalScore.js";
@@ -273,7 +275,7 @@ meRouter.post("/2fa/confirm", requireAuth, requireElevation, async (req, res) =>
   }
   const secret = decryptSecretSafe(agent.totpSecret)!;
   if (!verifyTotpCode(agent.phone, secret, parsed.data.code)) {
-    return res.status(401).json({ error: "Неверный код — проверьте время на телефоне и попробуйте снова" });
+    return rejectWrongCode(res, "Неверный код — проверьте время на телефоне и попробуйте снова");
   }
   await prisma.agent.update({ where: { id: agent.id }, data: { totpEnabled: true } });
   // Отключение пишется (TOTP_DISABLE ниже), включение — тоже (G13, 02.10.2026).
@@ -300,7 +302,7 @@ meRouter.post("/2fa/disable", requireAuth, requireElevation, async (req, res) =>
   }
   const secret = decryptSecretSafe(agent.totpSecret)!;
   if (!verifyTotpCode(agent.phone, secret, parsed.data.code)) {
-    return res.status(401).json({ error: "Неверный код" });
+    return rejectWrongCode(res, "Неверный код");
   }
   await prisma.agent.update({ where: { id: agent.id }, data: { totpEnabled: false, totpSecret: null } });
   logAudit(req, "TOTP_DISABLE", "Agent", agent.id);
@@ -563,17 +565,18 @@ meRouter.get("/logins", requireAuth, async (req, res) => {
  * Активные устройства (Session) — не путать с /logins (историческим журналом входов).
  * Здесь только ЖИВЫЕ сессии: максимум MAX_DEVICES одновременно, отзывается вручную
  * («Выйти» на карточке устройства — например, у сотрудника сдох телефон, а сессия
- * там всё ещё активна) или сама протухает без /auth/refresh дольше 7 дней.
+ * там всё ещё активна) или сама протухает без /auth/refresh дольше SESSION_INACTIVITY_MS.
  */
 meRouter.get("/sessions", requireAuth, async (req, res) => {
   const sessions = await listActiveSessions(req.agent!.id);
 
-  // «Это устройство» больше НЕ угадывается тут по deviceKey — тот же браузер, но с
-  // сессией, заведённой ДО раскатки X-Device-Id, не совпал бы с новым сгенерированным
-  // id и не подсветился бы вовсе (риск случайно отозвать самого себя). Точное сравнение —
-  // на фронте, через GET /auth/session (sid из refresh-cookie, см. auth.ts).
+  // «Это устройство» — точный id сеанса из токена доступа (тот же sid, что в refresh-cookie), а не догадка по
+  // deviceKey. Отдаём вместе со списком (26.12.2026): раньше экран узнавал его вторым запросом /auth/session, и пока
+  // тот шёл или падал, «Выйти» стояло у всех строк, включая текущую. null — сеанс неизвестен, отзывать нечего.
   res.json({
     maxDevices: MAX_DEVICES,
+    inactivityDays: Math.round(SESSION_INACTIVITY_MS / (24 * 60 * 60 * 1000)),
+    currentSessionId: req.agent!.sid ?? null,
     sessions: sessions.map((s) => ({
       id: s.id,
       device: s.device,
@@ -585,6 +588,10 @@ meRouter.get("/sessions", requireAuth, async (req, res) => {
 });
 
 meRouter.delete("/sessions/:id", requireAuth, async (req, res) => {
+  // Своё текущее устройство отсюда не отзывается (26.12.2026): человек принял бы его за старый телефон и вылетел сам.
+  if (req.params.id === req.agent!.sid) {
+    return res.status(409).json({ error: "Это устройство, с которого вы сейчас работаете. Чтобы выйти, нажмите «Выйти» в меню" });
+  }
   const ok = await revokeSession(req.agent!.id, req.params.id);
   if (!ok) return res.status(404).json({ error: "Сессия не найдена" });
   // События безопасности учётки — в журнал (G13, 02.10.2026): разбирая угон,

@@ -112,6 +112,9 @@ export function Login() {
   const [phoneHint, setPhoneHint] = useState<string | null>(null);
   const [telegramAvailable, setTelegramAvailable] = useState(false);
   const [resendAt, setResendAt] = useState<number>(0);
+  // Ждём не минуту между кодами, а блок (час или сутки): его может снять директор, и форма обязана уметь спросить
+  // сервер ещё раз, а не держать кнопку закрытой до старого срока (26.12.2026).
+  const [blocked, setBlocked] = useState(false);
   const phoneNow = useNow(step === "phone" && resendAt > 0);
   const phoneWaitSec = Math.max(0, Math.ceil((resendAt - phoneNow) / 1000));
   const [code, setCode] = useState("");
@@ -200,9 +203,9 @@ export function Login() {
     navigate("/");
   }
 
-  /** Запросить код: первый раз, повторно или в другом канале. */
+  /** Запросить код: первый раз, повторно или в другом канале. Блок решает сервер: при нём срок на экране не мешает спросить. */
   async function requestCode(wanted?: "sms" | "telegram") {
-    if (requestInFlight.current || Date.now() < resendAt) return;
+    if (requestInFlight.current || (!blocked && Date.now() < resendAt)) return;
     setError(null);
     if (phone.replace(/\D/g, "").length < 9) {
       setError("Введите номер полностью — например, +992900000001");
@@ -221,6 +224,7 @@ export function Login() {
       setPhoneHint(r.phoneHint);
       setTelegramAvailable(r.telegramAvailable);
       setResendAt(Date.now() + (r.resendAfterSec ?? 60) * 1000);
+      setBlocked(false);
       // devCode приходит только на локальном стенде — подставляем сами.
       setCode(r.devCode ?? "");
       setStep("code");
@@ -228,12 +232,14 @@ export function Login() {
       const waitMs = loginRetryAfterMs(err);
       if (waitMs !== null) {
         setResendAt(Date.now() + waitMs);
+        setBlocked(false);
         setError(null);
       } else {
         const block = loginBlockInfo(err);
         if (block) {
           // Лимит общий для всех каналов: до снятия гасим и «ещё раз», и Telegram.
           setResendAt(block.retryAt.getTime());
+          setBlocked(true);
           setError(loginBlockText(block));
         } else {
           setError(err instanceof Error ? err.message : "Не удалось отправить код");
@@ -345,6 +351,7 @@ export function Login() {
             phoneLabel={prettyPhone(phone)}
             resendAt={resendAt}
             onResend={() => void requestCode(resendChannel(channel))}
+            onRecheck={blocked ? () => void requestCode(resendChannel(channel)) : undefined}
             onTelegram={telegramAvailable && channel !== "telegram" ? () => void requestCode("telegram") : undefined}
             code={code}
             setCode={setCode}
@@ -357,7 +364,8 @@ export function Login() {
               setStep("phone");
               setPendingToken(null);
               setCode("");
-              setError(null);
+              // Причина закрытой кнопки (блок) остаётся на экране.
+              if (!blocked) setError(null);
             }}
           />
         ) : (
@@ -383,17 +391,18 @@ export function Login() {
                 name="phone"
                 autoComplete="username"
                 value={phone}
-                onChange={(value) => { setPhone(value); setResendAt(0); }}
+                onChange={(value) => { setPhone(value); setResendAt(0); setBlocked(false); }}
                 required
               />
             </label>
 
             {error && <ErrorNote>{error}</ErrorNote>}
-            {phoneWaitSec > 0 && <p className="login-code-status" role="status" aria-live="off">Новый код можно запросить через {phoneWaitSec} с</p>}
+            {phoneWaitSec > 0 && !blocked && <p className="login-code-status" role="status" aria-live="off">Новый код можно запросить через {phoneWaitSec} с</p>}
 
             <button className={go} type="submit" disabled={loading || phoneWaitSec > 0}>
               {loading ? "Отправляем код…" : "Получить код"}
             </button>
+            {blocked && phoneWaitSec > 0 && <RecheckBlock onClick={() => void requestCode()} loading={loading} />}
             <div className="steps" aria-hidden>
               <i className="on" />
               <i />
@@ -444,6 +453,17 @@ function ErrorNote({ children }: { children: React.ReactNode }) {
   );
 }
 
+/** Директор снял блок, а срок на этом экране ещё старый: спросить сервер снова, без перезагрузки страницы. */
+function RecheckBlock({ onClick, loading }: { onClick: () => void; loading: boolean }) {
+  return (
+    <p className="alt">
+      <button className="lnk" type="button" onClick={onClick} disabled={loading}>
+        Директор снял блок, проверить снова
+      </button>
+    </p>
+  );
+}
+
 /**
  * Шаг ввода кода: код входа (СМС / Telegram) или код из приложения-аутентификатора.
  * Поле одно на все шесть цифр — так работает автоподстановка `one-time-code`
@@ -457,6 +477,7 @@ function CodeStep({
   phoneLabel,
   resendAt,
   onResend,
+  onRecheck,
   onTelegram,
   code,
   setCode,
@@ -474,6 +495,8 @@ function CodeStep({
   phoneLabel?: string;
   resendAt: number;
   onResend?: () => void;
+  /** Действует блок (час или сутки): «проверить снова» вместо обратного отсчёта. */
+  onRecheck?: () => void;
   onTelegram?: () => void;
   code: string;
   setCode: (v: string) => void;
@@ -532,13 +555,14 @@ function CodeStep({
       {!totp && onResend && (
         <div className="login-code-secondary">
           <p className="login-code-status" role="status" aria-live="off">
-            {waitSec > 0 ? `Новый код можно запросить через ${waitSec} с` : "Код не пришёл? Отправьте ещё раз."}
+            {onRecheck && waitSec > 0 ? "Новый код пока недоступен." : waitSec > 0 ? `Новый код можно запросить через ${waitSec} с` : "Код не пришёл? Отправьте ещё раз."}
           </p>
           <div className="login-code-actions">
             <button className="lnk" type="button" onClick={onResend} disabled={waitSec > 0 || loading}>
               Отправить ещё раз
             </button>
           </div>
+          {onRecheck && waitSec > 0 && <RecheckBlock onClick={onRecheck} loading={loading} />}
         </div>
       )}
       <div className="login-code-back">
