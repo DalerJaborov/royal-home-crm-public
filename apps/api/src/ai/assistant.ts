@@ -68,7 +68,7 @@ import { UNTRUSTED_CONTENT_RULE, wrapUntrusted } from "./untrustedContent.js";
 import { logTimeline } from "../lib/timeline.js";
 import { findDistrictIdByName } from "../lib/districtLookup.js";
 import { assertClientWritable, assistantInvestigationRole, assistantToolAllowed, type AssistantActor } from "./assistant/actor.js";
-import { ASSISTANT_ACADEMY_GUIDE, ASSISTANT_FUN_MEDIA_GUIDE, ASSISTANT_LESSONS_GUIDE, assistantChannelGuide, assistantSectionsGuide } from "./assistant/promptSections.js";
+import { ASSISTANT_ACADEMY_GUIDE, ASSISTANT_FUN_MEDIA_GUIDE, ASSISTANT_LESSONS_GUIDE, ASSISTANT_PRICE_VOICE_GUIDE, assistantChannelGuide, assistantSectionsGuide } from "./assistant/promptSections.js";
 import { assistantPluginAllowed, findAssistantToolPlugin, listAssistantToolPlugins, pluginWrites } from "./assistant/tools/index.js";
 import { runAssistantToolPlugin, type RunPluginHooks } from "./assistant/tools/run.js";
 import { ownPropertyWhere } from "../lib/ownProperty.js";
@@ -1862,15 +1862,15 @@ export async function runAssistantDetailed(
     const registryGuide = registryPromptGuide(settings.registryEnabled);
     // Блок про уроки — только если актору объявлен send_lesson (группа без права, режим просмотра, скрытые
     // инструменты — нет) и каталог уроков загружен: иначе модель обещала бы то, чего сделать не может.
-    const lessonsGuide = await lessonsGuideFor(
-      pluginDeclarations(actor, options.confirmUi === true && !options.readOnly, options.channel ?? "crm", options.readOnly === true),
-    );
+    const declared = pluginDeclarations(actor, options.confirmUi === true && !options.readOnly, options.channel ?? "crm", options.readOnly === true);
+    const lessonsGuide = await lessonsGuideFor(declared);
+    const priceVoiceGuide = declared.some((d) => d.name === "change_property_price") ? ASSISTANT_PRICE_VOICE_GUIDE : "";
     const system = (persona ? SYSTEM_PROMPT.replace("Ты — встроенный ассистент CRM агентства", "Ты Шабнам, сотрудница и помощница в CRM агентства") : SYSTEM_PROMPT).replace("{{TODAY}}", dushanbeWallClock().toISOString().slice(0, 10))
       .replace("{{ROLE}}", () => actor.role)
       .replace("{{SECTIONS}}", () => assistantSectionsGuide(actor))
       .replace("{{CHANNEL}}", () => assistantChannelGuide(actor))
       .replace(OFF_TOPIC_RULE, () => (options.liveGroupChat ? LIVE_GROUP_CHAT_RULE : OFF_TOPIC_RULE))
-      + registryGuide + lessonsGuide + assistantStyle(options.channel ?? "crm", { group: options.liveGroupChat === true, persona, casual: settings.casualChatEnabled })
+      + registryGuide + priceVoiceGuide + lessonsGuide + assistantStyle(options.channel ?? "crm", { group: options.liveGroupChat === true, persona, casual: settings.casualChatEnabled })
       + settings.selfRolesBlock
       + languagePolicy.instruction + glossary + sharedKnowledge;
     // Окно истории (задача 1.7): роут уже режет схемой, но runAssistant зовут и

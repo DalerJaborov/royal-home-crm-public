@@ -21,6 +21,7 @@ import { resolveInstagramPublisher } from "./instagramPublisher.js";
 import { readJson, graphErrorMessage, fetchInstagramPermalink, PUBLISH_TIMEOUT_MS } from "./socialPublish.js";
 import { applySucceededPublishResults, handoffStatusBlockReason } from "./videoHandoff.js";
 import { logSystemError } from "./systemError.js";
+import { clipVoicePriceProblem } from "./clipVoicePrice.js";
 import { describeError } from "./describeError.js";
 
 /**
@@ -186,6 +187,16 @@ export async function runInstagramPendingContainersTick(): Promise<{
           data: { status: "CANCELLED", resolvedAt: new Date(), error: `${statusBlock} Публикация отменена.` },
         });
         void logSystemError("meta", `Instagram (объект ${row.propertyId}): отложенный контейнер отменён — ${statusBlock}`);
+        cancelled++;
+        continue;
+      }
+
+      // Пока контейнер дозревал, цену поменяли — голос в нём называет прежнюю (26.12.2026).
+      // История-ролик — тоже; карточки (цена снижена, продано) бывают фото без голоса, их сверяют до отправки.
+      const voicePrice = row.kind === "REEL" || (row.storyKind ?? "VIDEO") === "VIDEO" ? await clipVoicePriceProblem(row.propertyId) : null;
+      if (voicePrice) {
+        await prisma.pendingInstagramContainer.update({ where: { id: row.id }, data: { status: "CANCELLED", resolvedAt: new Date(), error: `Публикация отменена: ${voicePrice}.` } });
+        void logSystemError("meta", `Instagram (объект ${row.propertyId}): отложенный ролик отменён — ${voicePrice}`);
         cancelled++;
         continue;
       }

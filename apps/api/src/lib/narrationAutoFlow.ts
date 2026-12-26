@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { narrationCurrencyError, narrationFitsType, narrationLengthCheck, narrationLengthLine, narrationTextOverlay,
+import { narrationFitsType, narrationLengthCheck, narrationLengthLine, narrationTextOverlay,
   chooseNarration, hasVideoHistory, narrationDraftText, narrationLimits, narrationMixByCrm, narrationModelSupportsTajik, narrationWizardChoiceSchema, pickNarrationVoice, scopeCloneVoices,
   type NarrationConfig, type NarrationFacts, type NarrationWizardChoice,
 } from "@royal-home/shared";
@@ -17,6 +17,8 @@ import { propertyPriceTjsText } from "./reelsCaptionTemplate.js";
 import os from "node:os";
 import { mixNarrationOntoMaster, narrationFitNote, planNarrationFit, type NarrationMixResult } from "./narrationMix.js";
 import { dropReplacedClipFiles, placeMixedClip, type PlacedMix } from "./narrationPreview.js";
+import { editorMaster, narrationClipRoute } from "./narrationClipRoute.js";
+import { sendPushToAgent } from "../push.js";
 import { clipCountsAsPublished } from "./publishedClip.js";
 import { measuredNarrationCharsPerSec, narrationClipSec, narrationLengthCheckFor } from "./narrationLengthCalibration.js";
 import { propertyOwnerAgentId } from "./propertyOwner.js";
@@ -25,9 +27,9 @@ import { mediaExecutionMode } from "./mediaExecution.js";
 import { logAgentAudit } from "./audit.js";
 import { sendBackToMontajer } from "./publishedVideoFix.js";
 import { executeNarrationDelivery, NarrationDeliveryRefused, narrationDeliveryAttemptBudgetMs, narrationDeliveryRefusalIsExpected, narrationDeliveryStalled, prepareNarrationDeliveryPlan, videoIssuedToEditorAt, type NarrationDeliveryRefusalCode } from "./narrationDelivery.js";
-import { generateNarrationVersion, loadNarrationConfiguration, NARRATION_LISTEN_SOURCE, narrationQuotaExceededSince, NARRATION_QUOTA_PAUSE_MS, narrationSoundKey, speechChars } from "./narrationGeneration.js";
+import { generateNarrationVersion, loadNarrationConfiguration, NARRATION_LISTEN_SOURCE, narrationQuotaExceededSince, NARRATION_QUOTA_PAUSE_MS, narrationSoundKey, speechChars, narrationGenerationStuck } from "./narrationGeneration.js";
 import { NARRATION_PRICE_NOT_IN_TJS, NARRATION_PRICE_NOT_IN_TJS_TEXT, NARRATION_QUOTA_EXCEEDED } from "./propertyNarration.js";
-import { narrationFacts, narrationFactsCurrent, narrationHash, narrationRate, narrationScriptError, reportNarrationPriceProblem, snapshotNarrationRate, withNarrationRate } from "./propertyNarration.js";
+import { narrationFacts, narrationFactsCurrent, narrationHash, narrationRate, narrationScriptError, narrationVoicePriceBlock, NARRATION_PRICE_MISMATCH, reportNarrationPriceProblem, snapshotNarrationRate, withNarrationRate } from "./propertyNarration.js";
 import { logSystemError } from "./systemError.js";
 import { NARRATION_CLOSED_STATUSES as CLOSED_STATUSES, retireNarrationsOfClosedProperties, setPropertyNarrationOff } from "./narrationOptOut.js";
 import { narrationLastChoiceFor, rememberNarrationChoice } from "./narrationLastChoice.js";
@@ -87,12 +89,20 @@ export type NarrationAskVia = "CRM" | "TELEGRAM";
 export type AutoNarrationOutcome =
   | { status: "QUEUED"; versionId: string; revision: number; coalesced: boolean; templateId?: string | null; endingId?: string | null }
   /** DISABLED — у объекта выбрано «Без озвучки» (12.11.2026). */
-  | { status: "UNCHANGED" | "BUSY" | "CONFLICT" | "OFF" | "GONE" | "DISABLED" }
+  | { status: "UNCHANGED" | "CONFLICT" | "OFF" | "GONE" | "DISABLED" }
+  /** Прежняя ещё готовится; `stuck` — зависла, и без сверки руководства новой не будет (26.12.2026). */
+  | { status: "BUSY"; stuck: boolean }
   | { status: "INVALID"; error: string };
 
 // Условия «CRM сама готовит озвучку» — одно место, lib/narrationPlan.ts (его же читает строка монтажёру).
 export { narrationAutoEnabled };
 
+/** Новая версия вслед за идущей: сервис отвечает не дольше минуты, поэтому полторы минуты от её начала — уже свободно. */
+const NARRATION_AFTER_RUNNING_MS = 90_000;
+const releaseNeedsHuman = async (propertyId: string): Promise<boolean> => {
+  const route = await narrationClipRoute(propertyId);
+  return route.kind === "MUSIC" && route.voiceless;
+};
 export async function requestAutoNarration(input: {
   propertyId: string; actorId: string; source: AutoNarrationSource;
   script?: string; templateId?: string; endingId?: string | null; voiceId?: string;
@@ -123,6 +133,9 @@ export async function requestAutoNarration(input: {
   const cps = clipSec ? await measuredNarrationCharsPerSec() : null;
   // Курс для {цена} (21.11.2026: цена в озвучке только в сомони) — до замка, как и замеры выше.
   const usdToTjs = await narrationRate();
+  // Ролик вышел без голоса CRM (26.12.2026): перевыпуск — только после того, как человек прослушал и одобрил сам.
+  // Тихое одобрение заранее оставляло такую озвучку готовой навсегда, без единого слова человеку.
+  const approveAsId = input.approveAsId && !(await releaseNeedsHuman(input.propertyId)) ? input.approveAsId : undefined;
   const outcome = await prisma.$transaction(async (tx): Promise<AutoNarrationOutcome> => {
     await tx.$queryRaw`SELECT id FROM "Property" WHERE id = ${input.propertyId} FOR UPDATE`;
     const property = await tx.property.findUnique({ where: { id: input.propertyId }, include: { district: true } });
@@ -138,11 +151,18 @@ export async function requestAutoNarration(input: {
     }
     const latest = await tx.propertyNarrationVersion.findFirst({ where: { propertyId: property.id }, orderBy: { revision: "desc" } });
     if (input.expectedRevision !== undefined && (latest?.revision ?? 0) !== input.expectedRevision) return { status: "CONFLICT" };
-    if (latest && ["GENERATING", "UNKNOWN"].includes(latest.status)) return { status: "BUSY" };
+    // Прежняя озвучка в работе, а данные объекта уже другие (сменили цену, пока голос собирался): новая версия ставится
+    // сразу, следом за ней, — раньше правка получала «занято», и обещанный голос не появлялся (26.12.2026).
+    let startAt = generateAfter;
+    if (latest && ["GENERATING", "UNKNOWN"].includes(latest.status)) {
+      const stuck = narrationGenerationStuck(latest, now);
+      if (stuck || input.source !== "AUTO" || narrationFactsCurrent(latest, property)) return { status: "BUSY", stuck };
+      startAt = new Date(Math.max(generateAfter.getTime(), (latest.generationStartedAt ?? now).getTime() + NARRATION_AFTER_RUNNING_MS));
+    }
     const facts = narrationFacts(property, config.liveWords === true);
     const factsHash = narrationHash(facts);
     // Текст с долларами (сохранён до сторожа 21.11.2026) «не изменившимся» не считается: автоозвучка пересобирает его из шаблона.
-    if (input.source === "AUTO" && latest && narrationFactsCurrent(latest, property) && latest.source !== "MANUAL" && !narrationCurrencyError(latest.script)) return { status: "UNCHANGED" };
+    if (input.source === "AUTO" && latest && narrationFactsCurrent(latest, property) && latest.source !== "MANUAL" && !narrationVoicePriceBlock(latest, property)) return { status: "UNCHANGED" };
     // Шаблон и концовку выбирает одно ядро (shared chooseNarration, 16.11.2026): выбор человека уважается; иначе
     // шаблон и концовка прошлой версии остаются (смена цены даёт тот же текст), а у нового объекта и при «Другой
     // шаблон» они случайные и не равны прошлым. Дальше всё хранится кодами в версии, случайности больше нет.
@@ -154,7 +174,8 @@ export async function requestAutoNarration(input: {
     const drafted = narrationDraftText(config, priced, chosen.templateId, chosen.endingId);
     if (input.script === undefined) reportNarrationPriceProblem(property.shortId, priced);
     const script = input.script ?? drafted.text;
-    const error = narrationScriptError(script);
+    // Цена в тексте человека сверяется с карточкой (26.12.2026): другая сумма — отказ до оплаты.
+    const error = narrationScriptError(script, priced);
     if (error) return { status: "INVALID", error };
     const length = clipSec ? narrationLengthCheck(script, drafted.lang, clipSec, cps) : null;
     if (length && !length.fits) return { status: "INVALID", error: narrationLengthLine(length) };
@@ -168,16 +189,16 @@ export async function requestAutoNarration(input: {
     const voiceId = pickNarrationVoice(config, input.voiceId ?? latest?.voiceId ?? config.voices.find((v) => v.ownerAgentId)?.id);
     if (!voiceId) return { status: "INVALID", error: "Голоса озвучки не настроены" };
     // Курс хранится в снимке (сверка текста версии с шаблоном), в хэш фактов не входит.
-    const data = { script, factsSnapshot: priced, factsHash, voiceId, modelId: config.modelId, templateId: drafted.templateId, endingId: drafted.endingId, language: drafted.lang, generateAfter };
+    const data = { script, factsSnapshot: priced, factsHash, voiceId, modelId: config.modelId, templateId: drafted.templateId, endingId: drafted.endingId, language: drafted.lang, generateAfter: startAt };
     // Дребезг: несколько правок подряд правят одну ожидающую версию, пауза сдвигается.
     if (input.source === "AUTO" && latest && latest.status === "DRAFT" && !latest.approvedAt && latest.source !== "MANUAL" && latest.generateAfter) {
       // Несколько правок подряд — одна версия; одобрит её последний, кто правил (если правил человек).
-      await tx.propertyNarrationVersion.update({ where: { id: latest.id }, data: { ...data, ...(input.approveAsId ? { approveAsId: input.approveAsId } : {}) } });
+      await tx.propertyNarrationVersion.update({ where: { id: latest.id }, data: { ...data, ...(approveAsId ? { approveAsId } : {}) } });
       return { status: "QUEUED", versionId: latest.id, revision: latest.revision, coalesced: true, templateId: drafted.templateId, endingId: drafted.endingId };
     }
     await tx.propertyNarrationVersion.updateMany({ where: { propertyId: property.id, status: "DRAFT", generateAfter: { not: null } }, data: { generateAfter: null } });
     const created = await tx.propertyNarrationVersion.create({ data: { ...data, propertyId: property.id, revision: (latest?.revision ?? 0) + 1,
-      createdById: input.actorId, requestKey: input.requestKey ?? randomUUID(), source: input.source, ...(input.approveAsId ? { approveAsId: input.approveAsId } : {}), ...(input.askVia ? { askVia: input.askVia } : {}) } });
+      createdById: input.actorId, requestKey: input.requestKey ?? randomUUID(), source: input.source, ...(approveAsId ? { approveAsId } : {}), ...(input.askVia ? { askVia: input.askVia } : {}) } });
     return { status: "QUEUED", versionId: created.id, revision: created.revision, coalesced: false, templateId: drafted.templateId, endingId: drafted.endingId };
   });
   // Выбор сотрудника запоминаем на нём (lib/narrationLastChoice.ts): голос и тот шаблон с концовкой, что реально встали, —
@@ -242,9 +263,10 @@ export async function startNarrationForNewProperty(propertyId: string, actorId: 
  * озвучку, которую сам выбрал в мастере. Нет прав (ушёл в «только просмотр», уволен) — версия ждёт человека, как раньше.
  */
 /** Текст агента из мастера, который сервер не примет (доллары, пустой, длиннее 5000): причина — сразу в ответ сохранения. */
-export function wizardNarrationTextRejection(rawChoice: unknown): string | null {
+export async function wizardNarrationTextRejection(rawChoice: unknown, card: { price?: number | null; currency?: string | null }): Promise<string | null> {
   const parsed = narrationWizardChoiceSchema.safeParse(rawChoice ?? {});
-  return parsed.success && !parsed.data.none && parsed.data.script ? narrationScriptError(parsed.data.script) : null;
+  return parsed.success && !parsed.data.none && parsed.data.script
+    ? narrationScriptError(parsed.data.script, { price: card.price, currency: card.currency, usdToTjs: card.currency === "USD" ? await narrationRate() : null }) : null;
 }
 
 export async function narrationApproverFor(agentId: string, propertyId: string): Promise<NarrationClicker | null> {
@@ -334,8 +356,8 @@ export async function adoptListenedNarration(input: { propertyId: string; versio
   }
 }
 
-/** PRICE_NOT_IN_TJS (ревью #348): в тексте версии цена в долларах — не одобряется ни текст, ни голос. */
-export type NarrationApproval = "FORBIDDEN" | "CONFLICT" | "TEXT_APPROVED" | "AUDIO_APPROVED" | "PRICE_NOT_IN_TJS";
+/** PRICE_NOT_IN_TJS (ревью #348): в тексте версии цена в долларах; PRICE_MISMATCH (26.12.2026): цена не та, что в карточке — не одобряется ни текст, ни голос. */
+export type NarrationApproval = "FORBIDDEN" | "CONFLICT" | "TEXT_APPROVED" | "AUDIO_APPROVED" | "PRICE_NOT_IN_TJS" | "PRICE_MISMATCH";
 /** Утверждение поставила сама CRM (самоодобрение пишет approvalNotifiedAt = approvedAt одной отметкой), а не человек. */
 export function autoApprovedOnly(v: { approvedAt: Date | null; approvalNotifiedAt?: Date | null }): boolean {
   return !!v.approvedAt && !!v.approvalNotifiedAt && v.approvedAt.getTime() === v.approvalNotifiedAt.getTime();
@@ -361,11 +383,16 @@ export const UNAPPROVED_AWAITS_HUMAN_WHERE = {
  * Одно правило для карточки, Шабнам и перемикса.
  */
 export async function narrationAwaitsHuman(propertyId: string, p: { publishedChannels?: readonly string[] | null; instagramUrl?: string | null },
-  v: { status: string; storageKey?: string | null; approvedAt: Date | null; approvalNotifiedAt?: Date | null; source?: string | null }): Promise<boolean> {
+  v: { status: string; storageKey?: string | null; approvedAt: Date | null; approvalNotifiedAt?: Date | null; releaseAskedAt?: Date | null; source?: string | null }): Promise<boolean> {
   if (v.status !== "READY" || !v.storageKey) return false;
   // Аудио по тексту маркетинга ждёт человека только на вышедшем ролике (там утверждение снимается после синтеза).
   if (!v.approvedAt) return (v.source ?? "MANUAL") !== "MANUAL" || await clipCountsAsPublished(propertyId, p);
-  return autoApprovedOnly(v) && await clipCountsAsPublished(propertyId, p);
+  if (!await clipCountsAsPublished(propertyId, p)) return false;
+  if (autoApprovedOnly(v)) return true;
+  // Одобрена, но в ролике голоса CRM не было, и выпустить её человек ещё не просил (№184, 192, 197): ждёт его слова.
+  if (v.releaseAskedAt || v.source === "BACKFILL") return false;
+  const route = await narrationClipRoute(propertyId);
+  return route.kind === "MUSIC" && route.voiceless;
 }
 /** Кто одобряет озвучку разового прохода по очереди монтажа (решение владельца 12.11.2026). */
 export const NARRATION_OWNER_ROLES = ["DIRECTOR", "ADMIN"] as const;
@@ -377,7 +404,10 @@ export function isNarrationOwnerRole(role: string | null | undefined): boolean {
  *  Озвучку разового прохода (BACKFILL) одобряет только владелец (директор или администратор).
  *  Ролик уже вышел (18.11.2026): это утверждение и есть выпуск — afterNarrationApproved накладывает голос
  *  и ставит ролик в сети сразу, второго вопроса «выпустить?» нет. */
-export type NarrationApprovalInput = { propertyId: string; versionId: string; expectedRevision: number; actorId: string; isManager: boolean; actorRole?: string };
+export type NarrationApprovalInput = { propertyId: string; versionId: string; expectedRevision: number; actorId: string; isManager: boolean; actorRole?: string;
+  /** Одобряет сам человек кнопкой или словами (26.12.2026): ролик, вышедший без голоса CRM, можно перевыпустить.
+   *  Одобрение заранее (approveAsId, «▶ Прослушать» в мастере) отметки не ставит. Проход BACKFILL — никогда. */
+  releaseAsked?: boolean };
 export async function approveNarrationVersion(input: NarrationApprovalInput): Promise<NarrationApproval> {
   return prisma.$transaction((tx) => approveNarrationVersionIn(tx, input));
 }
@@ -391,7 +421,9 @@ export async function approveNarrationVersionIn(tx: TxClient, input: NarrationAp
     if (current.deletedAt || !latest || latest.id !== input.versionId || latest.revision !== input.expectedRevision || !narrationFactsCurrent(latest, current)) return "CONFLICT";
     // Голос или текст с ценой в долларах (собран до 21.11.2026) одобрить нельзя: одобренный, он молча никуда бы не ушёл.
     // Сама CRM его не пересобирает — это новая платная озвучка, её запускает человек «Исправить и озвучить».
-    if (narrationCurrencyError(latest.script)) return "PRICE_NOT_IN_TJS";
+    // Цена в голосе не та, что в карточке (26.12.2026, ОБ-211, 253, 268) — то же: одобрить нельзя.
+    const priceBlock = narrationVoicePriceBlock(latest, current);
+    if (priceBlock) return priceBlock.code;
     if (latest.status === "DRAFT") {
       if (!input.isManager) return "FORBIDDEN";
       return (await tx.propertyNarrationVersion.updateMany({ where: { id: latest.id, status: "DRAFT" }, data: { approvedAt: new Date(), approvedById: input.actorId } })).count ? "TEXT_APPROVED" : "CONFLICT";
@@ -404,6 +436,9 @@ export async function approveNarrationVersionIn(tx: TxClient, input: NarrationAp
     // Человек утверждает версию — отметка отказа «Оставить старый» больше её не держит. ПЕРВЫМ делом (ревью 18.11):
     // иначе уже утверждённая версия с отметкой застревала навсегда.
     await tx.property.updateMany({ where: { id: input.propertyId, narrationPreviewDeclinedVersionId: latest.id }, data: { narrationPreviewDeclinedVersionId: null } });
+    if (input.releaseAsked && latest.source !== "BACKFILL") {
+      await tx.propertyNarrationVersion.updateMany({ where: { id: latest.id, status: "READY", releaseAskedAt: null }, data: { releaseAskedAt: new Date() } });
+    }
     // Утверждена автоматически, а ролик уже вышел (старый обход или окно выката): утверждение человека ставится заново —
     // перемикс выпускает только версию, утверждённую человеком (remixWanted).
     if (latest.approvedAt && autoApprovedOnly(latest) && await clipCountsAsPublished(input.propertyId, current, tx)) {
@@ -415,9 +450,11 @@ export async function approveNarrationVersionIn(tx: TxClient, input: NarrationAp
   }
 }
 
-/** ADD_VOICE (12.11.2026) — ролик сдан раньше, чем одобрили озвучку, и ещё не вышел: он
+/** NOT_RELEASED (26.12.2026) — вышедший ролик с новым голосом НЕ выйдет (причина — lib/narrationForecast.ts); раньше
+ *  здесь отвечали «ждёт монтажа», и человек неделями ждал ролик, которого не будет.
+ *  ADD_VOICE (12.11.2026) — ролик сдан раньше, чем одобрили озвучку, и ещё не вышел: он
  *  возвращается монтажёру «вклейте голос», музыку и монтаж не трогать. */
-export type NarrationDeliveryStart = "QUEUED" | "PREVIEW" | "WAITING_FOR_MONTAGE" | "BUSY" | "ALREADY" | "NOT_READY" | "SOUND_REMAKE" | "CRM_REMIX" | "ADD_VOICE" | "DISABLED";
+export type NarrationDeliveryStart = "QUEUED" | "PREVIEW" | "WAITING_FOR_MONTAGE" | "BUSY" | "ALREADY" | "NOT_READY" | "SOUND_REMAKE" | "CRM_REMIX" | "ADD_VOICE" | "NOT_RELEASED" | "DISABLED";
 /**
  * Одобренное аудио — монтажёру существующим путём. Объект ещё не в очереди монтажа —
  * обход повторит, когда он туда попадёт. Ключ запроса постоянный: повтор не плодит передач.
@@ -449,7 +486,7 @@ async function startNarrationDelivery(propertyId: string, versionId: string): Pr
       ? { code: err.code, message: err.message, shortId: owner?.shortId ?? null }
       : { code: "UNEXPECTED", message: `сбой подготовки: ${err instanceof Error ? err.message : String(err)}`, shortId: owner?.shortId ?? null };
     // Голос с долларами (21.11.2026) не идёт и запасными путями ниже — ни перемиксом CRM, ни возвратом монтажёру.
-    if (refusal.code === "PRICE_NOT_IN_TJS") return { status: "NOT_READY", refusal };
+    if (refusal.code === "PRICE_NOT_IN_TJS" || refusal.code === "PRICE_MISMATCH") return { status: "NOT_READY", refusal };
     // Объект не у монтажёра. Есть ролик без голоса — CRM сама наложит новую озвучку и заменит
     // вышедший ролик (обход remixFromMasters, в течение минуты); монтажёр не нужен.
     // Ролика без голоса нет, но включена своя музыка и треки есть — то же «CRM сама», режим MUSIC (18.11.2026).
@@ -552,13 +589,17 @@ export async function narrationAfterVideoIssued(propertyId: string, editorId: st
  *  «вклейте голос». Зовёт одобрение, когда пути без монтажёра нет, и перемикс «голос длиннее ролика». */
 export async function sendNarrationToMontajer(propertyId: string, versionId: string, opts: { voiceLonger?: boolean } = {}): Promise<NarrationDeliveryStart> {
   // Та же дверь валюты, что у prepareNarrationDeliveryPlan: голос с долларами монтажёру не возвращается.
-  const voiced = await prisma.propertyNarrationVersion.findUnique({ where: { id: versionId }, select: { script: true } });
-  if (!voiced || narrationCurrencyError(voiced.script)) return "NOT_READY";
+  const voiced = await prisma.propertyNarrationVersion.findUnique({ where: { id: versionId }, select: { script: true, factsSnapshot: true, releaseAskedAt: true, property: { select: { price: true, currency: true } } } });
+  if (!voiced || narrationVoicePriceBlock(voiced, voiced.property)) return "NOT_READY";
   const remake = await requestNarrationSoundRemake(propertyId, versionId, opts);
   if (remake === "QUEUED") return "SOUND_REMAKE";
   // Ролик сдан без голоса раньше одобрения и ещё не вышел — вернуть «вклейте голос».
   if (remake === "NO_OLD_NARRATION" && (await requestNarrationAddVoice(propertyId, versionId)) === "QUEUED") return "ADD_VOICE";
-  return "WAITING_FOR_MONTAGE";
+  if (remake !== "NO_OLD_NARRATION") return "WAITING_FOR_MONTAGE";
+  const route = await narrationClipRoute(propertyId);
+  // Ролик без голоса CRM: человек выпуск просил — обход соберёт его, как освободится публикация; не просил — не выйдет.
+  if (route.kind === "MUSIC" && route.voiceless) return voiced.releaseAskedAt ? "CRM_REMIX" : "NOT_RELEASED";
+  return route.kind === "NONE" ? "NOT_RELEASED" : "WAITING_FOR_MONTAGE";
 }
 
 export type NarrationSoundRemake = "QUEUED" | "OFF" | "IN_MONTAGE" | "NO_PUBLISHED_VIDEO" | "NO_OLD_NARRATION" | "NOT_APPROVED" | "REFUSED";
@@ -696,14 +737,6 @@ async function crmRemixApplies(propertyId: string): Promise<boolean> {
 }
 
 /**
- * Ролик без голоса от монтажёра — основа перемикса MASTER. Мастер машины (MACHINE, в нём мог остаться старый
- * голос) не используется вовсе; MUSIC_BASE — чистая картинка для своей музыки, звука в ней нет (ревью 18.11).
- */
-function editorMaster(p: { videoMasterStorageKey: string | null; videoMasterSource: string | null }): boolean {
-  return !!p.videoMasterStorageKey && p.videoMasterSource !== "MACHINE" && p.videoMasterSource !== MUSIC_BASE_SOURCE;
-}
-
-/**
  * САМООДОБРЕНИЕ НОВОЙ ВЕРСИИ (11.11.2026, решение владельца). Поменялись факты (цена и т.п.),
  * а шаблон, голос и модель — те же, что у последней одобренной версии, и агент тогда не правил
  * текст руками: этот шаблон и голос он уже одобрял, а цену поменял сам. Тогда версия одобряется
@@ -834,31 +867,26 @@ export async function retryNarrationRemix(propertyId: string, actorId: string): 
  * Нужно ли сводить ролик заново: одни условия и до метки, и после неё (там — свежим чтением).
  * MASTER — из ролика без голоса от монтажёра; MUSIC (18.11.2026) — ролика без голоса нет, своя музыка
  * включена и треки есть, ролик вышел и голос в нём от CRM-озвучки (монтажёр вклеивал переданный mp3 или
- * CRM уже клала голос сама). Ролик, вышедший вовсе без озвучки CRM, сам не перевыпускается (решение 12.11).
+ * CRM уже клала голос сама). Ролик, вышедший вовсе без озвучки CRM, сам не перевыпускается (решение 12.11) — только
+ * по просьбе человека: он одобрил именно эту версию (releaseAskedAt, 26.12.2026). Сам выбор пути — narrationClipRoute.
  */
 async function remixWanted(propertyId: string) {
   const p = await prisma.property.findUnique({ where: { id: propertyId }, include: { district: true } });
   if (!p || p.deletedAt || p.narrationOff || p.videoHandoffStatus !== "RECEIVED" || CLOSED_STATUSES.some((s) => s === p.status)) return null;
-  let mode: "MASTER" | "MUSIC" = "MASTER";
-  let musicSince: string | undefined;
-  if (!editorMaster(p)) {
-    if (!p.videoHandoffFinalPath || !(await clipCountsAsPublished(p.id, p))) return null;
-    const { config } = await loadNarrationConfiguration({ clones: "all" });
-    if (!(await ownMusicReady(config))) return null;
-    musicSince = config.ownMusicRemixSince;
-    // Без момента включения сама CRM не перемонтирует ничего (ревью 18.11: без волны старых роликов).
-    if (!musicSince) return null;
-    const voiced = p.videoMasterNarrationVersionId
-      ?? (await prisma.propertyNarrationDelivery.findFirst({ where: { propertyId, status: "SENT" }, select: { id: true } }))?.id ?? null;
-    if (!voiced) return null;
-    mode = "MUSIC";
-  }
+  const route = await narrationClipRoute(propertyId);
+  if (route.kind !== "MASTER" && route.kind !== "MUSIC") return null;
+  const mode = route.kind;
+  const voiceless = route.kind === "MUSIC" && route.voiceless;
   const latest = await prisma.propertyNarrationVersion.findFirst({ where: { propertyId }, orderBy: { revision: "desc" } });
   if (!latest || latest.status !== "READY" || !latest.approvedAt || !latest.storageKey || !narrationFactsCurrent(latest, p)) return null;
-  // Голос с долларами (одобрен до сторожа 21.11.2026) в вышедший ролик не сводится.
-  if (narrationCurrencyError(latest.script)) return null;
+  // Голос с долларами (одобрен до сторожа 21.11.2026) или с чужой ценой (26.12.2026) в ролик не сводится.
+  if (narrationVoicePriceBlock(latest, p)) return null;
   // Своя музыка — только озвучки, одобренные после включения (ревью 18.11); прежние — по-старому, руками.
-  if (mode === "MUSIC" && musicSince && latest.approvedAt.getTime() < new Date(musicSince).getTime()) return null;
+  // Ролик без голоса CRM — только те, что человек сам попросил выпустить (26.12.2026).
+  if (route.kind === "MUSIC") {
+    const asked = voiceless ? latest.releaseAskedAt : latest.approvedAt;
+    if (!asked || asked.getTime() < new Date(route.since).getTime()) return null;
+  }
   if (latest.id === p.videoMasterNarrationVersionId || latest.id === p.videoMasterMixErrorVersionId) return null;
   // Своя музыка: озвучка, которую монтажёр уже вклеил по передаче, в ролике есть — менять нечего.
   if (mode === "MUSIC" && await prisma.propertyNarrationDelivery.findFirst({ where: { propertyId, versionId: latest.id, status: "SENT" }, select: { id: true } })) return null;
@@ -872,13 +900,13 @@ async function remixWanted(propertyId: string) {
   if (latest.id === p.narrationPreviewVersionId) return null;
   if (autoApprovedOnly(latest) && await clipCountsAsPublished(p.id, p)) return null;
   if (await isHandoffPublishRunning(propertyId)) return null;
-  return { mode, p, latest: { ...latest, storageKey: latest.storageKey } };
+  return { mode, voiceless, p, latest: { ...latest, storageKey: latest.storageKey } };
 }
 
 async function remixFromMasterClaimed(propertyId: string): Promise<NarrationRemixOutcome> {
   const wanted = await remixWanted(propertyId);
   if (!wanted) return "SKIPPED";
-  const { mode, p, latest } = wanted;
+  const { mode, voiceless, p, latest } = wanted;
   const requestedById = latest.approvedById ?? propertyOwnerAgentId(p);
   let masterKey = p.videoMasterStorageKey;
   const sourceFinalPath = p.videoHandoffFinalPath;
@@ -887,11 +915,16 @@ async function remixFromMasterClaimed(propertyId: string): Promise<NarrationRemi
     await prisma.property.updateMany({ where: { id: propertyId, videoMasterStorageKey: masterKey, videoMasterNarrationVersionId: seenVersionId },
       data: { videoMasterMixError: error.slice(0, 500), videoMasterMixErrorVersionId: latest.id } });
     // Своя музыка не справилась (ревью 18.11): новая цена всё равно должна дойти до ролика — монтажёру прежним возвратом.
-    const toMontajer = opts.toMontajer ?? mode === "MUSIC";
+    // Ролику без голоса CRM монтажёр ничего не должен (возврата нет): причина — человеку, который просил выпуск.
+    const toMontajer = opts.toMontajer ?? (mode === "MUSIC" && !voiceless);
     void logSystemError("video-handoff", `Объект №${p.shortId}: новая озвучка (версия ${latest.revision}) не наложена на ролик — ${error} ${toMontajer ? "Ролик ушёл монтажёру заменить звук." : "Вышедший ролик остался прежним."}`, { dedupKey: `narration-remix:${latest.id}` });
     if (toMontajer) {
       await sendNarrationToMontajer(propertyId, latest.id).catch((err) =>
         logSystemError("video-handoff", `Объект №${p.shortId}: возврат монтажёру после отказа своей музыки не поставлен: ${err instanceof Error ? err.message : String(err)}`, { dedupKey: `narration-remix-music-fallback:${latest.id}` }));
+    }
+    if (voiceless && requestedById) {
+      await sendPushToAgent(requestedById, { kind: "task", title: "Ролик с новой озвучкой не вышел", url: `/properties/${propertyId}#rh-narration`, tag: `narration-not-released:${propertyId}`,
+        body: `ОБ-${p.shortId}: ${error} В сети остался прежний ролик. Попросите перемонтаж в карточке объекта.` }).catch(() => 0);
     }
     return "FAILED";
   };
@@ -1050,7 +1083,7 @@ export async function requestShorterNarration(propertyId: string, versionId: str
       // «только вручную» сам CRM не берёт; концовка прежней версии остаётся.
       if (t.id === v.templateId || t.lang !== lang || t.manualOnly || !narrationFitsType(t, property.type)) continue;
       const text = narrationDraftText(config, facts, t.id, v.endingId).text;
-      if (narrationScriptError(text)) continue;
+      if (narrationScriptError(text, facts)) continue;
       const estSec = voiceSec * speechChars(text, lang) / chars;
       if (FIT_RANK[planNarrationFit(estSec, masterSec).tier] >= nowRank) continue;
       if (!best || estSec < best.estSec) best = { templateId: t.id, text, estSec };
@@ -1059,7 +1092,7 @@ export async function requestShorterNarration(propertyId: string, versionId: str
     await tx.propertyNarrationVersion.updateMany({ where: { propertyId, status: "DRAFT", generateAfter: { not: null } }, data: { generateAfter: null } });
     const created = await tx.propertyNarrationVersion.create({ data: { propertyId, revision: v.revision + 1, script: best.text, factsSnapshot: facts, factsHash: narrationHash(current),
       voiceId: v.voiceId, modelId: config.modelId, templateId: best.templateId, endingId: v.endingId, language: v.language, generateAfter: new Date(), source: "AUTO",
-      createdById: v.approvedById ?? v.createdById, requestKey: randomUUID(), shortenedFromId: v.id } });
+      createdById: v.approvedById ?? v.createdById, requestKey: randomUUID(), shortenedFromId: v.id, releaseAskedAt: v.releaseAskedAt } });
     return { versionId: created.id, revision: created.revision };
   });
 }
@@ -1116,7 +1149,9 @@ export async function remixFromMasters(): Promise<number> {
 /** Объекты со свежей утверждённой озвучкой, ещё не наложенной на ролик, — по времени утверждения. */
 async function approvedNotMixedPropertyIds(now = new Date()): Promise<string[]> {
   const rows = (await prisma.propertyNarrationVersion.findMany({
-    where: { status: "READY", approvedAt: { gte: new Date(now.getTime() - 3 * DAY_MS) }, storageKey: { not: null },
+    where: { status: "READY", approvedAt: { not: null }, storageKey: { not: null },
+      // Одобренная давно, но выпустить попросили сейчас (releaseAskedAt) — тоже без очереди.
+      OR: [{ approvedAt: { gte: new Date(now.getTime() - 3 * DAY_MS) } }, { releaseAskedAt: { gte: new Date(now.getTime() - 3 * DAY_MS) } }],
       property: { deletedAt: null, narrationOff: false, videoHandoffStatus: "RECEIVED" } },
     orderBy: { approvedAt: "asc" }, take: 200,
     select: { id: true, propertyId: true, property: { select: { videoMasterNarrationVersionId: true, videoMasterMixErrorVersionId: true } } },
@@ -1223,11 +1258,15 @@ async function notifyEditorNarrationDelayed(now: Date): Promise<number> {
 export const NARRATION_AFTER_EDIT_DEBOUNCE_MS = 30_000;
 /** Правка карточки (lib/propertyUpdateEffects.ts): факты озвучки разошлись — новый черновик сейчас. Те же условия,
  *  что у обхода refreshNarrationDrafts (платить — только при включённой автоозвучке и отправке LIVE). */
-export async function requestNarrationAfterEdit(propertyId: string, now: Date = new Date(), editorId?: string): Promise<AutoNarrationOutcome | null> {
+export async function requestNarrationAfterEdit(propertyId: string, now: Date = new Date(), editorId?: string, opts: { first?: boolean } = {}): Promise<AutoNarrationOutcome | null> {
   const { config, key } = await loadNarrationConfiguration({ clones: "all" });
   if (!narrationPlannerOpen(config, key)) return null;
   const p = await prisma.property.findUnique({ where: { id: propertyId }, include: { district: true, narrationVersions: { orderBy: { revision: "desc" }, take: 1 } } });
   const latest = p?.narrationVersions[0];
+  // Озвучки ещё не было, но человек попросил её вместе с новой ценой (26.12.2026): первая, без одобрения заранее.
+  if (p && !p.deletedAt && !p.narrationOff && !latest && opts.first && editorId) {
+    return requestAutoNarration({ propertyId, actorId: editorId, source: "AGENT", config, now, debounceMs: 0 });
+  }
   if (!p || p.deletedAt || p.narrationOff || !latest || narrationFactsCurrent(latest, p)) return null;
   const owner = p.assignedAgentId ?? p.intakeAgentId ?? p.createdById ?? "system";
   // Поменявший цену (или другой факт озвучки) одобряет новую версию сразу (21.11.2026, «то же правило скорости»).
@@ -1304,8 +1343,16 @@ async function generateDueNarrations(config: NarrationConfig, key: string, now: 
     // ЦЕНА В ДОЛЛАРАХ ДО ОПЛАТЫ (21.11.2026, ревью #348): черновик, собранный до сторожа валюты, в ElevenLabs не уходит.
     // Версия падает с честным кодом, причина — в журнал, а текст тут же пересобирается из шаблона с ценой в сомони
     // (requestAutoNarration не считает долларовый текст «неизменным»). Агент видит в карточке новую версию.
-    if (narrationCurrencyError(row.script)) {
+    const card = await prisma.property.findUniqueOrThrow({ where: { id: row.propertyId }, select: { price: true, currency: true, shortId: true } });
+    const priceBlock = narrationVoicePriceBlock(row, card);
+    if (priceBlock?.code === NARRATION_PRICE_NOT_IN_TJS) {
       await retireDollarNarration(row, config, now);
+      continue;
+    }
+    // ЧУЖАЯ ЦЕНА ДО ОПЛАТЫ (26.12.2026): заказана до сторожа. Сама CRM текст человека не переписывает — карточка говорит, что сделать.
+    if (priceBlock) {
+      await prisma.propertyNarrationVersion.updateMany({ where: { id: row.id, status: "DRAFT" }, data: { status: "FAILED", errorCode: NARRATION_PRICE_MISMATCH, generateAfter: null } });
+      void logSystemError("ai", `Озвучка объекта №${card.shortId} не заказана: ${priceBlock.text}`, { dedupKey: `narration-price-mismatch:${row.id}` });
       continue;
     }
     // ДЛИНА ДО ОПЛАТЫ (18.11.2026): текст длиннее ролика в ElevenLabs не уходит — версия «не получилась», агент
@@ -1389,7 +1436,7 @@ async function notifyReadyNarrations(notify: NarrationApprovalNotifier): Promise
   // Только то, что агент правда может утвердить — фильтром в самом запросе (четвёртое ревью 18.11).
   const ready = await prisma.propertyNarrationVersion.findMany({ where: { status: "READY", approvedAt: null, approvalNotifiedAt: null, ...UNAPPROVED_AWAITS_HUMAN_WHERE,
     property: { deletedAt: null, narrationOff: false, status: { notIn: [...CLOSED_STATUSES] } } },
-    orderBy: { createdAt: "asc" }, take: 20, select: { id: true, propertyId: true, script: true, approveAsId: true } });
+    orderBy: { createdAt: "asc" }, take: 20, select: { id: true, propertyId: true, script: true, factsSnapshot: true, approveAsId: true, property: { select: { price: true, currency: true } } } });
   for (const row of ready) {
     // Одобрено при сохранении (21.11.2026): просить «прослушайте» некого — сначала одобрение от имени сохранившего.
     if (row.approveAsId && await approveNarrationAsSaved(row.id).catch(() => null) === "AUDIO_APPROVED") continue;
@@ -1397,7 +1444,7 @@ async function notifyReadyNarrations(notify: NarrationApprovalNotifier): Promise
     const claimed = await prisma.propertyNarrationVersion.updateMany({ where: { id: row.id, approvalNotifiedAt: null }, data: { approvalNotifiedAt: new Date() } });
     if (!claimed.count) continue;
     // С долларами «послушайте» не шлём (одобрить её нельзя); отметки — чтобы строка не держала голову очереди и напоминаний.
-    if (narrationCurrencyError(row.script)) {
+    if (narrationVoicePriceBlock(row, row.property)) {
       await prisma.propertyNarrationVersion.updateMany({ where: { id: row.id, approvalEscalatedAt: null }, data: { approvalEscalatedAt: new Date() } });
       continue;
     }
@@ -1454,7 +1501,7 @@ async function resumeWaitingNarrationDeliveries(): Promise<number> {
       // Версию сменила новая или факты поменялись — эту не шлём (новую отправит обход сам).
       if (err instanceof NarrationDeliveryRefused && (err.code === "VERSION_STALE" || err.code === "PROPERTY_GONE" || err.code === "NARRATION_OFF")) {
         await cancel(row.id, "Озвучка этой версии устарела — голос монтажёру не отправлен");
-      } else if (err instanceof NarrationDeliveryRefused && err.code === "PRICE_NOT_IN_TJS") {
+      } else if (err instanceof NarrationDeliveryRefused && (err.code === "PRICE_NOT_IN_TJS" || err.code === "PRICE_MISMATCH")) {
         await cancel(row.id, err.message);
       }
       // Остальное (монтажёр без Telegram, отключён) — ждём; сторож ниже скажет, если затянется.

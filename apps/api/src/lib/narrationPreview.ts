@@ -5,7 +5,7 @@ import { videoHandoffDir } from "../upload.js";
 import { legacyHandoffCoverPath } from "./diskCleanup.js";
 import { NARRATION_CLOSED_STATUSES } from "./narrationOptOut.js";
 import { NARRATION_PREVIEW_CLEARED } from "./narrationPreviewFields.js";
-import { narrationFactsCurrent } from "./propertyNarration.js";
+import { narrationFactsCurrent, narrationVoicePriceBlock } from "./propertyNarration.js";
 import { clipCountsAsPublished } from "./publishedClip.js";
 import { openReplacement } from "./remakeRequests.js";
 import { logSystemError } from "./systemError.js";
@@ -45,11 +45,11 @@ async function lockPropertyRow(tx: TxClient, propertyId: string): Promise<void> 
 
 /**
  * Новый голос в сеть нельзя: озвучка у объекта выключена, объект закрыт или удалён, или факты (цена и т.п.)
- * уже не те, что в этой версии озвучки.
+ * уже не те, что в этой версии озвучки, или сам текст называет другую цену (26.12.2026).
  */
 function voiceBlocked(cur: Parameters<typeof narrationFactsCurrent>[1] & { deletedAt: Date | null; narrationOff: boolean; status: string },
-  version: { factsHash: string; factsSnapshot?: unknown }): boolean {
-  return !!cur.deletedAt || cur.narrationOff || NARRATION_CLOSED_STATUSES.some((s) => s === cur.status) || !narrationFactsCurrent(version, cur);
+  version: { script: string; factsHash: string; factsSnapshot?: unknown }): boolean {
+  return !!cur.deletedAt || cur.narrationOff || NARRATION_CLOSED_STATUSES.some((s) => s === cur.status) || !narrationFactsCurrent(version, cur) || !!narrationVoicePriceBlock(version, cur);
 }
 
 /**
@@ -93,7 +93,7 @@ export async function placeMixedClip(input: {
   return withPropertyLock(input.propertyId, async (tx): Promise<PlacedMix> => {
     await lockPropertyRow(tx, input.propertyId);
     const cur = await tx.property.findUnique({ where: { id: input.propertyId }, include: { district: true } });
-    const stillLatest = await tx.propertyNarrationVersion.findFirst({ where: { propertyId: input.propertyId }, orderBy: { revision: "desc" }, select: { id: true, factsHash: true, factsSnapshot: true } });
+    const stillLatest = await tx.propertyNarrationVersion.findFirst({ where: { propertyId: input.propertyId }, orderBy: { revision: "desc" }, select: { id: true, script: true, factsHash: true, factsSnapshot: true } });
     if (!cur || !stillLatest || cur.videoHandoffStatus !== "RECEIVED" || cur.videoMasterStorageKey !== input.masterKey
       || cur.videoMasterNarrationVersionId !== input.seenVersionId || stillLatest.id !== input.versionId) return { kind: "SKIPPED" };
     // Пока шёл ffmpeg, включили «Без озвучки», объект закрыли или цена поменялась — подмены нет.

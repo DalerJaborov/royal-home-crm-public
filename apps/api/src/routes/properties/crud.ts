@@ -33,6 +33,7 @@ import {
   publishAfterEditingComplete,
 } from "../../lib/propertyPipeline.js";
 import { syncPropertiesToSite } from "../../lib/siteSync.js";
+import { priceChangeText, stagedPriceDelivery } from "../../lib/priceChangeOutcome.js";
 import { runPostUpdateEffects, seoFieldsForUpdate } from "../../lib/propertyUpdateEffects.js";
 import { stagePropertyPriceDelivery, type PropertyPriceDelivery } from "../../lib/propertyPriceDelivery.js";
 import { notifyPropertyEditedBeforePublish } from "../../lib/propertyEditNotify.js";
@@ -949,7 +950,7 @@ async function createPropertyImpl(req: PropertyCreateInput) {
   // Под рубильником autoGenerate; ошибка не роняет создание объекта.
   void startNarrationForNewProperty(property.id, req.agent.id, parsedDraftRef.data.narration, req.source === "telegram" ? "TELEGRAM" : "CRM");
   // Текст агента не принят (доллары и т.п., ревью 21.11): мастеру — честно и сразу, в ответе сохранения.
-  const narrationTextRejected = wizardNarrationTextRejection(parsedDraftRef.data.narration);
+  const narrationTextRejected = await wizardNarrationTextRejection(parsedDraftRef.data.narration, { price: Number(property.price), currency: property.currency });
   const narrationNote = narrationTextRejected ? { narrationTextRejected } : {};
 
   // Автопубликации у объекта в конвейере нет: пока не сняли видео, публиковать
@@ -1578,7 +1579,7 @@ crudRouter.patch("/:id", requireAuth, async (req, res) => {
    *    снизилась, а пост не надо добавлять второй раз»); Instagram Graph API не даёт править
    *    caption, см. lib/publishedListingSync.ts. Только на реальной смене цены.
    */
-  await runPostUpdateEffects({
+  const effects = await runPostUpdateEffects({
     existing: priceBefore,
     updated,
     changedFields,
@@ -1590,6 +1591,8 @@ crudRouter.patch("/:id", requireAuth, async (req, res) => {
     priceCaptionStage: priceDelivery?.caption,
     actorId: req.agent!.id,
   });
+  // Цена поменялась — тот же ответ по площадкам и ролику, что у Шабнам (26.12.2026): экран показывает его строкой.
+  const priceNote = priceDelivery ? { priceChangeNote: priceChangeText(stagedPriceDelivery(updated.publishedChannels ?? [], priceDelivery), effects.narration, "done") } : {};
 
   // Реестр строек: пересчёт связи до ветки автопубликации (25.11.2026), иначе правка «Готово» уходила мимо сверки.
   // Выбор сотрудника в поле «Застройщик и разрешение» формы правки — той же дверью; без выбора — автосвязь.
@@ -1618,8 +1621,8 @@ crudRouter.patch("/:id", requireAuth, async (req, res) => {
 
   publishPropertyUpdated({ propertyId: updated.id, agentId: updated.assignedAgentId, stage: updated.status, actorId: req.agent!.id });
   // Карточка сохранена, а выбор застройщика нет — 207 и текст, как у siteSyncError (ревью PR #441).
-  if (registryError) return res.status(207).json({ ...presentProperty(updated, req), registryError });
-  res.json(presentProperty(updated, req));
+  if (registryError) return res.status(207).json({ ...presentProperty(updated, req), ...priceNote, registryError });
+  res.json({ ...presentProperty(updated, req), ...priceNote });
 });
 
 /**

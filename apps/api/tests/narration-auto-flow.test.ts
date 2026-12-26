@@ -38,8 +38,9 @@ const byRevisionDesc = (rows: Row[]) => [...rows].sort((a, b) => b.revision - a.
 const versionModel = {
   // Чтение отдаёт снимок, как настоящая база: дальнейшие записи его не меняют.
   findFirst: vi.fn(async ({ where }: Row) => copy(byRevisionDesc(s.versions.filter((r) => matches(r, where)))[0])),
-  findUnique: vi.fn(async ({ where }: Row) => copy(s.versions.find((r) => (where.id ? r.id === where.id : r.requestKey === where.requestKey)))),
-  findMany: vi.fn(async ({ where, take }: Row) => s.versions.filter((r) => matches(r, where)).slice(0, take ?? 1000).map((r) => copy(r)!)),
+  // Цена карточки читается вместе с версией (narrationVoicePriceBlock, 26.12.2026) — объект подделки один.
+  findUnique: vi.fn(async ({ where, select }: Row) => { const row = copy(s.versions.find((r) => (where.id ? r.id === where.id : r.requestKey === where.requestKey))); return row && select?.property ? { ...row, property: s.property } : row; }),
+  findMany: vi.fn(async ({ where, take }: Row) => s.versions.filter((r) => matches(r, where)).slice(0, take ?? 1000).map((r) => ({ property: s.property, ...copy(r)! }))),
   count: vi.fn(async ({ where }: Row) => s.versions.filter((r) => matches(r, where)).length),
   create: vi.fn(async ({ data }: Row) => { const row = { id: `v${s.versions.length + 1}-0000-4000-8000-000000000000`, status: "DRAFT", approvedAt: null, approvalNotifiedAt: null, generationAttempts: 0, createdAt: new Date(), ...data }; s.versions.push(row); return row; }),
   update: vi.fn(async ({ where, data }: Row) => { const row = s.versions.find((r) => r.id === where.id)!; apply(row, data); return row; }),
@@ -147,8 +148,14 @@ describe("auto narration after property creation", () => {
     await startNarrationForNewProperty(propertyId, "agent", { templateId: "ru-short", voiceId: "voiceB" });
     expect(s.versions[0]).toMatchObject({ templateId: "ru-short", voiceId: "voiceB", language: "ru", script: "В продаже квартира. Площадь шестьдесят два метров." });
     s.versions = [];
+    s.property = { ...s.property!, price: "90000", currency: "TJS" };
     await startNarrationForNewProperty(propertyId, "agent", { script: "Квартира за 90 000 сомони, звоните." });
     expect(s.versions[0].script).toBe("Квартира за 90 000 сомони, звоните.");
+    // Своя цена принимается, пока она равна цене карточки (26.12.2026); чужая — текст по шаблону, одобрит человек.
+    s.versions = [];
+    await startNarrationForNewProperty(propertyId, "agent", { script: "Квартира за 85 000 сомони, звоните." });
+    expect(s.versions[0].script).not.toContain("85 000");
+    expect(s.versions[0].approveAsId ?? null).toBeNull();
   });
 });
 
@@ -196,13 +203,21 @@ describe("one paid door: generation", () => {
     await runNarrationAutoFlow({ now: later(60_000 + 3 * 60_000 + 1) });
     expect(s.audio).toHaveBeenCalledTimes(2);
   });
-  it("unchanged facts do not create a new version; a running generation blocks a new one", async () => {
+  it("unchanged facts do not create a new version; facts changed while one is running queue the next after it; a stuck one blocks", async () => {
     await requestAutoNarration({ propertyId, actorId: "agent", source: "WIZARD", debounceMs: 0, now });
     await runNarrationAutoFlow({ now });
     expect(await requestAutoNarration({ propertyId, actorId: "agent", source: "AUTO", now })).toEqual({ status: "UNCHANGED" });
     s.versions[0].status = "GENERATING";
+    s.versions[0].generationStartedAt = now;
+    // Данные те же — ждать нечего: идущая и так с ними.
+    expect(await requestAutoNarration({ propertyId, actorId: "agent", source: "AUTO", now })).toEqual({ status: "BUSY", stuck: false });
     s.property = { ...s.property, rooms: 4 };
-    expect(await requestAutoNarration({ propertyId, actorId: "agent", source: "AUTO", now })).toEqual({ status: "BUSY" });
+    // Идёт дольше двух минут или итог неизвестен — сама не освободится, обещать новую нельзя.
+    expect(await requestAutoNarration({ propertyId, actorId: "agent", source: "AUTO", now: later(121_000) })).toEqual({ status: "BUSY", stuck: true });
+    expect(s.versions).toHaveLength(1);
+    // Идёт прямо сейчас — новая ставится следом и не раньше, чем прежняя закончится (26.12.2026).
+    expect(await requestAutoNarration({ propertyId, actorId: "agent", source: "AUTO", now })).toMatchObject({ status: "QUEUED", revision: 2 });
+    expect(s.versions[1].generateAfter.getTime()).toBeGreaterThanOrEqual(later(90_000).getTime());
   });
   it("дневной предел озвучку роликов НЕ останавливает (владелец 21.11.2026): звук делается, руководству — запись на сутки", async () => {
     s.config = { ...baseConfig(), dailyGenerationLimit: 1 };
@@ -251,7 +266,7 @@ describe("approval by the property's agent and hand-over to the editor", () => {
     return s.versions[0];
   }
   it("agent approves ready audio; a marketing-only DRAFT stays forbidden to agents", async () => {
-    s.versions.push({ id: "manual-000-4000-8000-000000000000", propertyId, revision: 1, status: "DRAFT", source: "MANUAL", factsHash: "", approvedAt: null });
+    s.versions.push({ id: "manual-000-4000-8000-000000000000", propertyId, revision: 1, status: "DRAFT", source: "MANUAL", script: "Квартира барои фурӯш.", factsHash: "", approvedAt: null });
     const { narrationFacts, narrationHash } = await import("../src/lib/propertyNarration.js");
     s.versions[0].factsHash = narrationHash(narrationFacts(s.property as never));
     expect(await approveNarrationVersion({ propertyId, versionId: s.versions[0].id, expectedRevision: 1, actorId: "agent", isManager: false })).toBe("FORBIDDEN");

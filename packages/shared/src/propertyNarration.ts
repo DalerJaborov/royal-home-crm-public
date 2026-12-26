@@ -164,6 +164,10 @@ const narrationConfigBase = z.object({
   /** Когда «своя музыка» включена (ставит сервер при включении, ревью 18.11): сама CRM перемонтирует только
    *  озвучки, одобренные ПОСЛЕ этого момента — без волны перевыпуска старых роликов. Экран это поле не шлёт. */
   ownMusicRemixSince: z.string().datetime().optional(),
+  /** Рубильник (26.12.2026): вышедший ролик, в котором голоса CRM не было, перевыпускается по просьбе человека — он
+   *  одобрил озвучку, CRM берёт картинку ролика, музыку библиотеки и новый голос. По умолчанию ВКЛЮЧЁН; работает только
+   *  вместе со «своей музыкой». Выключен — такой ролик меняет только монтажёр. */
+  voicelessRemix: z.boolean().optional(),
   /** Рубильник (18.11.2026, «изменяемый текст на ролике»): при каждой сборке ролика CRM сама рисует плашку с ценой из
    *  карточки объекта и субтитры по тексту озвучки (lib/video/narrationOverlay.ts). По умолчанию ВЫКЛЮЧЕН. */
   textOverlay: z.boolean().optional(),
@@ -270,6 +274,11 @@ export function ownMusicRemixSinceAfterSave(prev: Pick<NarrationConfig, "ownMusi
 /** Своя музыка при перемонтаже (18.11.2026): только если руководство включило. */
 export function narrationOwnMusicRemix(config: Pick<NarrationConfig, "ownMusicRemix">): boolean {
   return config.ownMusicRemix === true;
+}
+
+/** Перевыпуск ролика без голоса CRM по просьбе человека (26.12.2026): включено, пока не выключили. */
+export function narrationVoicelessRemix(config: Pick<NarrationConfig, "voicelessRemix">): boolean {
+  return config.voicelessRemix !== false;
 }
 
 /** Снимать старые посты при новой озвучке (18.11.2026): включено, пока не выключили. */
@@ -855,6 +864,8 @@ export const narrationListenRequestSchema = z.object({
   script: z.string().trim().min(10).max(5000),
   voiceId: z.string().trim().min(1).max(100),
   lang: z.enum(["tg", "ru"]),
+  price: z.number().positive().optional(),
+  currency: z.enum(["USD", "TJS"]).optional(),
 }).strict();
 export type NarrationListenRequest = z.infer<typeof narrationListenRequestSchema>;
 /** Ответ «▶ Прослушать»: id звука (уходит в запрос создания как listenId) и ссылка на файл; cached — без оплаты. */
@@ -929,6 +940,9 @@ export type PropertyNarrationView = {
   changed?: string[];
   /** Ход выпуска новой озвучки (18.11.2026): от утверждения до «старые посты сняты». */
   release?: NarrationReleaseView | null;
+  /** Что будет с роликом после одобрения (26.12.2026, lib/narrationForecast.ts) — та же фраза, что в Шабнам. Только у
+   *  вышедшего ролика: `releases: false` — заново не выйдет (в тексте причина), `voiceless` — выйдет с музыкой библиотеки. */
+  forecast?: { releases: boolean; voiceless: boolean; text: string; warning: string | null } | null;
 };
 /** Канал выпуска новой озвучки: NEW — новый пост вышел; OLD_REMOVED — и старый снят; OLD_MANUAL — старый удалите сами (url);
  *  OLD_KEPT — старый оставлен (рубильник выключен); NEW_FAILED — новый не вышел, старый остался; WAITING — ещё выходит. */

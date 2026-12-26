@@ -335,6 +335,10 @@
       "danger": 2,
       "reason": "учтено при вводе сторожа: служебная библиотека"
     },
+    "apps/api/src/lib/clipPriceInFrame.ts": {
+      "danger": 1,
+      "reason": "Из фактов монтажёру берётся только число строки «Цена:» (сумма в сомони), текст наружу не выходит"
+    },
     "apps/api/src/lib/clipPropertyRecognition.ts": {
       "danger": 5,
       "reason": "учтено при вводе сторожа: служебная библиотека"

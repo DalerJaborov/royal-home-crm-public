@@ -15,11 +15,11 @@
   "screens": 52,
   "paths": 835,
   "cron": 176,
-  "jobs": 40,
-  "conditions": 4865,
-  "untranslatedUnique": 617,
-  "untranslatedTotal": 767,
-  "partialUnique": 1291,
+  "jobs": 41,
+  "conditions": 4884,
+  "untranslatedUnique": 627,
+  "untranslatedTotal": 777,
+  "partialUnique": 1293,
   "translatedShare": 84
  },
  "untranslated": [
@@ -111,8 +111,8 @@
   "!contact.success || !contact.data.name || !contact.data.phone || !intent || intent.status !== \"committed\" || …",
   "!contentType.startsWith(\"video/\")",
   "!crmPublicBase()",
+  "!current || !narrationGenerationStuck(current)",
   "!current || !snapshot || !snapshot.capabilities.newLeadBridge || snapshot.publicState.topic === \"job\" || curr…",
-  "!current || (current.status !== \"UNKNOWN\" && !(current.status === \"GENERATING\" && current.generationStartedAt…",
   "!current || current.effectiveAgentId !== agent.id || current.clientAssignedAgentId !== first.clientAssignedAg…",
   "!current || current.fence.nativeId !== row.conversationId || current.closedAt || !managedCustomerCallbackWitn…",
   "!current?.isActive || !canViewInvestigations(current.role) || !resolvePermissions(current.role, parsePermissi…",
@@ -152,10 +152,13 @@
   "!messages.some((m) => m.role === \"user\")",
   "!narrationAutoEnabled(config)",
   "!narrationDeliveryStalled(row, now)",
+  "!narrationFactsCurrent(latest, p)",
+  "!narrationPlannerOpen(config, key) || (NARRATION_CLOSED_STATUSES as readonly string[]).includes(p.status)",
   "!needsReadReceipt(source)",
   "!options.allowLive || newOwnerProbeMode() !== 'LIVE'",
   "!options.force && !await turnSettled(intake.eventKey)",
   "!outcome.agentId || client.assignedAgentId !== outcome.agentId",
+  "!p || p.deletedAt || (NARRATION_CLOSED_STATUSES as readonly string[]).includes(p.status)",
   "!pageToken || items.length === 0 || !pageHasFreshThread(items, cutoffMs)",
   "!params.success || !query.success || !verifyAttachmentLink(params.data.name, query.data.a, query.data.e, quer…",
   "!parseDestinationKey(key)",
@@ -195,6 +198,7 @@
   "!verifyState(state)",
   "!verifyTotpCode(agent.phone, secret, parsed.data.code)",
   "!video || video.propertyId !== req.params.id",
+  "!voice || !narrationVoicePriceBlock(voice, p)",
   "!z.object({ checked: z.literal(true) }).strict().safeParse(req.body).success",
   "!z.object({ confirmed: z.literal(true) }).strict().safeParse(req.body).success",
   "!z.object({}).strict().safeParse(req.body).success",
@@ -236,6 +240,7 @@
   "(operatorHold.get(operator.id) ?? 0) > now.getTime() || hasLiveCall(operator.id) || !beginOrigination(operato…",
   "(property.publishedChannels ?? []).includes(\"TIKTOK\")",
   "(property.publishedChannels ?? []).includes(channel)",
+  "(renewal === \"PREPARING\" || renewal === \"READY\") && (context?.attempt ?? 1) < CLIP_VOICE_PRICE_ALARM_MAX_ATTE…",
   "(req.agent!.role === \"MARKETING\" || req.agent!.role === \"EDITOR\") && !ownsProperty(req.agent!.id, existing) &…",
   "(settings?.leadDistributionStrategy ?? \"fair\") === \"manual\"",
   "(target.birthDate?.getTime() ?? null) !== ((data.birthDate as Date | null)?.getTime() ?? null)",
@@ -272,6 +277,7 @@
   "await agentHasCascadeHistory(targetId)",
   "await alertExpenseOverrun()",
   "await blockDuplicateFinalBeforePublish(property.id, property.shortId, diskPath)",
+  "await blockWrongVoicePriceBeforePublish(property.id, property.shortId)",
   "await claimForPublishing(row, [\"SCHEDULED\"], parseDestinations(row.destinations, row.channels), [])",
   "await currentTurnHasCustomerOutbox(payload.conversationId)",
   "await defaultInstagramAccountHasToken()",
@@ -313,6 +319,7 @@
   "await staleLeadCircleOpen()",
   "await tx.propertyNarrationDelivery.count({ where: { propertyId: p.id, status: { in: [\"QUEUED\", \"SENDING\", \"UN…",
   "await tx.propertyNarrationDelivery.count({ where: { propertyId: p.id, versionId: row.versionId, editorId: row…",
+  "await unresolvedNarration(propertyId, now) === \"STUCK\"",
   "await wouldLoseLastDirector(from.id, { isActive: false })",
   "await wouldLoseLastDirector(targetId, rest)",
   "before && before.role !== rest.role && before.permissions !== null",
@@ -453,6 +460,7 @@
   "lastAlertDay === today",
   "lastRequestedAt !== undefined && Date.now() - lastRequestedAt < RETRANSCRIBE_LIMIT_MS",
   "latest && narrationFactsCurrent(latest, p) && latest.status !== \"FAILED\"",
+  "latest.status === \"READY\" && narrationFactsCurrent(latest, p) && !narrationVoicePriceBlock(latest, p)",
   "latest?.approvedAt && !manager(req.agent)",
   "legacyUrl?.startsWith(\"/uploads/\")",
   "lines.length === 0 && !(opts.media ?? []).length",
@@ -469,6 +477,7 @@
   "narration.some(version => version.status === \"GENERATING\")",
   "narrationHash(current.plan) !== parsed.data.planHash",
   "narrationPlannerOpen(config, key)",
+  "narrationVoicePriceBlock(latest, p)",
   "need === \"no\" || (need === \"human\" && !staffSignalAllowed({ on: selfAnswer, kind: commentSignalKind(row.statu…",
   "needsReadReceipt(bot)",
   "needsReadReceipt(tg)",
@@ -548,6 +557,7 @@
   "rawId.startsWith(TG_PREFIX)",
   "recordCheckFailure(check.name, check.ok === false)",
   "recruitmentRecoveryHash({ text }) !== row.payloadHash",
+  "renewal === \"READY\" && latest && await narrationAwaitsHuman(propertyId, p, latest)",
   "req.agent!.id !== deal.agentId",
   "req.agent!.id !== result.deal.agentId",
   "req.agent!.role !== \"ADMIN\" && req.agent!.role !== \"DIRECTOR\" && (client.assignmentCompletedAt || client.dele…",
@@ -42431,6 +42441,32 @@
      ]
     },
     {
+     "t": "если ответ — «PRICE_MISMATCH»",
+     "k": "if",
+     "a": [],
+     "c": [
+      {
+       "t": "отказ: такое уже есть",
+       "k": "do",
+       "a": [],
+       "c": []
+      }
+     ]
+    },
+    {
+     "t": "если есть заметка",
+     "k": "if",
+     "a": [],
+     "c": [
+      {
+       "t": "всё хорошо, отвечает данными",
+       "k": "do",
+       "a": [],
+       "c": []
+      }
+     ]
+    },
+    {
      "t": "всё хорошо, отвечает данными",
      "k": "do",
      "a": [],
@@ -42874,11 +42910,11 @@
      ],
      "c": [
       {
-       "t": "если !current || (current.status !== \"UNKNOWN\" && !(current.status === \"GENERATING\" && current.generationStartedAt…",
+       "t": "если !current || !narrationGenerationStuck(current)",
        "k": "if",
        "a": [],
        "c": [],
-       "raw": "!current || (current.status !== \"UNKNOWN\" && !(current.status === \"GENERATING\" && current.generationStartedAt…"
+       "raw": "!current || !narrationGenerationStuck(current)"
       },
       {
        "t": "меняет: объект narration version",
@@ -89318,6 +89354,138 @@
    ]
   },
   {
+   "kind": "clipVoicePriceAlarmJob",
+   "tree": [
+    {
+     "t": "если !p || p.deletedAt || (NARRATION_CLOSED_STATUSES as readonly string[]).includes(p.status)",
+     "k": "if",
+     "a": [],
+     "c": [],
+     "raw": "!p || p.deletedAt || (NARRATION_CLOSED_STATUSES as readonly string[]).includes(p.status)"
+    },
+    {
+     "t": "внутри этого шага",
+     "k": "do",
+     "a": [],
+     "c": [
+      {
+       "t": "если нет: p или (есть narration off и нет: видео master narration version)",
+       "k": "if",
+       "a": [],
+       "c": []
+      },
+      {
+       "t": "если !voice || !narrationVoicePriceBlock(voice, p)",
+       "k": "if",
+       "a": [],
+       "c": [],
+       "raw": "!voice || !narrationVoicePriceBlock(voice, p)"
+      }
+     ]
+    },
+    {
+     "t": "если нет: проблема",
+     "k": "if",
+     "a": [],
+     "c": []
+    },
+    {
+     "t": "внутри этого шага",
+     "k": "do",
+     "a": [],
+     "c": [
+      {
+       "t": "если нет: p или есть удалён at или есть narration off или нет: latest",
+       "k": "if",
+       "a": [],
+       "c": []
+      },
+      {
+       "t": "если await unresolvedNarration(propertyId, now) === \"STUCK\"",
+       "k": "if",
+       "a": [],
+       "c": [],
+       "raw": "await unresolvedNarration(propertyId, now) === \"STUCK\""
+      },
+      {
+       "t": "если latest.status === \"READY\" && narrationFactsCurrent(latest, p) && !narrationVoicePriceBlock(latest, p)",
+       "k": "if",
+       "a": [],
+       "c": [],
+       "raw": "latest.status === \"READY\" && narrationFactsCurrent(latest, p) && !narrationVoicePriceBlock(latest, p)"
+      },
+      {
+       "t": "если !narrationPlannerOpen(config, key) || (NARRATION_CLOSED_STATUSES as readonly string[]).includes(p.status)",
+       "k": "if",
+       "a": [],
+       "c": [],
+       "raw": "!narrationPlannerOpen(config, key) || (NARRATION_CLOSED_STATUSES as readonly string[]).includes(p.status)"
+      },
+      {
+       "t": "если !narrationFactsCurrent(latest, p)",
+       "k": "if",
+       "a": [],
+       "c": [],
+       "raw": "!narrationFactsCurrent(latest, p)"
+      },
+      {
+       "t": "если narrationVoicePriceBlock(latest, p)",
+       "k": "if",
+       "a": [],
+       "c": [],
+       "raw": "narrationVoicePriceBlock(latest, p)"
+      }
+     ]
+    },
+    {
+     "t": "если renewal === \"READY\" && latest && await narrationAwaitsHuman(propertyId, p, latest)",
+     "k": "if",
+     "a": [],
+     "c": [],
+     "raw": "renewal === \"READY\" && latest && await narrationAwaitsHuman(propertyId, p, latest)"
+    },
+    {
+     "t": "если (renewal === \"PREPARING\" || renewal === \"READY\") && (context?.attempt ?? 1) < CLIP_VOICE_PRICE_ALARM_MAX_ATTE…",
+     "k": "if",
+     "a": [],
+     "c": [
+      {
+       "t": "поломка: «Новая озвучка ещё собирается»",
+       "k": "do",
+       "a": [],
+       "c": []
+      }
+     ],
+     "raw": "(renewal === \"PREPARING\" || renewal === \"READY\") && (context?.attempt ?? 1) < CLIP_VOICE_PRICE_ALARM_MAX_ATTE…"
+    },
+    {
+     "t": "внутри этого шага",
+     "k": "do",
+     "a": [],
+     "c": [
+      {
+       "t": "запись в журнал ошибок",
+       "k": "do",
+       "a": [],
+       "c": []
+      },
+      {
+       "t": "если нет: recipients количество",
+       "k": "if",
+       "a": [],
+       "c": []
+      },
+      {
+       "t": "push-уведомление",
+       "k": "do",
+       "a": [],
+       "c": []
+      }
+     ]
+    }
+   ]
+  },
+  {
    "kind": "conversationDossierJob",
    "tree": [
     {
@@ -96068,6 +96236,26 @@
        "t": "если вид (владелец) — «property»",
        "k": "if",
        "a": [],
+       "c": [
+        {
+         "t": "если есть проблема",
+         "k": "if",
+         "a": [],
+         "c": [
+          {
+           "t": "запись в журнал ошибок",
+           "k": "do",
+           "a": [],
+           "c": []
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "t": "если вид (владелец) — «property»",
+       "k": "if",
+       "a": [],
        "c": []
       },
       {
@@ -96899,6 +97087,13 @@
      "a": [],
      "c": [],
      "raw": "await blockDuplicateFinalBeforePublish(property.id, property.shortId, diskPath)"
+    },
+    {
+     "t": "если await blockWrongVoicePriceBeforePublish(property.id, property.shortId)",
+     "k": "if",
+     "a": [],
+     "c": [],
+     "raw": "await blockWrongVoicePriceBeforePublish(property.id, property.shortId)"
     },
     {
      "t": "запись в журнал ошибок",

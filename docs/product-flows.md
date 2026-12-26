@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **835**. Развилок в самих путях: **2714**; вместе с задачами по расписанию и фоновыми заданиями — **4904**. Модулей: **93**.
+Путей: **835**. Развилок в самих путях: **2716**; вместе с задачами по расписанию и фоновыми заданиями — **4923**. Модулей: **93**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -11566,10 +11566,18 @@
 - если outcome === "PRICE_NOT_IN_TJS"
   - return res.status(409).json({ error: NARRATION_PRICE_NOT_IN_TJS_APPROVE_TEXT });
     · ответ 409
+- если outcome === "PRICE_MISMATCH"
+  - return res.status(409).json({ error: NARRATION_PRICE_MISMATCH_APPROVE_TEXT });
+    · ответ 409
 - const delivery = outcome === "AUDIO_APPROVED" ? await afterNarrationApproved(p.id, versionId.data) : undefine…
   · зовёт afterNarrationApproved()
 - const publishAt = delivery === "CRM_REMIX" ? await estimateNarrationPublishAt(p.id).catch(()
   · зовёт estimateNarrationPublishAt()
+- const forecast = delivery === "CRM_REMIX" || delivery === "NOT_RELEASED" ? await narrationForecast(p.id).catc…
+  · зовёт narrationForecast()
+- если note
+  - return res.json({ ok: true, delivery, note });
+    · ответ 200
 - res.json({ ok: true, ...(delivery ? { delivery } : {}), ...(publishAt ? { publishAt: publishAt.toISOString() …
   · ответ 200
 
@@ -11712,7 +11720,7 @@
     · обращается к базе своим SQL
   - const current = await tx.propertyNarrationVersion.findFirst({ where: { id: id.data, propertyId, revision: par…
     · читает в базе: propertyNarrationVersion
-  - если !current || (current.status !== "UNKNOWN" && !(current.status === "GENERATING" && current.generationStartedAt…
+  - если !current || !narrationGenerationStuck(current)
     - return false;
       · дословно из кода
   - const result = await tx.propertyNarrationVersion.updateMany({ where: { id: id.data, propertyId, revision: par…
@@ -11943,6 +11951,8 @@
   · читает в базе: smsMessage
 - const latestAwaitsHuman = versions[0] ? await narrationAwaitsHuman(p.id, p, versions[0]) : false;
   · зовёт narrationAwaitsHuman()
+- const forecast = versions[0] && await clipCountsAsPublished(p.id, p) ? await narrationForecast(p.id).catch(()
+  · зовёт clipCountsAsPublished()
 - const latestAudioSec = versions[0]?.status === "READY" && versions[0].storageKey && versions[0].audioSec == n…
   · зовёт narrationAudioSec()
 - res.json({ versions: versions.map((v)
@@ -11979,7 +11989,7 @@
     - return res.status(409).json({ error: "Текст и голос такие же, как в текущей озвучке." });
       · ответ 409 — «Текст и голос такие же, как в текущей озвучке.»
   - если outcome.status !== "QUEUED"
-    - return res.status(409).json({ error: outcome.status === "BUSY" ? "Предыдущая озвучка ещё готовится. Попробуйт…
+    - return res.status(409).json({ error: outcome.status === "BUSY" ? (outcome.stuck ? NARRATION_STUCK_TEXT : NARR…
       · ответ 409
   - const adopted = listenId && !outcome.coalesced ? await adoptListenedNarration({ propertyId: p.id, versionId: …
     · зовёт adoptListenedNarration()
@@ -11987,7 +11997,9 @@
     · ответ 201
 - const facts = narrationFacts(p, config.liveWords === true);
   · зовёт narrationFacts()
-- const error = narrationScriptError(script);
+- const priced = withNarrationRate(facts, await narrationRate());
+  · зовёт withNarrationRate()
+- const error = narrationScriptError(script, priced);
   · зовёт narrationScriptError()
 - если error
   - return res.status(400).json({ error });
@@ -14114,8 +14126,10 @@
 - если addressChanged && !hasManualCoords && updated.address
   - geocodeInBackground(updated.id);
     · зовёт geocodeInBackground()
-- await runPostUpdateEffects({ existing: priceBefore, updated, changedFields, priceActuallyChanged: priceDelive…
+- const effects = await runPostUpdateEffects({ existing: priceBefore, updated, changedFields, priceActuallyChan…
   · зовёт runPostUpdateEffects()
+- const priceNote = priceDelivery ? { priceChangeNote: priceChangeText(stagedPriceDelivery(updated.publishedCha…
+  · зовёт priceChangeText()
 - const registryError = registryChoice.data.registry ? registryChoiceError(await applyRegistryChoice(updated.id…
   · зовёт registryChoiceError()
 - если !registryChoice.data.registry
@@ -14136,9 +14150,9 @@
 - publishPropertyUpdated({ propertyId: updated.id, agentId: updated.assignedAgentId, stage: updated.status, act…
   · зовёт publishPropertyUpdated()
 - если registryError
-  - return res.status(207).json({ ...presentProperty(updated, req), registryError });
+  - return res.status(207).json({ ...presentProperty(updated, req), ...priceNote, registryError });
     · ответ 207
-- res.json(presentProperty(updated, req));
+- res.json({ ...presentProperty(updated, req), ...priceNote });
   · ответ 200
 
 ### POST /api/v1/properties/bulk-sync
@@ -24001,6 +24015,15 @@
             · запись в журнал ошибок
           - continue;
             · переходит к следующему
+        - const voicePrice = row.kind === "REEL" || (row.storyKind ?? "VIDEO") === "VIDEO" ? await clipVoicePriceProble…
+          · зовёт clipVoicePriceProblem()
+        - если voicePrice
+          - await prisma.pendingInstagramContainer.update({ where: { id: row.id }, data: { status: "CANCELLED", resolvedA…
+            · меняет в базе: pendingInstagramContainer
+          - void logSystemError("meta", `Instagram (объект ${row.propertyId}): отложенный ролик отменён — ${voicePrice}`);
+            · запись в журнал ошибок
+          - continue;
+            · переходит к следующему
         - если ageMs > INSTAGRAM_CONTAINER_MAX_AGE_MS
           - await prisma.pendingInstagramContainer.update({ where: { id: row.id }, data: { status: "EXPIRED", resolvedAt:…
             · меняет в базе: pendingInstagramContainer
@@ -31258,6 +31281,78 @@
         - console.error(`[systemError] ${source}: ${String(message).slice(0, 1000)} (запись в журнал не удалась: ${err …
           · пишет строку в журнал сервера
 
+### clipVoicePriceAlarmJob
+
+`apps/api/src/jobs/clipVoicePriceAlarm.ts`
+
+- const p = await prisma.property.findUnique({ where: { id: propertyId }, include: { narrationVersions: { order…
+  · читает в базе: property
+- если !p || p.deletedAt || (NARRATION_CLOSED_STATUSES as readonly string[]).includes(p.status)
+  - return;
+    · дальше не идёт, ничего не меняя
+- const problem = await clipVoicePriceProblem(propertyId);
+  · зовёт clipVoicePriceProblem()
+  - const p = await prisma.property.findUnique({ where: { id: propertyId }, select: { id: true, price: true, curr…
+    · читает в базе: property
+  - если !p || (p.narrationOff && !p.videoMasterNarrationVersionId)
+    - return null;
+      · дословно из кода
+  - const voice = await clipVoiceVersion(p);
+    · зовёт clipVoiceVersion()
+  - если !voice || !narrationVoicePriceBlock(voice, p)
+    - return null;
+      · дословно из кода
+  - const price = narrationVersionPrice(voice, p);
+    · зовёт narrationVersionPrice()
+- если !problem
+  - return;
+    · дальше не идёт, ничего не меняя
+- const renewal = await narrationRenewal(propertyId);
+  · зовёт narrationRenewal()
+  - const p = await prisma.property.findUnique({ where: { id: propertyId }, include: { district: true, narrationV…
+    · читает в базе: property
+  - если !p || p.deletedAt || p.narrationOff || !latest
+    - return "NONE";
+      · дословно из кода
+  - если await unresolvedNarration(propertyId, now) === "STUCK"
+    - return "STUCK";
+      · дословно из кода
+  - если latest.status === "READY" && narrationFactsCurrent(latest, p) && !narrationVoicePriceBlock(latest, p)
+    - return "READY";
+      · дословно из кода
+  - const { config, key } = await loadNarrationConfiguration({ clones: "all" });
+    · зовёт loadNarrationConfiguration()
+  - если !narrationPlannerOpen(config, key) || (NARRATION_CLOSED_STATUSES as readonly string[]).includes(p.status)
+    - return "NONE";
+      · дословно из кода
+  - если !narrationFactsCurrent(latest, p)
+    - return now.getTime() - p.updatedAt.getTime() < 3 * DAY_MS ? "PREPARING" : "NONE";
+      · дословно из кода
+  - если narrationVoicePriceBlock(latest, p)
+    - return "NONE";
+      · дословно из кода
+- если renewal === "READY" && latest && await narrationAwaitsHuman(propertyId, p, latest)
+  - return;
+    · дальше не идёт, ничего не меняя
+- если (renewal === "PREPARING" || renewal === "READY") && (context?.attempt ?? 1) < CLIP_VOICE_PRICE_ALARM_MAX_ATTE…
+  - throw new Error("Новая озвучка ещё собирается");
+    · ошибка Error — «Новая озвучка ещё собирается»
+- await notifyWrongVoicePrice(propertyId, p.shortId, problem, renewal);
+  · зовёт notifyWrongVoicePrice()
+  - void logSystemError("video-handoff", `Публикация остановлена: объект №${shortId}, ${problem}`, { dedupKey: `c…
+    · запись в журнал ошибок
+  - const p = await prisma.property.findUnique({ where: { id: propertyId }, select: { assignedAgentId: true, inta…
+    · читает в базе: property
+  - const staff = await prisma.agent.findMany({ where: { role: { in: ["MARKETING", "DIRECTOR", "ADMIN"] }, isActi…
+    · читает в базе: agent
+  - const recipients = [...new Set([...(p && propertyOwnerAgentId(p) ? [propertyOwnerAgentId(p)!] : []), ...staff…
+    · зовёт propertyOwnerAgentId()
+  - если !recipients.length
+    - return;
+      · дальше не идёт, ничего не меняя
+  - await sendPushToAgents(recipients, { kind: "task", level: "CRITICAL", title: `Объект №${shortId}: ролик не вы…
+    · push-уведомление
+
 ### conversationDossierJob
 
 `apps/api/src/jobs/conversationDossier.ts`
@@ -34729,6 +34824,12 @@
     - throw new Error("publishApprovedPost: нужно передать ровно одно из propertyId / freeVideoId");
       · ошибка Error — «publishApprovedPost: нужно передать ровно одно из propertyId / freeVid»
   - если owner.kind === "property"
+    - const problem = await clipVoicePriceProblem(owner.id);
+      · зовёт clipVoicePriceProblem()
+    - если problem
+      - void logSystemError("meta", `Объект ${owner.id}: ролик не опубликован — ${problem}`, { dedupKey: `clip-voice-…
+        · запись в журнал ошибок
+  - если owner.kind === "property"
     - params = { ...params, caption: await maskPropertyCaptionForPublish(owner.id, params.caption) };
       · дословно из кода
   - function metaFailureText(label: string, result: PublishResult): string { if (!result.retriable) return `Публи…
@@ -35166,6 +35267,11 @@
   - return;
     · дальше не идёт, ничего не меняя
 - если await blockDuplicateFinalBeforePublish(property.id, property.shortId, diskPath)
+  - await releaseQueueIfClear(property.id);
+    · зовёт releaseQueueIfClear()
+  - return;
+    · дальше не идёт, ничего не меняя
+- если await blockWrongVoicePriceBeforePublish(property.id, property.shortId)
   - await releaseQueueIfClear(property.id);
     · зовёт releaseQueueIfClear()
   - return;

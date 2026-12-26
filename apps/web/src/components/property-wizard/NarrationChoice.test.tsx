@@ -45,6 +45,17 @@ describe("wizard narration choice", () => {
     expect(narrationTextRejected({ id: "p" })).toBeNull();
     expect(narrationTextRejectedMessage("Причина")).toBe("Ваш текст озвучки не принят. Причина. Озвучка соберётся по шаблону и придёт вам на прослушивание.");
   });
+  it("чужая цена в своём тексте (26.12.2026): обе суммы и что будет, если сохранить; своя цена — без строки", () => {
+    const priced = (script: string) => {
+      const client = new QueryClient();
+      client.setQueryData(["narration-options"], options);
+      return renderToStaticMarkup(<QueryClientProvider client={client}><NarrationChoice facts={{ ...facts, price: "1292000", currency: "TJS" }} value={{ script }} onChange={() => {}} /></QueryClientProvider>);
+    };
+    const wrong = priced("Хонаи дуҳуҷрагӣ. Нархаш 1 миллиону 290 ҳазор сомонӣ.");
+    expect(wrong).toContain("1\u00a0290\u00a0000 сомони"); expect(wrong).toContain("1\u00a0292\u00a0000 сомони");
+    expect(wrong).toContain("озвучка соберётся по шаблону с ценой карточки");
+    expect(priced("Хонаи дуҳуҷрагӣ. Нархаш 1 миллиону 292 ҳазор сомонӣ.")).not.toContain("narration-text-notice");
+  });
   it("sends only meaningful choices with the create request", () => {
     expect(narrationChoiceForCreate({})).toBeUndefined();
     expect(narrationChoiceForCreate({ script: "  коротко " })).toBeUndefined();

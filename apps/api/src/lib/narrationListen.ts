@@ -8,7 +8,7 @@ import {
   budgetAllows, loadNarrationConfiguration, NARRATION_LISTEN_SOURCE, narrationProviderReady, narrationSoundKey, objectNarrationSpeech, synthesizeNarrationSpeech,
 } from "./narrationGeneration.js";
 import { narrationAutoEnabled } from "./narrationPlan.js";
-import { NARRATION_QUOTA_EXCEEDED, narrationScriptError } from "./propertyNarration.js";
+import { NARRATION_QUOTA_EXCEEDED, narrationRate, narrationScriptError } from "./propertyNarration.js";
 import { FREE_NARRATION_FOLDER } from "./freeNarration.js";
 import { logSystemError } from "./systemError.js";
 
@@ -46,7 +46,9 @@ async function canListen(agentId: string): Promise<boolean> {
   return !!access?.isActive && !isReadOnlyRole(access.role) && access.role !== "EDITOR";
 }
 
-export async function listenNarration(input: { agentId: string; script: string; voiceId: string; lang: NarrationLang; now?: Date; fetcher?: typeof fetch }): Promise<NarrationListenOutcome> {
+export async function listenNarration(input: { agentId: string; script: string; voiceId: string; lang: NarrationLang;
+  /** Цена из карточки или мастера (26.12.2026): прислана — цена в тексте сверяется с ней до оплаты; окончательная сверка — при сохранении. */
+  price?: number; currency?: string; now?: Date; fetcher?: typeof fetch }): Promise<NarrationListenOutcome> {
   if (!await canListen(input.agentId)) return { status: "NO_ACCESS" };
   const { config: allConfig, key } = await loadNarrationConfiguration({ clones: "all" });
   const config = scopeCloneVoices(allConfig, input.agentId);
@@ -56,7 +58,7 @@ export async function listenNarration(input: { agentId: string; script: string; 
   if (!config.voices.some((v) => v.id === input.voiceId)) return { status: "VOICE_UNKNOWN" };
   if (input.lang === "tg" && !narrationModelSupportsTajik(config.modelId)) return { status: "TAJIK_MODEL" };
   const script = input.script.trim();
-  const error = narrationScriptError(script);
+  const error = narrationScriptError(script, input.price ? { price: input.price, currency: input.currency, usdToTjs: input.currency === "USD" ? await narrationRate() : null } : null);
   if (error) return { status: "INVALID", error };
   const now = input.now ?? new Date();
   const requestKey = narrationListenKey(input.agentId, narrationSoundKey({ script, language: input.lang, voiceId: input.voiceId, config }));

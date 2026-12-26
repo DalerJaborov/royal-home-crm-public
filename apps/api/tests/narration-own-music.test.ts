@@ -237,6 +237,24 @@ describe.skipIf(!ffmpegReady)("своя музыка: перемонтаж вы�
     expect(bandDb(diskOf(again.videoHandoffFinalPath!), 1000)).toBeLessThan(-60);
   });
 
+  it("26.12: ролик вышел без нашей озвучки — собирается заново только после одобрения человеком (releaseAskedAt); звук прежнего ролика не попал, старые посты под замену", async () => {
+    await addTrack(media.trackA, "А");
+    const { p, v2 } = await priceChanged();
+    // Как у №184, 192, 197: голос CRM монтажёру не уходил, версия одобрена раньше.
+    await prisma.propertyNarrationDelivery.deleteMany({ where: { propertyId: p.id } });
+    expect(await remixFromMaster(p.id)).toBe("SKIPPED");
+    await prisma.propertyNarrationVersion.update({ where: { id: v2.id }, data: { releaseAskedAt: new Date() } });
+    expect(await remixFromMaster(p.id)).toBe("REMIXED");
+    const after = await prisma.property.findUniqueOrThrow({ where: { id: p.id } });
+    expect(after).toMatchObject({ videoMasterNarrationVersionId: v2.id, videoMasterSource: "MUSIC_BASE" });
+    const out = diskOf(after.videoHandoffFinalPath!);
+    expect(bandDb(out, 1000)).toBeLessThan(-60);
+    expect(bandDb(out, 700, 0.5, 2.5)).toBeGreaterThan(-40);
+    expect(await prisma.videoRemakeRequest.count({ where: { propertyId: p.id, reason: "NARRATION_CHANGED", replaceOldPostsOnPublish: true } })).toBe(1);
+    expect(sendBack).not.toHaveBeenCalled();
+    expect(await remixFromMaster(p.id)).toBe("SKIPPED");
+  });
+
   it("рубильник ВЫКЛ или библиотека пуста — объект монтажёру прежним возвратом, CRM ролик не трогает", async () => {
     await setConfig({ ownMusicRemix: false });
     await addTrack(media.trackA, "А");

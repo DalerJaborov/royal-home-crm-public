@@ -3,8 +3,7 @@ import { prisma } from "../db.js";
 import { loadNarrationConfiguration, narrationQuotaExceededSince } from "./narrationGeneration.js";
 import { crmWillPrepareFirstNarration } from "./narrationPlan.js";
 import { mediaExecutionMode } from "./mediaExecution.js";
-import { narrationCurrencyError } from "@royal-home/shared";
-import { narrationFactsCurrent } from "./propertyNarration.js";
+import { narrationFactsCurrent, narrationVoicePriceBlock } from "./propertyNarration.js";
 import { currentMontajerTexts, type MontajerNarrationNote, type MontajerTexts } from "./montajerTexts.js";
 
 /**
@@ -57,7 +56,7 @@ export async function narrationFollowsVideoNow(propertyId: string): Promise<bool
   ]);
   if (!p || p.deletedAt || p.narrationOff || !latest || (latest.source ?? "MANUAL") === "MANUAL") return false;
   if (latest.status !== "READY" || !latest.approvedAt || !latest.storageKey) return false;
-  return narrationFactsCurrent(latest, p) && !narrationCurrencyError(latest.script);
+  return narrationFactsCurrent(latest, p) && !narrationVoicePriceBlock(latest, p);
 }
 
 /** Хвост итогового «отправлено N из N»: голос — следующим сообщением (оно и правда следующее), или null.

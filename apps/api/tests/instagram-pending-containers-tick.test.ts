@@ -36,7 +36,8 @@ vi.mock("../src/db.js", () => ({
   prisma: {
     pendingInstagramContainer: { findMany: pendingFindMany, update: pendingUpdate, updateMany: pendingUpdateMany },
     propertyStoryPost: { create: storyPostCreate },
-    property: { findMany: propertyFindMany },
+    // findUnique: цена голоса против карточки (lib/clipVoicePrice.ts, 26.12.2026) — голоса у этих роликов нет.
+    property: { findMany: propertyFindMany, findUnique: vi.fn(async () => null) },
     $disconnect: vi.fn().mockResolvedValue(undefined),
     // Статус контейнера и строка истории публикуются одной транзакцией
     // (22.09.2026) — форма-массив, как у настоящего prisma.$transaction:
