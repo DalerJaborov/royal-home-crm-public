@@ -7,7 +7,8 @@ import ts from "typescript";
 import { app } from "../src/app.js";
 import { prisma } from "../src/db.js";
 import { signAccessToken } from "../src/auth/jwt.js";
-import { appendFreeExtraPhones, findPhoneOwners } from "../src/lib/clientPhones.js";
+import { appendFreeExtraPhones, findPhoneOwners, withClientPhones } from "../src/lib/clientPhones.js";
+import { linkConversationClient } from "../src/lib/conversationClientLink.js";
 import { createLeadFromChannel } from "../src/services/leads/intake.js";
 import { holdRows, waitBlocked } from "./helpers/heldRows.js";
 
@@ -66,6 +67,27 @@ describe("одновременная запись одного номера", ()
     if (second.body?.id) clientIds.push(second.body.id);
     expect([first.status, second.status]).toEqual([200, 409]);
     expect(await findPhoneOwners([extra])).toHaveLength(1);
+  });
+
+  it("чат WhatsApp привязывают к одной карточке, пока его номер пишут другой: чат привязан, номер у одного", async () => {
+    const [linked, other] = [await makeClient(), await makeClient()];
+    const phone = freshPhone();
+    const chat = await prisma.botConversation.create({ data: { channel: "WHATSAPP", subscriberId: phone.slice(1), messages: [] } });
+    let commit!: () => void;
+    const gate = new Promise<void>((resolve) => { commit = resolve; });
+    const writing = withClientPhones([phone], async (tx) => {
+      await tx.client.update({ where: { id: other }, data: { extraPhones: [phone] } });
+      await gate;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    const linking = linkConversationClient(chat.id, { clientId: linked, confirmSamePerson: true }, directorId);
+    expect(await waitBlocked(1)).toBeGreaterThanOrEqual(1);
+    commit();
+    await writing;
+    expect(await linking).toMatchObject({ ok: true, clientId: linked });
+    expect((await findPhoneOwners([phone])).map((o) => o.id)).toEqual([other]);
+    await prisma.botConversation.delete({ where: { id: chat.id } });
+    await prisma.auditLog.deleteMany({ where: { agentId: directorId } });
   });
 
   it("автоматика: один номер дописывается двум карточкам сразу — достаётся одной, второй молча нет", async () => {
