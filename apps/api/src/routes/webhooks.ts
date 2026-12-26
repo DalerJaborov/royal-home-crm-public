@@ -1,5 +1,4 @@
 import { isWhatsAppWindowFailure } from "../lib/messagingWindow.js";
-import { mentionsRudakiDistrict, RUDAKI_DISTRICT_NAME } from "../lib/serviceArea.js";
 import { customerDmRoutingForIncoming, inspectCustomerDmRouting } from "../lib/customerAgentIngressRouting.js";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -139,7 +138,8 @@ import { generateCoverImage } from "../ai/coverImage.js";
 import { isReactionOnly } from "../ai/replyGuards.js";
 import { looksLikeMoneyRequest } from "../ai/moneyRequestGuard.js";
 import { screenIncomingText } from "../ai/inboundScreen.js";
-import { isDuplicateDelivery, markProcessedMessageComplete, releaseProcessedMessage } from "../lib/webhookDedupe.js";
+import { isDeliveryComplete, isDuplicateDelivery, markProcessedMessageComplete, releaseProcessedMessage } from "../lib/webhookDedupe.js";
+import { crmDiffersFromSiteChanges, resolveDistrict } from "../lib/siteEditFields.js";
 import { isHandedToStaff, notifyLateDelivery, staffAnsweredLate } from "../lib/metaInboxReconcile.js";
 import { trackBackgroundTask } from "../lib/shutdownState.js";
 import { handleMessageEditWebhook } from "../lib/messageEdits.js";
@@ -292,16 +292,15 @@ const workingHoursLimiter = rateLimit({
  * ПОВТОРНАЯ ДОСТАВКА ЗАЯВКИ С САЙТА — НЕ «ЕЩЁ ОДИН ИНТЕРЕС» (аудит 22.08.2026,
  * замок сделан постоянным 22.09.2026).
  *
- * У сайта нет встроенных ретраев, но админ вручную повторяет отправку при плохой
- * связи, и тот же самый вызов уходит второй раз. Карточка при этом не задваивается
+ * Сайт хранит заявку в очереди и повторяет её сам, пока не получит 2xx с clientId (ждёт ответа 5 с, первый повтор
+ * через 15 с, дальше реже), так что тот же самый вызов приходит второй раз. Карточка при этом не задваивается
  * (телефон уникален), а вот createLeadFromChannel трактует совпадение телефона как
  * повторное обращение: агенту прилетает лишний push, а в хронологию клиента ложится
  * запись о заявке, которой не было.
  *
  * До 22.09.2026 замком было 30-секундное ОКНО — тот же приём, что у
- * /site-listing-changed. Этого хватало на автоматический ретрай сайта, но не на
- * ручной: админ обычно замечает зависшую форму и жмёт «отправить» ещё раз не
- * мгновенно, а через минуту-другую — то есть уже вне окна, и вебхук пропускал
+ * /site-listing-changed. Этого не хватало: повтор приходит и через минуту-другую,
+ * то есть уже вне окна, и вебхук пропускал
  * повтор насквозь как настоящую вторую заявку. Теперь замок постоянный — общий
  * lib/webhookDedupe.ts, тот же, что у мессенджеров: отметка живёт, пока обработка
  * не завершится успешно (markProcessedMessageComplete), а зависшая дольше
@@ -352,11 +351,15 @@ webhooksRouter.post("/website-lead", leadWebhookLimiter, async (req, res) => {
 
   // Повтор той же отправки (постоянный замок — см. комментарий у WEBSITE_LEAD_CHANNEL
   // выше): отвечаем так же, как первая доставка на уже существующего клиента, —
-  // сайт получает тот же clientId и ничего не замечает. Если карточки почему-то нет
-  // (первая доставка не довела дело до конца или сама ещё выполняется), обрабатываем
-  // заявку обычным путём: потерять её хуже, чем изредка обработать дважды.
+  // сайт получает тот же clientId и ничего не замечает. Первая ещё выполняется — 503:
+  // «принято» закрыло бы заявку на сайте, а первая могла потом упасть (26.12.2026).
+  // Доведена до конца, а карточки нет — обрабатываем обычным путём: потерять заявку
+  // хуже, чем изредка обработать дважды.
   const leadDeliveryKey = websiteLeadDeliveryKey(phone, data);
   if (await isDuplicateDelivery(WEBSITE_LEAD_CHANNEL, leadDeliveryKey)) {
+    if (!(await isDeliveryComplete(WEBSITE_LEAD_CHANNEL, leadDeliveryKey))) {
+      return res.status(503).set("Retry-After", "15").json({ error: "Эта заявка ещё обрабатывается, повторите позже" });
+    }
     const already = await prisma.client.findUnique({ where: { phone }, select: { id: true, deletedAt: true } });
     // Карточка в Корзине — тоже «не довели до конца»: заявку надо обработать, чтобы
     // createLeadFromChannel достала клиента из Корзины (см. resumeExistingChannelLead).
@@ -438,7 +441,8 @@ webhooksRouter.post("/website-lead", leadWebhookLimiter, async (req, res) => {
   // (leads.ts) — тем же путём для всех каналов сразу, а не только для сайта, как
   // было раньше: до 11.08.2026 повторное обращение из бота/Telegram проходило
   // совсем молча, и только у сайта была своя отдельная (и без push) запись.
-  void markProcessedMessageComplete(WEBSITE_LEAD_CHANNEL, leadDeliveryKey);
+  // Ждём отметку: без неё повтор получал бы 503, а через STALE_AFTER_MS прошёл бы как новая заявка.
+  await markProcessedMessageComplete(WEBSITE_LEAD_CHANNEL, leadDeliveryKey);
 
   // clientId — чтобы сайт мог сохранить у себя связь заявка↔клиент CRM и потом
   // синхронизировать статус в обе стороны (см. /site-lead-status ниже).
@@ -745,7 +749,8 @@ function siteListingChangeDeliveryKey(externalId: string, action: string, change
  * ТА ЖЕ ПРАВКА, НО НЕ ПОВТОР ДОСТАВКИ (26.12.2026). Ключ выше — только содержимое, и второе настоящее удаление в те же
  * трое суток («удалили на сайте → директор откатил → удалили снова») принималось за старый дубль: объявления нет, а в CRM
  * оно «на сайте». Содержимое совпало, но это новое событие, если с прошлого раза на сайте что-то поменялось: объект после
- * удаления снова опубликован, директор откатил последнюю правку этого вида или последней была другая (цена 100 → 120 → 100).
+ * удаления снова опубликован, директор откатил последнюю правку этого вида, последней была другая (цена 100 → 120 → 100)
+ * или правку приняли, а в CRM с тех пор уже другое значение.
  */
 async function siteChangeHappenedAgain(propertyId: string, action: "updated" | "deleted", changesData: unknown): Promise<boolean> {
   if (action === "deleted") {
@@ -759,7 +764,9 @@ async function siteChangeHappenedAgain(propertyId: string, action: "updated" | "
   });
   if (!last) return false;
   if (last.resolution === "REJECTED" && last.resolvedAt !== null) return true;
-  return !isDeepStrictEqual(last.changes, JSON.parse(JSON.stringify(changesData ?? null)));
+  if (!isDeepStrictEqual(last.changes, JSON.parse(JSON.stringify(changesData ?? null)))) return true;
+  return action === "updated" && last.resolution === "ACCEPTED" && last.resolvedAt !== null
+    && crmDiffersFromSiteChanges(propertyId, last.changes as Record<string, unknown> | null);
 }
 
 webhooksRouter.post("/site-listing-changed", syncWebhookLimiter, async (req, res) => {
@@ -927,26 +934,6 @@ const siteListingUpsertSchema = z.object({
   imageUrls: z.array(z.string()).optional(),
   editedBy: z.string().max(200).optional(),
 });
-
-/** Определяет район CRM по строке адреса сайта. Возвращает matched=false, если
- * совпадения нет — тогда используем первый район как заглушку, а к адресу
- * добавляем «(проверьте район)». */
-/** Экспортируется для /site-notifications: "Принять" правку сайта (action UPDATED)
- *  должен матчить название района той же логикой, что и приём объектов сайта здесь —
- *  без дубля кода. */
-export function resolveDistrict(location: string, districts: { id: string; name: string }[]): { id: string; matched: boolean } {
-  const norm = location.toLowerCase();
-  for (const d of districts) {
-    // «Сино, пр. Рудаки 45» — проспект, а не район Рудаки (зона с 15.11.2026, lib/serviceArea.ts).
-    if (d.name === RUDAKI_DISTRICT_NAME ? mentionsRudakiDistrict(location) : norm.includes(d.name.toLowerCase())) return { id: d.id, matched: true };
-  }
-  // «И. Сомони» на сайте = «Исмоили Сомони» в CRM
-  if (norm.includes("сомони")) {
-    const m = districts.find((d) => d.name.toLowerCase().includes("сомони"));
-    if (m) return { id: m.id, matched: true };
-  }
-  return { id: districts[0]?.id ?? "", matched: false };
-}
 
 /** Маппинг ремонта/типа сайта в состояние объекта CRM. */
 function mapCondition(repair?: string, type?: string): "NEEDS_REPAIR" | "GOOD" | "EXCELLENT" | "NEW_BUILDING" {

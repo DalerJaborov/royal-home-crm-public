@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **835**. Развилок в самих путях: **2700**; вместе с задачами по расписанию и фоновыми заданиями — **4890**. Модулей: **93**.
+Путей: **835**. Развилок в самих путях: **2702**; вместе с задачами по расписанию и фоновыми заданиями — **4892**. Модулей: **93**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -19998,6 +19998,9 @@
   - return res.status(200).json({ ignored: true });
     · ответ 200
 - если messageId && (await isDuplicateDelivery("GOOGLE_BUDGET", messageId))
+  - если !(await isDeliveryComplete("GOOGLE_BUDGET", messageId))
+    - return res.status(503).json({ error: "Ещё обрабатывается" });
+      · ответ 503 — «Ещё обрабатывается»
   - return res.status(200).json({ ok: true, duplicate: true });
     · ответ 200
 - пробует
@@ -20023,7 +20026,7 @@
   - await createNotifications( recipients.map((r)
     · зовёт createNotifications()
   - если messageId
-    - void markProcessedMessageComplete("GOOGLE_BUDGET", messageId);
+    - await markProcessedMessageComplete("GOOGLE_BUDGET", messageId);
       · зовёт markProcessedMessageComplete()
   - res.status(200).json({ ok: true });
     · ответ 200
@@ -20793,6 +20796,9 @@
 - const phone = normalizeDigits(data.phone.replace(/[^\d]/g, ""));
   · зовёт normalizeDigits()
 - если await isDuplicateDelivery(WEBSITE_LEAD_CHANNEL, leadDeliveryKey)
+  - если !(await isDeliveryComplete(WEBSITE_LEAD_CHANNEL, leadDeliveryKey))
+    - return res.status(503).set("Retry-After", "15").json({ error: "Эта заявка ещё обрабатывается, повторите позже…
+      · ответ 503 — «Эта заявка ещё обрабатывается, повторите позже»
   - const already = await prisma.client.findUnique({ where: { phone }, select: { id: true, deletedAt: true } });
     · читает в базе: client
   - если already && !already.deletedAt
@@ -20815,7 +20821,7 @@
     · зовёт releaseProcessedMessage()
   - throw err;
     · пробрасывает ошибку дальше
-- void markProcessedMessageComplete(WEBSITE_LEAD_CHANNEL, leadDeliveryKey);
+- await markProcessedMessageComplete(WEBSITE_LEAD_CHANNEL, leadDeliveryKey);
   · зовёт markProcessedMessageComplete()
 - res.status(created ? 201 : 200).json({ ok: true, created, clientId });
   · ответ (код зависит от условия)

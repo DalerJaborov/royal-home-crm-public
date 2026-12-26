@@ -122,6 +122,21 @@ describe("та же правка на сайте как новое событи�
     expect(await events(id)).toBe(4);
   });
 
+  it("правку приняли, в CRM потом поменяли цену — та же цена с сайта снова новая; пока цена та же — дубль", async () => {
+    const id = await listed();
+    await prisma.property.update({ where: { id }, data: { currency: "TJS" } });
+    const body = { externalId: id, action: "updated", changes: { price: 100000, title: "Поле, которого CRM не берёт" }, editedBy: "admin-repeat" };
+    await changed(body);
+    await prisma.property.update({ where: { id }, data: { price: 90000 } });
+    expect((await changed(body)).body.duplicate).toBe(true); // ещё не разобрана: директор её и так видит
+    await prisma.siteEditNotification.updateMany({ where: { propertyId: id }, data: { resolution: "ACCEPTED", resolvedAt: new Date() } });
+    await prisma.property.update({ where: { id }, data: { price: 100000 } });
+    expect((await changed(body)).body.duplicate).toBe(true);
+    await prisma.property.update({ where: { id }, data: { price: 120000 } });
+    expect((await changed(body)).body.duplicate).toBeUndefined();
+    expect(await events(id)).toBe(2);
+  });
+
   it("незавершённая отметка новым событием не считается", async () => {
     const channel = `REPEAT_${runId}`;
     const isNewEvent = vi.fn(async () => true);

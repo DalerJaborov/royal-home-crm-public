@@ -103,8 +103,22 @@ const UNIQUE_VIOLATION = "P2002";
  */
 const STALE_AFTER_MS = 10 * 60 * 1000;
 
-/** Сколько раз пробуем снять отметку после сбоя (паузы 0,3 и 0,6 с). */
-const RELEASE_ATTEMPTS = 3;
+/** Снять или завершить отметку: до трёх попыток (паузы 0,3 и 0,6 с). Обработку чаще всего роняет тот же краткий сбой
+ *  базы, что мешает и записать отметку; ошибку наружу не бросаем (26.12.2026). */
+async function writeMark(label: string, write: () => Promise<unknown>): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await write();
+      return;
+    } catch (err) {
+      if (attempt >= 3) {
+        console.error(`[webhook] ${label}:`, err instanceof Error ? err.message : err);
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 300 * attempt));
+    }
+  }
+}
 
 function systemErrorSourceFor(channel: string): SystemErrorSource {
   if (channel === "TELEGRAM") return "telegram";
@@ -215,14 +229,24 @@ export async function isDuplicateDelivery(
  */
 export async function markProcessedMessageComplete(channel: string, messageId?: string | null): Promise<void> {
   if (!messageId) return;
-  try {
-    await prisma.processedMessage.updateMany({
-      where: { channel, messageId },
-      data: { completedAt: new Date() },
-    });
-  } catch (err) {
-    console.error("[webhook] отметка завершения не записана:", err instanceof Error ? err.message : err);
-  }
+  await writeMark("отметка завершения не записана", () => prisma.processedMessage.updateMany({
+    where: { channel, messageId },
+    data: { completedAt: new Date() },
+  }));
+}
+
+/**
+ * Дубль — но чего: сделанной работы или ещё идущей (26.12.2026)? Спрашивают маршруты, отправитель которых повторяет сам,
+ * пока не получит 2xx (заявки сайта, Google Pub/Sub). «Принято» на незавершённую отметку закрывало доставку у него,
+ * а первая попытка потом падала — и событие терялось. Не завершена (или уже снята) — отвечать 503, «повторите позже».
+ * Вечного повтора нет: упавшая снимает отметку, зависшую через STALE_AFTER_MS подхватит следующая доставка.
+ */
+export async function isDeliveryComplete(channel: string, messageId: string): Promise<boolean> {
+  const mark = await prisma.processedMessage.findUnique({
+    where: { channel_messageId: { channel, messageId } },
+    select: { completedAt: true },
+  });
+  return !!mark?.completedAt;
 }
 
 /**
@@ -238,20 +262,10 @@ export async function markProcessedMessageComplete(channel: string, messageId?: 
  */
 export async function releaseProcessedMessage(channel: string, messageId?: string | null): Promise<void> {
   if (!messageId) return;
-  // Обработку чаще всего роняет тот же краткий сбой базы, что мешает и снять отметку: пробуем ещё, иначе честный
-  // повтор считался бы дублем до STALE_AFTER_MS (26.12.2026).
-  for (let attempt = 1; ; attempt++) {
-    try {
-      await prisma.processedMessage.deleteMany({ where: { channel, messageId } });
-      return;
-    } catch (err) {
-      if (attempt >= RELEASE_ATTEMPTS) {
-        console.error("[webhook] отметка обработки не снята после сбоя:", err instanceof Error ? err.message : err);
-        return;
-      }
-      await new Promise((resolve) => setTimeout(resolve, 300 * attempt));
-    }
-  }
+  // Только своя отметка: если её уже перехватил другой процесс (рестарт, выкат), там идёт его обработка (26.12.2026).
+  await writeMark("отметка обработки не снята после сбоя", () => prisma.processedMessage.deleteMany({
+    where: { channel, messageId, claimedBy: PROCESS_INSTANCE_ID },
+  }));
 }
 
 /**

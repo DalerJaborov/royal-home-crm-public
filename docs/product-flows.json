@@ -2,7 +2,7 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 835,
-  "forks": 4890,
+  "forks": 4892,
   "mounts": 93,
   "cron": 176,
   "jobs": 40,
@@ -89192,6 +89192,21 @@
      "a": [],
      "c": [
       {
+       "k": "if",
+       "t": "!(await isDeliveryComplete(\"GOOGLE_BUDGET\", messageId))",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return res.status(503).json({ error: \"Ещё обрабатывается\" });",
+         "a": [
+          "ответ 503 — «Ещё обрабатывается»"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
        "k": "do",
        "t": "return res.status(200).json({ ok: true, duplicate: true });",
        "a": [
@@ -89312,7 +89327,7 @@
        "c": [
         {
          "k": "do",
-         "t": "void markProcessedMessageComplete(\"GOOGLE_BUDGET\", messageId);",
+         "t": "await markProcessedMessageComplete(\"GOOGLE_BUDGET\", messageId);",
          "a": [
           "зовёт markProcessedMessageComplete()"
          ],
@@ -92755,6 +92770,21 @@
      "a": [],
      "c": [
       {
+       "k": "if",
+       "t": "!(await isDeliveryComplete(WEBSITE_LEAD_CHANNEL, leadDeliveryKey))",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return res.status(503).set(\"Retry-After\", \"15\").json({ error: \"Эта заявка ещё обрабатывается, повторите позже…",
+         "a": [
+          "ответ 503 — «Эта заявка ещё обрабатывается, повторите позже»"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
        "k": "do",
        "t": "const already = await prisma.client.findUnique({ where: { phone }, select: { id: true, deletedAt: true } });",
        "a": [
@@ -92858,7 +92888,7 @@
     },
     {
      "k": "do",
-     "t": "void markProcessedMessageComplete(WEBSITE_LEAD_CHANNEL, leadDeliveryKey);",
+     "t": "await markProcessedMessageComplete(WEBSITE_LEAD_CHANNEL, leadDeliveryKey);",
      "a": [
       "зовёт markProcessedMessageComplete()"
      ],

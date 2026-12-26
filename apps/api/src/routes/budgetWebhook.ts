@@ -5,7 +5,7 @@ import { prisma } from "../db.js";
 import { createNotifications } from "../lib/notifications.js";
 import { logSystemError } from "../lib/systemError.js";
 import { secretsMatch } from "../lib/secretCompare.js";
-import { isDuplicateDelivery, markProcessedMessageComplete, releaseProcessedMessage } from "../lib/webhookDedupe.js";
+import { isDeliveryComplete, isDuplicateDelivery, markProcessedMessageComplete, releaseProcessedMessage } from "../lib/webhookDedupe.js";
 
 /**
  * ПРИЁМ БЮДЖЕТНЫХ ОПОВЕЩЕНИЙ GOOGLE CLOUD.
@@ -103,6 +103,8 @@ budgetWebhookRouter.post("/google-budget", budgetWebhookLimiter, async (req, res
 
   const messageId = parsed.data.message.messageId;
   if (messageId && (await isDuplicateDelivery("GOOGLE_BUDGET", messageId))) {
+    // Первая доставка ещё идёт и может упасть: Pub/Sub повторит, а «принято» закрыло бы оповещение (26.12.2026).
+    if (!(await isDeliveryComplete("GOOGLE_BUDGET", messageId))) return res.status(503).json({ error: "Ещё обрабатывается" });
     return res.status(200).json({ ok: true, duplicate: true });
   }
 
@@ -153,7 +155,7 @@ budgetWebhookRouter.post("/google-budget", budgetWebhookLimiter, async (req, res
         url: "/finance",
       }
     );
-    if (messageId) void markProcessedMessageComplete("GOOGLE_BUDGET", messageId);
+    if (messageId) await markProcessedMessageComplete("GOOGLE_BUDGET", messageId);
     res.status(200).json({ ok: true });
   } catch (err) {
     void logSystemError("api", `Бюджетное оповещение Google не доставлено: ${err instanceof Error ? err.message : err}`);
