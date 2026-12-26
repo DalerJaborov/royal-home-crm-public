@@ -1,6 +1,8 @@
 import { prisma, type TxClient } from "../db.js";
 import { bareOwnPhoneFact, explicitOwnPhoneFact, fullPhoneIdentity, contextualOwnPhoneFact } from "./clientPhoneFacts.js";
 import { clientPhoneHash } from "./clientPhoneOrigins.js";
+import { clientPhoneTailsMatch, hasSearchableTail, lockClientPhones, phoneTail } from "./clientPhones.js";
+import { Prisma } from "../generated/prisma/client.js";
 import { automationSwitchOn } from "./automationSwitches.js";
 import { isOwnAgencyNumber } from "./publicAgencyContact.js";
 
@@ -39,12 +41,14 @@ export function precedingQuestionOf(messages: unknown, text: string, at: Date, m
 /**
  * Номер уже у другой живой карточки или у сотрудника — в эту карточку его не пишем (общая проверка двери номера и правки
  * сообщения, lib/messageEdits.ts). Точное полное совпадение: девять цифр приводятся только к +992, разные коды стран не сливаются.
+ * Без LIMIT намеренно: хозяев у номера единицы, а с «LIMIT 1» база считала перебор всей таблицы выгоднее индекса.
  */
 export async function phoneTakenElsewhere(db: TxClient, clientId: string, identity: string): Promise<boolean> {
   const conflict=await db.$queryRaw<Array<{id:string}>>`
-    SELECT id FROM "Client" WHERE id <> ${clientId} AND "deletedAt" IS NULL AND EXISTS (
+    SELECT id FROM "Client" WHERE id <> ${clientId} AND "deletedAt" IS NULL
+      AND ${hasSearchableTail(identity) ? clientPhoneTailsMatch([phoneTail(identity)]) : Prisma.sql`TRUE`} AND EXISTS (
       SELECT 1 FROM unnest(ARRAY[phone, "whatsappPhone"] || COALESCE("extraPhones", ARRAY[]::text[])) p
-      WHERE CASE WHEN length(regexp_replace(COALESCE(p,''),'[^0-9]','','g'))=9 THEN '992'||regexp_replace(p,'[^0-9]','','g') ELSE regexp_replace(COALESCE(p,''),'[^0-9]','','g') END = ${identity}) LIMIT 1`;
+      WHERE CASE WHEN length(regexp_replace(COALESCE(p,''),'[^0-9]','','g'))=9 THEN '992'||regexp_replace(p,'[^0-9]','','g') ELSE regexp_replace(COALESCE(p,''),'[^0-9]','','g') END = ${identity})`;
   if(conflict.length) return true;
   const staff=await db.agent.findMany({select:{phone:true}});
   return staff.some(a=>a.phone && fullPhoneIdentity(a.phone)===identity);
@@ -106,7 +110,7 @@ export async function captureExplicitClientPhoneOutcome(source: Source, tx?: TxC
   const acceptedFact = found.fact;
   const apply=async(db:TxClient):Promise<ClientPhoneCaptureOutcome>=>{
     const identity=fullPhoneIdentity(acceptedFact.phone);
-    await db.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtext(${`client-phone:${identity}`}))`;
+    await lockClientPhones(db, [identity]);
     if (source.kind === "CALL") await db.$queryRaw`SELECT id FROM "Interaction" WHERE id = ${source.id} FOR UPDATE`;
     else if (source.telegram) await db.$queryRaw`SELECT id FROM "TelegramConversation" WHERE id = ${source.id} FOR UPDATE`;
     else await db.$queryRaw`SELECT id FROM "BotConversation" WHERE id = ${source.id} FOR UPDATE`;

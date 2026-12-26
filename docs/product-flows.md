@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **835**. Развилок в самих путях: **2699**; вместе с задачами по расписанию и фоновыми заданиями — **4889**. Модулей: **93**.
+Путей: **835**. Развилок в самих путях: **2709**; вместе с задачами по расписанию и фоновыми заданиями — **4899**. Модулей: **93**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -2841,11 +2841,6 @@
 - если client.assignedAgentId !== req.agent!.id && !can(req, "clients.viewAll")
   - return res.status(403).json({ error: "Заявку заводит агент, который ведёт карточку" });
     · ответ 403 — «Заявку заводит агент, который ведёт карточку»
-- const existing = await prisma.clientDeleteRequest.findFirst({ where: { clientId: client.id, status: "PENDING"…
-  · читает в базе: clientDeleteRequest
-- если existing
-  - return res.status(409).json({ error: "По этому клиенту уже есть заявка — она ждёт решения руководства" });
-    · ответ 409 — «По этому клиенту уже есть заявка — она ждёт решения руководства»
 - const filed = await fileClientDeleteRequest({ clientId: client.id, requestedById: req.agent!.id, reason: pars…
   · зовёт fileClientDeleteRequest()
 - если !filed.ok
@@ -3303,17 +3298,6 @@
 - если !client || !client.deletedAt
   - return res.status(404).json({ error: "Клиент не найден в корзине" });
     · ответ 404 — «Клиент не найден в корзине»
-- пробует
-  - await prisma.$transaction((tx)
-    · всё внутри — одной транзакцией
-- если сорвалось
-  - если err instanceof ClientPurgeBlockedError
-    - return res.status(409).json({ error: err.message });
-      · ответ 409
-  - throw err;
-    · пробрасывает ошибку дальше
-- await cancelClientCallbackRequests(client.id).catch(()
-  · зовёт cancelClientCallbackRequests()
 - const purged = await prisma.$transaction(async (tx)
   · пробрасывает ошибку дальше
   · всё внутри — одной транзакцией
@@ -3322,8 +3306,10 @@
   · удаляет в базе: dealReview
   · удаляет в базе: deal
   · удаляет в базе: client
-  - const dealIds = await assertClientPurgeable(tx, client.id);
+  - const dealIds = await assertClientPurgeable(tx, client);
     · зовёт assertClientPurgeable()
+  - await cancelClientCallbackRequests(client.id, tx);
+    · зовёт cancelClientCallbackRequests()
   - const files = await listDealDocumentFileNames(dealIds, tx);
     · зовёт listDealDocumentFileNames()
   - await tx.$executeRaw`UPDATE "BotConversation" SET "clientId"=NULL, "leadDraft"=(CASE WHEN jsonb_typeof("leadD…
@@ -4135,6 +4121,9 @@
 - если parsed.data.status && parsed.data.status !== existing.status
   - return res.status(400).json({ error: "Статус клиента вручную не меняется: в CRM его больше нет. Работу с клие…
     · ответ 400 — «Статус клиента вручную не меняется: в CRM его больше нет. Работу с…»
+- если desiredPlaces && desiredPlaces.length > MAX_DESIRED_PLACES && desiredPlaces.length > (await prisma.clientDesi…
+  - return res.status(400).json({ error: `Мест поиска не больше ${MAX_DESIRED_PLACES}. Уберите лишние и добавьте …
+    · ответ 400 — «Мест поиска не больше ${MAX_DESIRED_PLACES}. Уберите лишние и…»
 - const owned = await phoneOwnershipError(req, data, existing.id);
   · зовёт phoneOwnershipError()
 - если owned
@@ -4144,12 +4133,20 @@
   - return res.status(409).json({ error: staffError, code: STAFF_PHONE_ERROR_CODE });
     · ответ 409
 - const updated = await prisma.$transaction(async (tx)
-  · пробрасывает ошибку дальше
+  · ошибка PhoneOwnedError — «owned»
   · всё внутри — одной транзакцией
   · меняет в базе: client
   · удаляет в базе: clientDesiredPlace
   · создаёт в базе: clientDesiredPlace
   · читает в базе: client
+  - если data.phone || data.extraPhones?.length
+    - await lockClientPhones(tx, [data.phone, ...(data.extraPhones ?? [])]);
+      · зовёт lockClientPhones()
+    - const owned = await phoneOwnershipError(req, data, existing.id, tx);
+      · зовёт phoneOwnershipError()
+    - если owned
+      - throw new PhoneOwnedError(owned);
+        · ошибка PhoneOwnedError — «owned»
   - const claimed = await tx.client.update({ where: { id: existing.id, deletedAt: null }, data: { ...data, update…
     · пробрасывает ошибку дальше
     · меняет в базе: client
@@ -4181,6 +4178,9 @@
       · зовёт followSellerPhoneChange()
   - return tx.client.findUniqueOrThrow({ where: { id: existing.id }, include: { desiredPlaces: { orderBy: { creat…
     · читает в базе: client
+- если updated instanceof PhoneOwnedError
+  - return res.status(409).json({ error: updated.message });
+    · ответ 409
 - если !updated
   - return res.status(409).json(conflict);
     · ответ 409
@@ -4291,8 +4291,19 @@
   - если staffMatch
     - return res.status(409).json({ error: staffPhoneError(staffMatch), code: STAFF_PHONE_ERROR_CODE });
       · ответ 409
-  - client = await prisma.client.create({ data: { fullName: `Исходящий ***${digits.replace(/\D/g, "").slice(-2)}`…
+  - const created = await prisma.$transaction(async (tx)
+    · всё внутри — одной транзакцией
     · создаёт в базе: client
+    - await lockClientPhones(tx, [digits]);
+      · зовёт lockClientPhones()
+    - если (await findPhoneOwners([digits], { limit: 1, db: tx })).length > 0
+      - return null;
+        · дословно из кода
+    - return tx.client.create({ data: { fullName: `Исходящий ***${digits.replace(/\D/g, "").slice(-2)}`, phone: dig…
+      · создаёт в базе: client
+  - если !created
+    - return res.status(409).json({ error: "Этот номер только что записали другому клиенту. Наберите ещё раз" });
+      · ответ 409 — «Этот номер только что записали другому клиенту. Наберите ещё раз»
 - const result = await originateCallToClient(req.agent!.id, client, { archiveReview });
   · команда телефонии
 - если archiveReview && (result.ok || result.status === 502)
@@ -4623,8 +4634,27 @@
     - если fuzzyClient
       - return res.status(200).json({ warning: `Похожее имя и похожий номер уже есть в базе — карточка «${hint.fullNa…
         · ответ 200
-- const client = await prisma.client.create({ data: { ...data, assignedAt: new Date(), ...(data.kind === "BUYER…
+- const client = await prisma.$transaction(async (tx)
+  · ошибка PhoneOwnedError — «Клиент с таким телефоном уже существует»
+  · всё внутри — одной транзакцией
   · создаёт в базе: client
+  - await lockClientPhones(tx, [data.phone, ...(data.extraPhones ?? [])]);
+    · зовёт lockClientPhones()
+  - const [owner] = await findPhoneOwners([data.phone], { limit: 1, db: tx });
+    · зовёт findPhoneOwners()
+  - если owner && (!force || owner.phone === data.phone)
+    - throw new PhoneOwnedError("Клиент с таким телефоном уже существует");
+      · ошибка PhoneOwnedError — «Клиент с таким телефоном уже существует»
+  - const owned = await phoneOwnershipError(req, data, undefined, tx);
+    · зовёт phoneOwnershipError()
+  - если owned
+    - throw new PhoneOwnedError(owned);
+      · ошибка PhoneOwnedError — «owned»
+  - return tx.client.create({ data: { ...data, assignedAt: new Date(), ...(data.kind === "BUYER" ? { requirements…
+    · создаёт в базе: client
+- если client instanceof PhoneOwnedError
+  - return res.status(409).json({ error: client.message });
+    · ответ 409
 - если !can(req, "clients.assign")
   - assignedAgentId = creator.id;
     · дословно из кода
@@ -6246,14 +6276,21 @@
       · дословно из кода
   - пробует
     - const updated = await prisma.$transaction(async (tx)
-      · ошибка DealConflictError — «Объект не найден»
+      · ошибка DealConflictError — «Клиент этой сделки в Корзине — сначала восстановите карточку»
       · всё внутри — одной транзакцией
+      · обращается к базе своим SQL
       · читает в базе: property
       · меняет в базе: property
       · меняет в базе: client
       · считает в базе: deal
       · читает в базе: deal
       · меняет в базе: deal
+      - если isRevivingCancelled
+        - const [card] = await tx.$queryRaw<{ deletedAt: Date | null }[]>`SELECT "deletedAt" FROM "Client" WHERE id = $…
+          · обращается к базе своим SQL
+        - если !card || card.deletedAt
+          - throw new DealConflictError("Клиент этой сделки в Корзине — сначала восстановите карточку");
+            · ошибка DealConflictError — «Клиент этой сделки в Корзине — сначала восстановите карточку»
       - если isCompleting
         - const property = await tx.property.findUnique({ where: { id: existing.propertyId } });
           · читает в базе: property
@@ -11267,13 +11304,11 @@
 - если !canManageProperty(req, property)
   - return res.status(403).json({ error: "Заявку заводит агент, который ведёт этот объект" });
     · ответ 403 — «Заявку заводит агент, который ведёт этот объект»
-- const existing = await prisma.propertyDeleteRequest.findFirst({ where: { propertyId: property.id, status: "PE…
-  · читает в базе: propertyDeleteRequest
-- если existing
-  - return res.status(409).json({ error: "По этому объекту уже есть заявка — она ждёт решения руководства" });
+- const request = await createPropertyDeleteRequest({ propertyId: property.id, requestedById: req.agent!.id, re…
+  · зовёт createPropertyDeleteRequest()
+- если !request.created
+  - return request.reason === "pending" ? res.status(409).json({ error: "По этому объекту уже есть заявка — она ж…
     · ответ 409 — «По этому объекту уже есть заявка — она ждёт решения руководства»
-- const request = await prisma.propertyDeleteRequest.create({ data: { propertyId: property.id, requestedById: r…
-  · создаёт в базе: propertyDeleteRequest
 - logAudit(req, "DELETE_REQUEST", "Property", property.id, { requestId: request.id, reason: parsed.data.reason,…
   · зовёт logAudit()
 - const author = await prisma.agent.findUnique({ where: { id: req.agent!.id }, select: { fullName: true } });
@@ -14001,6 +14036,9 @@
     · читает в базе: property
     · меняет в базе: property
     · создаёт в базе: priceChange
+    - если ownerPhonePlan.kind === "fixSellerPhone"
+      - await lockClientPhones(tx, [ownerPhonePlan.phone]);
+        · зовёт lockClientPhones()
     - если data.status !== undefined
       - если !await statusStillAllowed(tx, { id: existing.id, status: existing.status }, data.status, can(req, "properties…
         - throw new PropertyConflictError();
@@ -14010,9 +14048,9 @@
         · обращается к базе своим SQL
     - const before = writesPrice ? await tx.property.findUniqueOrThrow({ where: { id: existing.id } }) : existing;
       · читает в базе: property
-    - если ownerPhonePlan.kind === "fixSellerPhone"
-      - await applySellerPhoneFix(tx, ownerPhonePlan, req.agent!.id, existing.shortId);
-        · зовёт applySellerPhoneFix()
+    - если ownerPhonePlan.kind === "fixSellerPhone" && !(await applySellerPhoneFix(tx, ownerPhonePlan, req.agent!.id, ex…
+      - throw new PropertyConflictError();
+        · ошибка PropertyConflictError
     - const result = await tx.property.updateMany({ where: clientVersion !== undefined ? { id: req.params.id, versi…
       · меняет в базе: property
     - если clientVersion !== undefined && result.count === 0

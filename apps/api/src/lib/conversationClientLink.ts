@@ -3,7 +3,7 @@ import { prisma } from "../db.js";
 import { TG_PREFIX } from "./conversationId.js";
 import { mergeContactProfilesInTransaction } from "./contactProfiles.js";
 import { isTransactionConflict } from "./transactionConflict.js";
-import { findPhoneOwners, phoneTail } from "./clientPhones.js";
+import { findPhoneOwners, lockClientPhones, phoneTail } from "./clientPhones.js";
 import { whatsAppPhoneFromSubscriberId } from "./whatsappPhone.js";
 import { linkExposuresToClient } from "./propertyExposures.js";
 import { loadCustomerTransportForConversation } from "./customerConversationScope.js";
@@ -16,9 +16,13 @@ export class ConversationClientLinkError extends Error {
 export async function linkConversationClient(rawId: string, input: ConversationClientLinkInput, byId: string | null) {
   const telegram = rawId.startsWith(TG_PREFIX);
   const id = telegram ? rawId.slice(TG_PREFIX.length) : rawId;
+  // Номер WhatsApp переписки известен заранее (адрес диалога не меняется) — его замок берётся первым в транзакции.
+  const peer = telegram ? null : await prisma.botConversation.findUnique({ where: { id }, select: { channel: true, subscriberId: true } });
+  const waPhone = peer ? whatsAppPhoneFromSubscriberId(peer.channel, peer.subscriberId) : null;
   for (let attempt = 0; ; attempt++) {
     try {
       const result = await prisma.$transaction(async (tx) => {
+        await lockClientPhones(tx, [waPhone]);
         const conversation = telegram
           ? await tx.telegramConversation.findUnique({ where: { id } })
           : await tx.botConversation.findUnique({ where: { id } });
@@ -72,10 +76,10 @@ export async function linkConversationClient(rawId: string, input: ConversationC
         const data = { clientId: client.id, ...(target && conversation.clientId !== client.id ? { contactProfileId: target.id } : {}) };
         if (telegram) await tx.telegramConversation.update({ where: { id }, data });
         else await tx.botConversation.update({ where: { id }, data });
-        const waPhone = "subscriberId" in conversation && "channel" in conversation
-          ? whatsAppPhoneFromSubscriberId(conversation.channel, conversation.subscriberId) : null;
         if (waPhone) {
-          const owners = await findPhoneOwners([waPhone], { exceptClientId: client.id, db: tx, limit: 1 });
+          // Владелец ищется МИМО этой транзакции (26.12.2026): её снимок (Serializable) снят до ожидания замка и только
+          // что записанный другой карточке номер не показал бы. Под замком номера ответ уже не устареет.
+          const owners = await findPhoneOwners([waPhone], { exceptClientId: client.id, limit: 1 });
           if (owners.length) throw new ConversationClientLinkError(409, "Номер WhatsApp уже есть в другой карточке. Сначала объедините карточки");
           if (!client.whatsappPhone) {
             await tx.client.update({ where: { id: client.id }, data: { whatsappPhone: waPhone } });

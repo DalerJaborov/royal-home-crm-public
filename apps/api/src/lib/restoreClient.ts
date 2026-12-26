@@ -2,7 +2,7 @@ import { SALES_AGENT_ROLES } from "@royal-home/shared";
 import { prisma, type TxClient } from "../db.js";
 import { changeClientAgent } from "./changeClientAgent.js";
 import { reactivationResetData } from "./clientLifecycle.js";
-import { findPhoneOwners } from "./clientPhones.js";
+import { findPhoneOwners, lockClientPhones } from "./clientPhones.js";
 import { publishClientUpdated } from "./livePublish.js";
 import { findAgentsWithPermission } from "./recipients.js";
 import { sendPushToAgents } from "../push.js";
@@ -87,6 +87,9 @@ export async function restoreClientFromTrash(clientId: string, actorId: string |
   let duplicateOf: { id: string; shortId: number } | null = null;
   let busy = false;
   const restored = await prisma.$transaction(async (tx) => {
+    // Номера карточки — под замком до проверки «есть ли живой хозяин» (26.12.2026): пока идёт восстановление, их
+    // никому не запишут. Набор номеров — из снимка: изменился — ниже не совпадёт updatedAt, и восстановление откажет.
+    await lockClientPhones(tx, [client.phone, client.whatsappPhone, ...(client.extraPhones ?? [])]);
     await tx.$queryRaw`SELECT id FROM "Client" WHERE id = ${client.id} FOR UPDATE`;
     const current = await tx.client.findUnique({ where: { id: client.id } });
     if (!current?.deletedAt || current.updatedAt.getTime() !== client.updatedAt.getTime()) {

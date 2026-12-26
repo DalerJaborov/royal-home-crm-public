@@ -1,5 +1,5 @@
 import type { Request } from "express";
-import { prisma } from "../db.js";
+import { prisma, type TxClient } from "../db.js";
 import { can, canBindClient } from "../auth/middleware.js";
 import { findPhoneOwners, phoneTail, PHONE_TAIL_LEN } from "./clientPhones.js";
 import { logTimeline, type TimelineTx } from "./timeline.js";
@@ -87,13 +87,18 @@ type PropertyTx = Pick<typeof prisma, "property">;
  * Здесь, а не в маршруте объекта: единственная точка записи ответственного за
  * клиента сторожится тестом assigned-agent-single-writer, и прямой Client.update
  * рядом с `...data` объекта он справедливо считает дырой.
+ *
+ * Номер должен быть уже под замком (lockClientPhones, первым в транзакции). false — его успели
+ * записать другой карточке: ничего не изменено, вызывающий отказывает.
  */
 export async function applySellerPhoneFix(
-  tx: TimelineTx,
+  tx: TimelineTx & Pick<TxClient, "$queryRaw">,
   plan: Extract<OwnerPhonePlan, { kind: "fixSellerPhone" }>,
   agentId: string,
   propertyShortId: number
-): Promise<void> {
+): Promise<boolean> {
+  // План составлен до транзакции: под замком номера он мог устареть (26.12.2026).
+  if ((await findPhoneOwners([plan.phone], { exceptClientId: plan.clientId, limit: 1, db: tx })).length > 0) return false;
   await tx.client.update({ where: { id: plan.clientId }, data: { phone: plan.phone } });
   await logTimeline({
     clientId: plan.clientId,
@@ -102,6 +107,7 @@ export async function applySellerPhoneFix(
     notes: `Номер исправлен в карточке объекта ${formatPropertyCode(propertyShortId)}`,
     tx,
   });
+  return true;
 }
 
 /**

@@ -16,10 +16,10 @@
   "paths": 835,
   "cron": 176,
   "jobs": 40,
-  "conditions": 4850,
-  "untranslatedUnique": 607,
-  "untranslatedTotal": 756,
-  "partialUnique": 1292,
+  "conditions": 4860,
+  "untranslatedUnique": 612,
+  "untranslatedTotal": 761,
+  "partialUnique": 1293,
   "translatedShare": 84
  },
  "untranslated": [
@@ -211,6 +211,7 @@
   "(await callbackHoldFor(row.clientId, phoneTail(row.phone), now)) === \"wait\"",
   "(await countLiveReelAds(tx, property.id)) > 0",
   "(await countStoppingReelAds(next)) > 0",
+  "(await findPhoneOwners([digits], { limit: 1, db: tx })).length > 0",
   "(await markNotInRegistry(property.id, req.agent!.id)) === 0",
   "(await postToTeamGroup({ kind, dedupKey: `deal:${d.id}`, html, image, stickerFileId: await sticker(), voiceTe…",
   "(await prisma.deal.count({ where: { propertyId: existing.id } })) > 0",
@@ -328,6 +329,7 @@
   "changedFields.includes(\"instagramUrl\") && agentReelLinkClosed(existing.status, can(req, \"properties.editForei…",
   "channel && !bot.toggles.channels[channel]",
   "channel === \"INSTAGRAM\" && body.token?.trim()",
+  "client instanceof PhoneOwnedError",
   "client.assignedAgentId !== req.agent!.id",
   "client.assignedAgentId !== req.agent!.id && !can(req, \"clients.viewAll\")",
   "client?.assignedAgentId === access.viewerId",
@@ -373,6 +375,7 @@
   "deal.version !== parsed.data.version",
   "decideClientCardAccess(scopeToOwnAgent(req), { ...client, acceptedAt: null }, false) === \"denied\"",
   "delivery.propertyId !== p.id || delivery.versionId !== row.id || delivery.createdById !== req.agent!.id || de…",
+  "desiredPlaces && desiredPlaces.length > MAX_DESIRED_PLACES && desiredPlaces.length > (await prisma.clientDesi…",
   "digits.replace(/\\D/g, \"\").length < 5",
   "dispatchLikelyInProgress(p.videoHandoffDispatchStartedAt, now)",
   "dropMetaLoginState(state) === \"assets\"",
@@ -382,7 +385,6 @@
   "err instanceof ChunkedUploadError",
   "err instanceof ClientMergeOpenDealError",
   "err instanceof ClientMergeTrashedError",
-  "err instanceof ClientPurgeBlockedError",
   "err instanceof ConversationClientLinkError",
   "err instanceof DealAnnulError",
   "err instanceof DealCurrencyError",
@@ -488,6 +490,8 @@
   "ownAgentId && existing.assignedAgentId !== ownAgentId",
   "ownAgentId && ownAgentId === client.assignedAgentId && !client.acceptedAt",
   "ownAgentId && taskOwnerId !== ownAgentId",
+  "owner && (!force || owner.phone === data.phone)",
+  "ownerPhonePlan.kind === \"fixSellerPhone\" && !(await applySellerPhoneFix(tx, ownerPhonePlan, req.agent!.id, ex…",
   "pair.botReplyDelaySec !== undefined || pair.botReplyMaxWaitSec !== undefined || pair.followUpWindowStart !== …",
   "pair.liveVoicePrompt !== undefined && pair.liveVoicePrompt.trim() && pair.liveVoicePrompt.trim() !== DEFAULT_…",
   "pair.workHoursStart !== undefined || pair.workHoursEnd !== undefined || pair.alarmHoursStart !== undefined ||…",
@@ -618,6 +622,7 @@
   "typeof rest.sharePostTelegram === \"boolean\"",
   "typeof rest.sipExtension === \"string\"",
   "typeof update?.update_id !== \"number\"",
+  "updated instanceof PhoneOwnedError",
   "uploadedParts.length !== session.totalParts",
   "value.startsWith(\"••••\")",
   "verdict.startsWith(\"ask_\")",
@@ -17399,19 +17404,6 @@
      "raw": "client.assignedAgentId !== req.agent!.id && !can(req, \"clients.viewAll\")"
     },
     {
-     "t": "если есть такая запись",
-     "k": "if",
-     "a": [],
-     "c": [
-      {
-       "t": "отказ: такое уже есть: «По этому клиенту уже есть заявка — она ждёт решения руководства»",
-       "k": "do",
-       "a": [],
-       "c": []
-      }
-     ]
-    },
-    {
      "t": "если нет: получилось",
      "k": "if",
      "a": [],
@@ -18735,40 +18727,6 @@
        "k": "do",
        "a": [],
        "c": []
-      }
-     ]
-    },
-    {
-     "t": "пробует сделать",
-     "k": "try",
-     "a": [],
-     "c": [
-      {
-       "t": "все изменения разом: либо всё, либо ничего",
-       "k": "do",
-       "a": [],
-       "c": []
-      }
-     ]
-    },
-    {
-     "t": "если не получилось",
-     "k": "catch",
-     "a": [],
-     "c": [
-      {
-       "t": "если err instanceof ClientPurgeBlockedError",
-       "k": "if",
-       "a": [],
-       "c": [
-        {
-         "t": "отказ: такое уже есть",
-         "k": "do",
-         "a": [],
-         "c": []
-        }
-       ],
-       "raw": "err instanceof ClientPurgeBlockedError"
       }
      ]
     },
@@ -21053,6 +21011,20 @@
      "raw": "parsed.data.status && parsed.data.status !== existing.status"
     },
     {
+     "t": "если desiredPlaces && desiredPlaces.length > MAX_DESIRED_PLACES && desiredPlaces.length > (await prisma.clientDesi…",
+     "k": "if",
+     "a": [],
+     "c": [
+      {
+       "t": "отказ: данные неверные: «Мест поиска не больше …. Уберите лишние и…»",
+       "k": "do",
+       "a": [],
+       "c": []
+      }
+     ],
+     "raw": "desiredPlaces && desiredPlaces.length > MAX_DESIRED_PLACES && desiredPlaces.length > (await prisma.clientDesi…"
+    },
+    {
      "t": "если есть owned",
      "k": "if",
      "a": [],
@@ -21079,14 +21051,35 @@
      ]
     },
     {
-     "t": "все изменения разом: либо всё, либо ничего",
+     "t": "поломка: «owned»",
      "k": "do",
      "a": [
+      "все изменения разом: либо всё, либо ничего",
       "меняет: клиент",
       "удаляет: клиент желаемое place",
       "заводит: клиент желаемое place"
      ],
      "c": [
+      {
+       "t": "если есть телефон или есть extra phones количество",
+       "k": "if",
+       "a": [],
+       "c": [
+        {
+         "t": "если есть owned",
+         "k": "if",
+         "a": [],
+         "c": [
+          {
+           "t": "поломка: «owned»",
+           "k": "do",
+           "a": [],
+           "c": []
+          }
+         ]
+        }
+       ]
+      },
       {
        "t": "меняет: клиент",
        "k": "do",
@@ -21162,6 +21155,20 @@
        "raw": "typeof data.phone === \"string\" && data.phone !== existing.phone"
       }
      ]
+    },
+    {
+     "t": "если updated instanceof PhoneOwnedError",
+     "k": "if",
+     "a": [],
+     "c": [
+      {
+       "t": "отказ: такое уже есть",
+       "k": "do",
+       "a": [],
+       "c": []
+      }
+     ],
+     "raw": "updated instanceof PhoneOwnedError"
     },
     {
      "t": "если нет: updated",
@@ -21513,10 +21520,39 @@
        ]
       },
       {
-       "t": "заводит: клиент",
+       "t": "все изменения разом: либо всё, либо ничего",
        "k": "do",
+       "a": [
+        "заводит: клиент"
+       ],
+       "c": [
+        {
+         "t": "если (await findPhoneOwners([digits], { limit: 1, db: tx })).length > 0",
+         "k": "if",
+         "a": [],
+         "c": [],
+         "raw": "(await findPhoneOwners([digits], { limit: 1, db: tx })).length > 0"
+        },
+        {
+         "t": "заводит: клиент",
+         "k": "do",
+         "a": [],
+         "c": []
+        }
+       ]
+      },
+      {
+       "t": "если нет: заведён",
+       "k": "if",
        "a": [],
-       "c": []
+       "c": [
+        {
+         "t": "отказ: такое уже есть: «Этот номер только что записали другому клиенту. Наберите ещё раз»",
+         "k": "do",
+         "a": [],
+         "c": []
+        }
+       ]
       }
      ]
     },
@@ -22353,10 +22389,61 @@
      ]
     },
     {
-     "t": "заводит: клиент",
+     "t": "поломка: «Клиент с таким телефоном уже существует»",
      "k": "do",
+     "a": [
+      "все изменения разом: либо всё, либо ничего",
+      "заводит: клиент"
+     ],
+     "c": [
+      {
+       "t": "если owner && (!force || owner.phone === data.phone)",
+       "k": "if",
+       "a": [],
+       "c": [
+        {
+         "t": "поломка: «Клиент с таким телефоном уже существует»",
+         "k": "do",
+         "a": [],
+         "c": []
+        }
+       ],
+       "raw": "owner && (!force || owner.phone === data.phone)"
+      },
+      {
+       "t": "если есть owned",
+       "k": "if",
+       "a": [],
+       "c": [
+        {
+         "t": "поломка: «owned»",
+         "k": "do",
+         "a": [],
+         "c": []
+        }
+       ]
+      },
+      {
+       "t": "заводит: клиент",
+       "k": "do",
+       "a": [],
+       "c": []
+      }
+     ]
+    },
+    {
+     "t": "если client instanceof PhoneOwnedError",
+     "k": "if",
      "a": [],
-     "c": []
+     "c": [
+      {
+       "t": "отказ: такое уже есть",
+       "k": "do",
+       "a": [],
+       "c": []
+      }
+     ],
+     "raw": "client instanceof PhoneOwnedError"
     },
     {
      "t": "если нет: право «clients.assign»",
@@ -26683,7 +26770,7 @@
        "a": [],
        "c": [
         {
-         "t": "поломка: «Объект не найден»",
+         "t": "поломка: «Клиент этой сделки в Корзине — сначала восстановите карточку»",
          "k": "do",
          "a": [
           "все изменения разом: либо всё, либо ничего",
@@ -26692,6 +26779,13 @@
           "меняет: сделка"
          ],
          "c": [
+          {
+           "t": "если есть is reviving cancelled",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
           {
            "t": "если есть is completing",
            "k": "if",
@@ -41582,7 +41676,7 @@
      ]
     },
     {
-     "t": "если есть такая запись",
+     "t": "если нет: заведён (заявка)",
      "k": "if",
      "a": [],
      "c": [
@@ -41593,12 +41687,6 @@
        "c": []
       }
      ]
-    },
-    {
-     "t": "заводит: объект удалить заявка",
-     "k": "do",
-     "a": [],
-     "c": []
     },
     {
      "t": "создано",
@@ -49473,6 +49561,12 @@
        ],
        "c": [
         {
+         "t": "если вид — «fixSellerPhone»",
+         "k": "if",
+         "a": [],
+         "c": []
+        },
+        {
          "t": "если статус задан",
          "k": "if",
          "a": [],
@@ -49494,10 +49588,18 @@
          "c": []
         },
         {
-         "t": "если вид — «fixSellerPhone»",
+         "t": "если ownerPhonePlan.kind === \"fixSellerPhone\" && !(await applySellerPhoneFix(tx, ownerPhonePlan, req.agent!.id, ex…",
          "k": "if",
          "a": [],
-         "c": []
+         "c": [
+          {
+           "t": "поломка",
+           "k": "do",
+           "a": [],
+           "c": []
+          }
+         ],
+         "raw": "ownerPhonePlan.kind === \"fixSellerPhone\" && !(await applySellerPhoneFix(tx, ownerPhonePlan, req.agent!.id, ex…"
         },
         {
          "t": "меняет: объект",

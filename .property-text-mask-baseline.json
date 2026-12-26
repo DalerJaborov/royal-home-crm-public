@@ -1208,8 +1208,8 @@
       "reason": "ответ REST; расшифровка разговора идёт через phoneSafeText"
     },
     "apps/api/src/routes/clients/card.ts": {
-      "danger": 11,
-      "reason": "Spread {...d.property} сделки — select только title, title сразу перекрыт maskPropertyTextForViewer"
+      "danger": 14,
+      "reason": "Spread {...d.property} сделки — select только title, title сразу перекрыт maskPropertyTextForViewer; остальное — тело запроса карточки КЛИЕНТА (data), которое уходит в проверку владельца номера и в запись, а не наружу (26.12.2026)"
     },
     "apps/api/src/routes/clients/interactions.ts": {
       "count": 1,

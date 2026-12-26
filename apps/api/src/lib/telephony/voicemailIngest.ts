@@ -5,7 +5,7 @@ import { scheduleSellerFactsRefresh } from "../sellerFacts.js";
 import { transcribeAudio } from "../../ai/transcribe.js";
 import { translateTranscript } from "../../ai/translateTranscript.js";
 import { findClientByPhoneDigits } from "../whatsappPhone.js";
-import { findPhoneOwners } from "../clientPhones.js";
+import { findPhoneOwners, lockClientPhones } from "../clientPhones.js";
 import { logSystemError } from "../systemError.js";
 import { logTimeline } from "../timeline.js";
 import { describeError } from "../describeError.js";
@@ -306,20 +306,26 @@ async function createVoicemailClient(
   callSource: string | null = null
 ): Promise<{ id: string; shortId: number; fullName: string; assignedAgentId: string | null } | null> {
   try {
-    return await prisma.client.create({
-      data: {
-        // МАСКА, А НЕ НОМЕР ЦЕЛИКОМ — то же правило, что у карточки по живому
-        // звонку (lib/telephony/incomingCalls.ts, владелец 20.08.2026: номер не
-        // должен выходить агенту мимо права `clients.viewPhone`, а имя карточки
-        // это право не проверяет). Настоящий номер лежит в поле `phone`.
-        fullName: `Входящий ${maskClientPhone(vm.phone)}`,
-        phone: vm.phone,
-        source: clientSourceForCall(callSource),
-        kind: defaultKind === "BUYER" || defaultKind === "SELLER" ? defaultKind : "OTHER",
-        status: "NEW",
-        currency: "TJS",
-      },
-      select: { id: true, shortId: true, fullName: true, assignedAgentId: true },
+    return await prisma.$transaction(async (tx) => {
+      // Расшифровка шла минуты: под замком номера смотрим, не занял ли его кто-то за это время (26.12.2026).
+      await lockClientPhones(tx, [vm.phone]);
+      const [owner] = await findPhoneOwners([vm.phone], { limit: 1, db: tx });
+      if (owner) return { id: owner.id, shortId: owner.shortId, fullName: owner.fullName, assignedAgentId: owner.assignedAgentId };
+      return tx.client.create({
+        data: {
+          // МАСКА, А НЕ НОМЕР ЦЕЛИКОМ — то же правило, что у карточки по живому
+          // звонку (lib/telephony/incomingCalls.ts, владелец 20.08.2026: номер не
+          // должен выходить агенту мимо права `clients.viewPhone`, а имя карточки
+          // это право не проверяет). Настоящий номер лежит в поле `phone`.
+          fullName: `Входящий ${maskClientPhone(vm.phone)}`,
+          phone: vm.phone,
+          source: clientSourceForCall(callSource),
+          kind: defaultKind === "BUYER" || defaultKind === "SELLER" ? defaultKind : "OTHER",
+          status: "NEW",
+          currency: "TJS",
+        },
+        select: { id: true, shortId: true, fullName: true, assignedAgentId: true },
+      });
     });
   } catch (err) {
     void logSystemError(

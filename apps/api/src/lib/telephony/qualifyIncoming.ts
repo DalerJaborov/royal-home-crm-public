@@ -1,4 +1,5 @@
 import { maskClientPhone } from "../clientPhone.js";
+import { findPhoneOwners, lockClientPhones } from "../clientPhones.js";
 import { clientSourceForCall } from "./callSource.js";
 import { formatPropertyCode, type QualifyIncomingCallInput, type QualifyIncomingCallResult } from "@royal-home/shared";
 import { prisma } from "../../db.js";
@@ -139,12 +140,10 @@ export async function qualifyIncomingCall(input: {
    * решала, заводить ли карточку молча, а не запрещала работать с человеком.
    */
   let clientId = call.clientId;
-  let createdNow = false;
   if (!clientId) {
     const created = await createClientForCall(call.phone, call.source);
     if (!created) return { error: "no_client" };
     clientId = created;
-    createdNow = true;
   }
 
   const client = await prisma.client.findUnique({
@@ -511,7 +510,9 @@ export async function qualifyIncomingCall(input: {
         ...(roleSwap ? { dualIntent: roleSwap.dualIntent } : {}),
         /**
          * Имя перезаписываем только настоящим и только поверх ЗАГЛУШКИ: затереть имя
-         * давнего клиента опечаткой оператора нельзя.
+         * давнего клиента опечаткой оператора нельзя. Только что заведённая здесь карточка
+         * названа заглушкой, поэтому отдельного признака «завели сейчас» нет (26.12.2026):
+         * createClientForCall может вернуть и давнюю карточку, у которой этот номер запасной.
          *
          * Признак заглушки — общий на весь проект (lib/placeholderName.ts). До
          * 30.08.2026 здесь стоял свой, `startsWith("Входящий ")`, и он не знал ни про
@@ -519,7 +520,7 @@ export async function qualifyIncomingCall(input: {
          * написал в Instagram, а потом позвонил и назвался, имени в карточке так и не
          * получал.
          */
-        ...(nameToWrite && (call.autoCreatedClient || createdNow || isPlaceholderName(client.fullName))
+        ...(nameToWrite && (call.autoCreatedClient || isPlaceholderName(client.fullName))
           ? { fullName: nameToWrite }
           : {}),
         ...(requirementsNotes ? { requirementsNotes } : {}),
@@ -893,21 +894,27 @@ export async function createClientForCall(phone: string, callSource?: string | n
   }
 
   try {
-    const created = await prisma.client.create({
-      data: {
-        // Номер в имени — замаскирован (B16, 02.10.2026): имя видно в списках и
-        // уведомлениях и тем, кому номер закрыт. Так же, как incomingCalls.ts и
-        // voicemailIngest.ts; сам номер живёт в `phone` и открывается правом.
-        fullName: `Входящий ${maskClientPhone(phone)}`,
-        phone,
-        source: clientSourceForCall(callSource),
-        kind: "OTHER",
-        status: "NEW",
-        currency: "TJS",
-      },
-      select: { id: true },
+    return await prisma.$transaction(async (tx) => {
+      // Номер мог быть (или только что стать) запасным у живой карточки: второй по нему не заводим (26.12.2026).
+      await lockClientPhones(tx, [phone]);
+      const [owner] = await findPhoneOwners([phone], { limit: 1, db: tx });
+      if (owner) return owner.id;
+      const created = await tx.client.create({
+        data: {
+          // Номер в имени — замаскирован (B16, 02.10.2026): имя видно в списках и
+          // уведомлениях и тем, кому номер закрыт. Так же, как incomingCalls.ts и
+          // voicemailIngest.ts; сам номер живёт в `phone` и открывается правом.
+          fullName: `Входящий ${maskClientPhone(phone)}`,
+          phone,
+          source: clientSourceForCall(callSource),
+          kind: "OTHER",
+          status: "NEW",
+          currency: "TJS",
+        },
+        select: { id: true },
+      });
+      return created.id;
     });
-    return created.id;
   } catch (err) {
     void logSystemError("telephony", `Карточка при разборе звонка не заведена: ${err instanceof Error ? err.message : err}`);
     return null;

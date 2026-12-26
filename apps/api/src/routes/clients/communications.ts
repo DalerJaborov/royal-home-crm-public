@@ -41,7 +41,7 @@ import { outgoingWhisper } from "../../lib/telephony/whisperSync.js";
 import { beginOrigination, endOrigination, hasLiveCall, trackCall } from "../../lib/telephony/callTracker.js";
 import { secondsUntilRedialAllowed } from "../../lib/telephony/agentNoPickupGuard.js";
 import { findClientByPhoneDigits } from "../../lib/whatsappPhone.js";
-import { cardHasPhone, phoneTail } from "../../lib/clientPhones.js";
+import { cardHasPhone, findPhoneOwners, lockClientPhones, phoneTail } from "../../lib/clientPhones.js";
 import { findStaffPhone, staffPhoneError, STAFF_PHONE_ERROR_CODE } from "../../lib/staffPhoneGuard.js";
 import { anyParams } from "../../lib/routeParams.js";
 import { originateLiveVoiceCallToClient } from "../../lib/telephony/liveVoiceBridge.js";
@@ -842,29 +842,36 @@ communicationsRouter.post("/dial", requireAuth, async (req, res) => {
     if (staffMatch) {
       return res.status(409).json({ error: staffPhoneError(staffMatch), code: STAFF_PHONE_ERROR_CODE });
     }
-    client = await prisma.client.create({
-      data: {
-        /**
-         * ИМЯ-ЗАГЛУШКА, А НЕ НОМЕР (владелец 30.08.2026).
-         *
-         * Здесь стояло `fullName: digits` — карточка навсегда называлась открытым
-         * номером, и он ехал в каждый список, где имя показывается без разбора
-         * прав. Ровно тот же случай, что с именами входящих «Входящий +992…»
-         * (lib/telephony/incomingCalls.ts): маскировка поля `phone` такое имя не
-         * трогает, потому что номер лежит не в том поле. Две последние цифры
-         * оставляем по той же причине, что и в маске: отличить две подряд
-         * набранные карточки. Сам номер живёт в `phone` и открывается правом.
-         */
-        fullName: `Исходящий ***${digits.replace(/\D/g, "").slice(-2)}`,
-        phone: digits,
-        source: "PHONE_CALL",
-        kind: "OTHER",
-        status: "NEW",
-        currency: "TJS",
-        assignedAgentId: req.agent!.id,
-      },
-      select: { id: true, shortId: true, phone: true, fullName: true, assignedAgentId: true },
+    const created = await prisma.$transaction(async (tx) => {
+      // Под замком номера (26.12.2026): пока шли проверки, номер могли записать другой карточке.
+      await lockClientPhones(tx, [digits]);
+      if ((await findPhoneOwners([digits], { limit: 1, db: tx })).length > 0) return null;
+      return tx.client.create({
+        data: {
+          /**
+           * ИМЯ-ЗАГЛУШКА, А НЕ НОМЕР (владелец 30.08.2026).
+           *
+           * Здесь стояло `fullName: digits` — карточка навсегда называлась открытым
+           * номером, и он ехал в каждый список, где имя показывается без разбора
+           * прав. Ровно тот же случай, что с именами входящих «Входящий +992…»
+           * (lib/telephony/incomingCalls.ts): маскировка поля `phone` такое имя не
+           * трогает, потому что номер лежит не в том поле. Две последние цифры
+           * оставляем по той же причине, что и в маске: отличить две подряд
+           * набранные карточки. Сам номер живёт в `phone` и открывается правом.
+           */
+          fullName: `Исходящий ***${digits.replace(/\D/g, "").slice(-2)}`,
+          phone: digits,
+          source: "PHONE_CALL",
+          kind: "OTHER",
+          status: "NEW",
+          currency: "TJS",
+          assignedAgentId: req.agent!.id,
+        },
+        select: { id: true, shortId: true, phone: true, fullName: true, assignedAgentId: true },
+      });
     });
+    if (!created) return res.status(409).json({ error: "Этот номер только что записали другому клиенту. Наберите ещё раз" });
+    client = created;
   }
 
   const result = await originateCallToClient(req.agent!.id, client, { archiveReview });

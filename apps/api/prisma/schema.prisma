@@ -3790,6 +3790,11 @@ enum ClientInactiveLevel {
 /// именно для Client_extraPhones_trgm_idx в своей сгенерированной миграции —
 /// это тот самый случай, просто вырежи DROP, как и раньше для необъявляемых
 /// сырых индексов, и не трать час на попытку объявить его снова.
+///
+/// Так же устроен `Client_phone_tails_idx` (миграция 20261226091000_client_phone_tails, 26.12.2026): GIN по
+/// выражению `client_phone_tails("phone", "whatsappPhone", "extraPhones")` — последние девять цифр всех номеров
+/// карточки. По нему ищут владельца номера (lib/clientPhones.ts, clientPhoneTailsMatch). DROP этого индекса из
+/// сгенерированной миграции вырезать.
 model Client {
   semanticEmbeddings SemanticEmbedding[]
   /// УЧЕБНЫЙ КЛИЕНТ (29.11.2026, режим «Стажёр»): заведён стажёром. Не попадает в отчёты, статистику,

@@ -1,4 +1,5 @@
 import { prisma, type TxClient } from "../db.js";
+import { Prisma } from "../generated/prisma/client.js";
 
 /**
  * ВСЕ НОМЕРА КЛИЕНТА В ОДНОМ МЕСТЕ (18.08.2026).
@@ -68,6 +69,31 @@ export function dedupePhones(phones: readonly string[], exclude: readonly (strin
   return out;
 }
 
+/**
+ * ОТБОР КАРТОЧЕК ПО НОМЕРУ — ТОЛЬКО ЭТИМ УСЛОВИЕМ (26.12.2026). Выражение слово в слово совпадает с индексом
+ * "Client_phone_tails_idx" (миграция 20261226091000_client_phone_tails), поэтому поиск не перебирает всю базу. Правило
+ * то же, что у phoneTail выше: последние девять цифр главного, WhatsApp или запасного номера. `alias` — имя таблицы
+ * "Client" в запросе.
+ */
+export function clientPhoneTailsMatch(tails: readonly string[], alias = "Client"): Prisma.Sql {
+  const t = Prisma.raw(`"${alias}"`);
+  return Prisma.sql`client_phone_tails(${t}."phone", ${t}."whatsappPhone", ${t}."extraPhones") && ${[...tails]}::text[]`;
+}
+
+/**
+ * ЗАМОК НОМЕРА: ОДИН НА ВСЕХ, КТО ПИШЕТ НОМЕР В КАРТОЧКУ (26.12.2026).
+ *
+ * «Номер свободен» и запись — два шага, а карточки разные, поэтому замки строк не мешали двум сотрудникам одновременно
+ * записать один запасной номер двум клиентам: звонок находил двух хозяев и агенту не переводился. Уникального индекса
+ * на элементы массива не бывает, а старые дубли в базе есть, поэтому порядок держит замок: взять его первым в
+ * транзакции (до замков строк клиентов), ВНУТРИ неё перепроверить владельца и только потом писать. Ключ — те же девять
+ * цифр, что у поиска; несколько номеров запираются в одном порядке, чтобы две записи не ждали друг друга.
+ */
+export async function lockClientPhones(tx: Pick<TxClient, "$queryRaw">, phones: readonly (string | null | undefined)[]): Promise<void> {
+  const tails = [...new Set(phones.map((p) => phoneTail(p ?? "")).filter(Boolean))].sort();
+  for (const tail of tails) await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtext(${`client-phone-tail:${tail}`}))`;
+}
+
 /** Где именно совпал номер — нужно и для сообщения об ошибке, и для приоритета. */
 export type PhoneMatchField = "phone" | "extra" | "whatsapp";
 
@@ -133,14 +159,7 @@ export async function findPhoneOwners(
       -- живого человека к ней не приклеиваются.
       AND "isTraining" = false
       AND "id" <> ${except}
-      AND (
-        right(regexp_replace("phone", '[^0-9]', '', 'g'), ${PHONE_TAIL_LEN}::int) = ANY(${tails})
-        OR right(regexp_replace(coalesce("whatsappPhone", ''), '[^0-9]', '', 'g'), ${PHONE_TAIL_LEN}::int) = ANY(${tails})
-        OR EXISTS (
-          SELECT 1 FROM unnest(coalesce("extraPhones", ARRAY[]::text[])) AS p
-          WHERE right(regexp_replace(p, '[^0-9]', '', 'g'), ${PHONE_TAIL_LEN}::int) = ANY(${tails})
-        )
-      )
+      AND ${clientPhoneTailsMatch(tails)}
     ORDER BY
       -- ЖИВАЯ КАРТОЧКА ВСЕГДА РАНЬШЕ УДАЛЁННОЙ (аудит №4, 27.08). Раньше сортировка
       -- начиналась с «главный номер раньше запасного», и после слияния дубликатов
@@ -180,19 +199,45 @@ export async function pickFreeExtraPhones(
     /** Карточки, чьи номера не считаются занятыми: при слиянии это сам дубль,
      *  который через миг уйдёт в Корзину и отдаёт номера основной карточке. */
     releasingClientIds?: readonly string[];
+    /** Транзакция, где номера уже под замком (lockClientPhones). */
+    db?: Pick<TxClient, "$queryRaw">;
   }
 ): Promise<string[]> {
   const wanted = dedupePhones(candidates, [ctx.phone, ctx.whatsappPhone, ...(ctx.existing ?? [])]);
   if (wanted.length === 0) return [];
   const releasing = new Set(ctx.releasingClientIds ?? []);
-  const conflicts = (await findPhoneConflicts(wanted, ctx.clientId)).filter((c) => !releasing.has(c.clientId));
+  const conflicts = (await findPhoneConflicts(wanted, ctx.clientId, ctx.db)).filter((c) => !releasing.has(c.clientId));
   const taken = new Set(conflicts.map((c) => phoneTail(c.phone)));
   return wanted.filter((p) => !taken.has(phoneTail(p)));
 }
 
 /**
+ * Дописать живой карточке ничьи номера запасными — своей короткой транзакцией под замком номера (26.12.2026). Одна
+ * дверь для автоматики: приём заявки, номер из комментария, номер, продиктованный по телефону. Список берётся из
+ * карточки под замком строки, а не из снимка: параллельно дописанный номер не теряется. Возвращает, что записано;
+ * занятые молча пропускаются.
+ */
+export async function appendFreeExtraPhones(clientId: string, phones: readonly string[]): Promise<string[]> {
+  if (dedupePhones(phones).length === 0) return [];
+  return prisma.$transaction(async (tx) => {
+    await lockClientPhones(tx, phones);
+    await tx.$queryRaw`SELECT "id" FROM "Client" WHERE "id" = ${clientId} FOR UPDATE`;
+    const card = await tx.client.findFirst({
+      where: { id: clientId, deletedAt: null },
+      select: { phone: true, whatsappPhone: true, extraPhones: true },
+    });
+    if (!card) return [];
+    const existing = card.extraPhones ?? [];
+    const fresh = await pickFreeExtraPhones(phones, { clientId, phone: card.phone, whatsappPhone: card.whatsappPhone, existing, db: tx });
+    if (fresh.length) await tx.client.update({ where: { id: clientId }, data: { extraPhones: { set: [...existing, ...fresh] } } });
+    return fresh;
+  });
+}
+
+/**
  * Дописать карточке ничьи номера запасными внутри чужой транзакции. Занятые (в том числе уже
- * записанные у этой же карточки) молча пропускаем; основной номер не меняем.
+ * записанные у этой же карточки) молча пропускаем; основной номер не меняем. Номера уже должны
+ * быть под замком (lockClientPhones) — его берёт вызывающий, первым в своей транзакции.
  */
 export async function addFreeExtraPhones(tx: TxClient, clientId: string, phones: readonly string[]): Promise<void> {
   if (phones.length === 0) return;
@@ -229,9 +274,10 @@ export interface PhoneConflict {
  */
 export async function findPhoneConflicts(
   phones: readonly string[],
-  exceptClientId?: string
+  exceptClientId?: string,
+  db?: Pick<TxClient, "$queryRaw">
 ): Promise<PhoneConflict[]> {
-  const owners = await findPhoneOwners(phones, { exceptClientId });
+  const owners = await findPhoneOwners(phones, { exceptClientId, db });
   if (owners.length === 0) return [];
 
   const conflicts: PhoneConflict[] = [];

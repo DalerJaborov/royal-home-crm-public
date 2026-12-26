@@ -28,6 +28,7 @@ import { maskNestedPropertyTitle } from "../../lib/ownerContact.js";
 import { logAudit } from "../../lib/audit.js";
 import { canManageProperty } from "./shared.js";
 import { enqueueDirectorAlert } from "../../lib/directorAlertQueue.js";
+import { createPropertyDeleteRequest } from "../../lib/propertyDeleteRequest.js";
 import { approvePropertyDeleteRequest, rejectPropertyDeleteRequest } from "../../lib/managerRequestDecisions.js";
 
 import { publishRequestUpdated } from "../../lib/livePublish.js";
@@ -188,24 +189,20 @@ deleteRequestsRouter.post(
       return res.status(403).json({ error: "Заявку заводит агент, который ведёт этот объект" });
     }
 
-    const existing = await prisma.propertyDeleteRequest.findFirst({
-      where: { propertyId: property.id, status: "PENDING" },
-      select: { id: true, createdAt: true },
+    // Одна дверь (lib/propertyDeleteRequest.ts): вторая ждущая заявка по объекту не заводится.
+    const request = await createPropertyDeleteRequest({
+      propertyId: property.id,
+      requestedById: req.agent!.id,
+      reason: parsed.data.reason,
+      comment: parsed.data.comment?.trim() || null,
+      commentVoiceUrl: parsed.data.voiceNoteUrl ?? null,
+      commentVoiceTranscript: parsed.data.voiceNoteTranscript ?? null,
     });
-    if (existing) {
-      return res.status(409).json({ error: "По этому объекту уже есть заявка — она ждёт решения руководства" });
+    if (!request.created) {
+      return request.reason === "pending"
+        ? res.status(409).json({ error: "По этому объекту уже есть заявка — она ждёт решения руководства" })
+        : res.status(404).json({ error: "Объект не найден" });
     }
-
-    const request = await prisma.propertyDeleteRequest.create({
-      data: {
-        propertyId: property.id,
-        requestedById: req.agent!.id,
-        reason: parsed.data.reason,
-        comment: parsed.data.comment?.trim() || null,
-        commentVoiceUrl: parsed.data.voiceNoteUrl ?? null,
-        commentVoiceTranscript: parsed.data.voiceNoteTranscript ?? null,
-      },
-    });
 
     logAudit(req, "DELETE_REQUEST", "Property", property.id, {
       requestId: request.id,

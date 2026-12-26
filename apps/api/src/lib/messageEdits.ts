@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { prisma } from "../db.js";
 import { extractAllPhones, looksDialable } from "./shared/phoneText.js";
 import { fullPhoneIdentity } from "./clientPhoneFacts.js";
+import { lockClientPhones } from "./clientPhones.js";
 import { scrubMentionedClientPhonesInText } from "./clientPhoneMasking.js";
 import { clientOwnPhoneFact, phoneTakenElsewhere } from "./clientPhoneCapture.js";
 import { isOwnAgencyNumber } from "./publicAgencyContact.js";
@@ -255,7 +256,7 @@ export async function reconcileEditedPhone(input: { clientId: string; conversati
   const newPhone = found.fact.phone;
   const identity = fullPhoneIdentity(newPhone);
   const result = await prisma.$transaction(async (db) => {
-    await db.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtext(${`client-phone:${identity}`}))`;
+    await lockClientPhones(db, [identity]);
     await db.$queryRaw`SELECT id FROM "Client" WHERE id = ${input.clientId} FOR UPDATE`;
     const client = await db.client.findUnique({ where: { id: input.clientId },
       select: { id: true, phone: true, whatsappPhone: true, extraPhones: true, assignedAgentId: true, deletedAt: true } });

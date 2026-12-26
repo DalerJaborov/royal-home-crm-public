@@ -47,7 +47,7 @@ import { announceDealCurrencyRecalc, DEAL_CURRENCY_CONFIRM_CODE, DealCurrencyErr
 import { confirmReelAdsStoppedByHand, countLiveReelAds, REEL_AD_STILL_LIVE, stopReelAdsBeforePurge } from "../../lib/ads/reelsAutoBoostStop.js";
 import { applySellerPhoneFix, planOwnerPhoneChange, type OwnerPhonePlan } from "../../lib/propertyOwnerRelink.js";
 import { removeMessagePhoto } from "../../lib/messagePhoto.js";
-import { addFreeExtraPhones, findPhoneOwners, phoneTail } from "../../lib/clientPhones.js";
+import { addFreeExtraPhones, clientPhoneTailsMatch, findPhoneOwners, lockClientPhones, phoneTail } from "../../lib/clientPhones.js";
 import { sameFlatParams } from "../../lib/propertySameFlat.js";
 import { generateSeoFields } from "../../ai/seoGenerator.js";
 import { embedAndSaveProperty, EMBEDDING_RELEVANT_FIELDS } from "../../ai/embeddings.js";
@@ -174,7 +174,11 @@ const createFromDraftSchema = z.object({
 /** Тот же выбор при правке объекта (форма правки): свойство запроса, не поле карточки. */
 const registryChoiceBodySchema = z.object({ registry: registryChoiceSchema.optional() });
 
-class PropertySellerAccessError extends Error {}
+class PropertySellerAccessError extends Error {
+  constructor(message: string, readonly status: 403 | 409 = 403) {
+    super(message);
+  }
+}
 
 interface PropertyCreateInput {
   agent: NonNullable<Request["agent"]>;
@@ -192,7 +196,7 @@ export async function createProperty(input: PropertyCreateInput) {
     return await createPropertyImpl(input);
   } catch (err) {
     if (err instanceof DraftConflictError) return createResult(409, err.response());
-    if (err instanceof PropertySellerAccessError) return createResult(403, { error: err.message });
+    if (err instanceof PropertySellerAccessError) return createResult(err.status, { error: err.message });
     if (err instanceof DuplicatePropertyError) return createResult(409, {
       error: err.message, existingPropertyId: err.duplicate.id, existingShortId: err.duplicate.shortId,
     });
@@ -605,13 +609,14 @@ async function createPropertyImpl(req: PropertyCreateInput) {
     }
 
     let autoSellerClientId: string | null = null;
+    /** Живая карточка, найденная по номеру: её удаление «между» проверяем ниже. */
+    let liveAutoSellerId: string | null = null;
     if (sellerPhoneTail.length === 9) {
       // Keep the seller and the object in the same transaction as draft confirmation.
       // Номеров в поле может быть до трёх: замки на все, в одном порядке (иначе две транзакции ждут друг друга).
       const ownerTails = [...new Set(ownerPhones.map(phoneTail).filter((t) => t.length === 9))];
-      for (const tail of [...ownerTails].sort()) {
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${"property-seller:" + tail}, 0))`;
-      }
+      // Замок общий со всеми, кто пишет номер в карточку клиента (26.12.2026, lib/clientPhones.ts).
+      await lockClientPhones(tx, ownerPhones);
       /**
        * ПРОДАВЕЦ ИЩЕТСЯ ПО КАЖДОМУ НОМЕРУ ПОЛЯ ПО ПОРЯДКУ (ревью #650, п.1): первый новый, а второй — у
        * существующей карточки собственника; поиск только по первому заводил дубль, и объект уходил к нему.
@@ -622,12 +627,13 @@ async function createPropertyImpl(req: PropertyCreateInput) {
       for (const tail of ownerTails) {
         const rows = await tx.$queryRaw<{ id: string; assignedAgentId: string | null }[]>`
           SELECT "id", "assignedAgentId" FROM "Client"
-          WHERE "deletedAt" IS NULL
+          WHERE "deletedAt" IS NULL AND ${clientPhoneTailsMatch([tail])}
             AND right(regexp_replace("phone", '[^0-9]', '', 'g'), 9) = ${tail}
           ORDER BY ("kind" = 'SELLER') DESC, "createdAt" ASC LIMIT 1`;
         existing = rows.at(0);
         if (existing) {
           foundByTail = tail;
+          liveAutoSellerId = existing.id;
           break;
         }
       }
@@ -697,6 +703,17 @@ async function createPropertyImpl(req: PropertyCreateInput) {
         await addFreeExtraPhones(tx, card.id, others);
       }
       autoSellerClientId = card.id;
+    }
+
+    /**
+     * ПРОДАВЕЦ ЕЩЁ НЕ В КОРЗИНЕ — ПОД ЗАМКОМ ЕГО КАРТОЧКИ (26.12.2026). Удаление клиента проверяет «нет объектов в
+     * работе» под тем же замком (lib/trashClient.ts): без него объект, заведённый в эту секунду, оставался без
+     * собственника. Карточку, которая и так лежала в Корзине с этим номером, не трогаем — как раньше.
+     */
+    const liveSellerId = sellerClientId ?? liveAutoSellerId;
+    if (liveSellerId) {
+      const [seller] = await tx.$queryRaw<{ deletedAt: Date | null }[]>`SELECT "deletedAt" FROM "Client" WHERE "id" = ${liveSellerId} FOR UPDATE`;
+      if (!seller || seller.deletedAt) throw new PropertySellerAccessError("Карточку продавца только что удалили. Обновите страницу и выберите продавца заново", 409);
     }
 
     // контакт собственника — сразу во вторую сетку маски номеров (группа, подписи, бот).
@@ -1313,6 +1330,8 @@ crudRouter.patch("/:id", requireAuth, async (req, res) => {
   let dealRecalc: DealCurrencyRecalc | null = null;
   try {
     ({ updated, priceBefore, priceDelivery } = await prisma.$transaction(async (tx) => {
+      // Замок номера продавца — первым, до строк объекта и клиента (lib/clientPhones.ts, 26.12.2026).
+      if (ownerPhonePlan.kind === "fixSellerPhone") await lockClientPhones(tx, [ownerPhonePlan.phone]);
       // The price, its audit record and outbound work use the same locked predecessor.
       if (data.status !== undefined) {
         if (!await statusStillAllowed(tx, { id: existing.id, status: existing.status }, data.status, can(req, "properties.moderate"), data.instagramUrl)) {
@@ -1320,8 +1339,8 @@ crudRouter.patch("/:id", requireAuth, async (req, res) => {
         }
       } else if (writesPrice) await tx.$queryRaw`SELECT id FROM "Property" WHERE id = ${existing.id} FOR NO KEY UPDATE`;
       const before = writesPrice ? await tx.property.findUniqueOrThrow({ where: { id: existing.id } }) : existing;
-      if (ownerPhonePlan.kind === "fixSellerPhone") {
-        await applySellerPhoneFix(tx, ownerPhonePlan, req.agent!.id, existing.shortId);
+      if (ownerPhonePlan.kind === "fixSellerPhone" && !(await applySellerPhoneFix(tx, ownerPhonePlan, req.agent!.id, existing.shortId))) {
+        throw new PropertyConflictError();
       }
       // description сюда сознательно не подмешиваем: агент мог вручную выбрать вариант
       // текста через «Сгенерировать описание (ИИ)» (см. /ai/generate-listing) — обычное

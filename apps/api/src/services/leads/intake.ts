@@ -8,7 +8,7 @@ import { reactivationResetData } from "../../lib/clientLifecycle.js";
 import { logTimeline } from "../../lib/timeline.js";
 import { noticeInterestInOtherAgentProperty } from "../../lib/propertyInterestNotice.js";
 import { matchesUniqueConstraint } from "../../lib/prismaUniqueConflict.js";
-import { findPhoneOwners, pickFreeExtraPhones } from "../../lib/clientPhones.js";
+import { appendFreeExtraPhones, dedupePhones, findPhoneOwners, lockClientPhones, pickFreeExtraPhones } from "../../lib/clientPhones.js";
 import { findClientByPhoneDigits } from "../../lib/whatsappPhone.js";
 import { dushanbeWallClock } from "../../lib/dushanbeTime.js";
 import { type ClientSource, type ClientKind } from "@royal-home/shared";
@@ -220,8 +220,8 @@ export async function createLeadFromChannel(
       const chatOwner = await prisma.client.findFirst({ where: { telegramChatId: input.telegramChatId } });
       if (chatOwner) return resumeExistingChannelLead(chatOwner, input);
     }
-    if (!isPhoneConflict(err)) throw err;
-    const raced = await prisma.client.findUnique({ where: { phone: input.phone } });
+    if (!isPhoneConflict(err) && !(err instanceof PhoneOwnerAppearedError)) throw err;
+    const raced = await prisma.client.findUnique({ where: err instanceof PhoneOwnerAppearedError ? { id: err.clientId } : { phone: input.phone } });
     if (!raced) throw err;
     return resumeExistingChannelLead(raced, input);
   }
@@ -432,7 +432,6 @@ const CONTACT_ENRICH_KEYS = [
   "whatsappPhone",
   "socialUsername",
   "socialChannel",
-  "extraPhones",
   "returnedAt",
 ] as const;
 
@@ -474,6 +473,15 @@ async function writeEnrichThroughDoor(
   return true;
 }
 
+/** Сбой записи запасного номера не роняет заявку: он виден в журнале ошибок, а номер остаётся в тексте обращения. */
+async function rememberNamedExtraPhones(clientId: string, phones: readonly string[]): Promise<void> {
+  await appendFreeExtraPhones(clientId, phones).catch((err: unknown) => {
+    void logSystemError("api", `Запасной номер из обращения не записан в карточку: ${err instanceof Error ? err.message : err}`, {
+      dedupKey: "intake-extra-phones",
+    });
+  });
+}
+
 async function resumeExistingChannelLeadInner(
   existing: Client,
   input: ChannelLeadInput
@@ -490,6 +498,12 @@ async function resumeExistingChannelLeadInner(
    */
   const staffPhone = await loadStaffPhoneChecker();
   const whatsappPhoneFromStaff = input.whatsappPhone && staffPhone([input.whatsappPhone]) ? null : input.whatsappPhone;
+  /**
+   * Запасные номера из обращения пишет одна дверь под замком номера (26.12.2026, lib/clientPhones.ts): чужие и уже
+   * записанные отсеиваются там же, список берётся из карточки, а не из снимка `existing`. Номер, который этим же
+   * обращением встаёт в WhatsApp карточки, вторым телефоном не пишем.
+   */
+  const namedExtraPhones = dedupePhones((input.extraPhones ?? []).filter((p) => !staffPhone([p])), [existing.whatsappPhone ?? whatsappPhoneFromStaff]);
   // Карточка в Корзине — тоже совпадение по уникальному телефону, и раньше функция
   // просто отдавала created:false: сайт получал 200 «ок», а в CRM новой заявки не
   // появлялось нигде — ни карточки, ни пуша. Заявка терялась молча. Человек снова
@@ -592,14 +606,6 @@ async function resumeExistingChannelLeadInner(
           })
         : null;
     const assignedAgentId = route.kind === "queue" ? (revivedQueueAssignment?.agentId ?? null) : keepAgentId;
-    // Считаем ДО транзакции: pickFreeExtraPhones ходит в базу за чужими номерами,
-    // и держать транзакцию открытой ради справочного запроса незачем.
-    const revivedExtra = await pickFreeExtraPhones((input.extraPhones ?? []).filter((p) => !staffPhone([p])), {
-      clientId: existing.id,
-      phone: existing.phone,
-      whatsappPhone: existing.whatsappPhone ?? input.whatsappPhone,
-      existing: existing.extraPhones,
-    });
     /**
      * `acceptedAt: null` — НЕ состояние карточки ДО Корзины, а то, каким оно
      * СТАНЕТ прямо этой транзакцией (несколькими строками выше): возврат из
@@ -695,9 +701,6 @@ async function resumeExistingChannelLeadInner(
           ...(input.socialUsername && !existing.socialUsername
             ? { socialUsername: input.socialUsername, socialChannel: input.socialChannel }
             : {}),
-          // Номера, названные при повторном обращении, — тоже к делу: карточка
-          // воскресает целиком, вместе со всеми способами узнать этого человека.
-          ...(revivedExtra.length > 0 ? { extraPhones: { set: [...existing.extraPhones, ...revivedExtra] } } : {}),
           // Объект, названный ночью, — утренней волне (Client.requestedPropertyId, B5).
           ...(route.kind === "queue" && input.deferAssignment && input.propertyId
             ? { requestedPropertyId: input.propertyId }
@@ -770,6 +773,9 @@ async function resumeExistingChannelLeadInner(
       }
       return updated;
     });
+    // Номера, названные при повторном обращении, — тоже к делу: карточка воскресает целиком, со всеми способами
+    // узнать этого человека. После возврата, не внутри: замок номера берётся раньше замка карточки.
+    await rememberNamedExtraPhones(revived.id, namedExtraPhones);
     // Причина назначения (свой объект, пост) — в карточку, как у новой заявки (B5).
     if (assignedAgentId && revivedQueueAssignment) {
       await recordAssignReason(revived.id, assignedAgentId, revivedQueueAssignment).catch((err) =>
@@ -810,13 +816,7 @@ async function resumeExistingChannelLeadInner(
    * разных сообщениях, и второй заход не должен стирать то, что дал первый (и уж
    * тем более то, что вписал агент руками).
    */
-  const freshExtra = await pickFreeExtraPhones((input.extraPhones ?? []).filter((p) => !staffPhone([p])), {
-    clientId: existing.id,
-    phone: existing.phone,
-    whatsappPhone: existing.whatsappPhone ?? input.whatsappPhone,
-    existing: existing.extraPhones,
-  });
-  if (freshExtra.length > 0) enrich.extraPhones = { set: [...existing.extraPhones, ...freshExtra] };
+  await rememberNamedExtraPhones(existing.id, namedExtraPhones);
   const kindChange = kindChangeUpdate(existing, input);
   /**
    * НОВЫЙ ВЛАДЕЛЕЦ — ОТДЕЛЬНОЙ ПЕРЕМЕННОЙ, НЕ ПОЛЕМ `enrich` (аудит 18.11.2026,
@@ -1429,6 +1429,28 @@ function channelLeadCreateData(input: ChannelLeadInput, kind: ClientKind, extraP
   };
 }
 
+/** Номер заявки успел стать номером живой карточки — разбирается с этим createLeadFromChannel. */
+class PhoneOwnerAppearedError extends Error {
+  constructor(readonly clientId: string) {
+    super("Номер заявки уже у живой карточки");
+  }
+}
+
+/**
+ * КАРТОЧКА ИЗ КАНАЛА — ПОД ЗАМКОМ НОМЕРОВ (26.12.2026). Свободен ли номер, решается внутри той же транзакции, что и
+ * запись: иначе один запасной номер записывался и сюда, и в карточку, которую в ту же секунду правит агент. Занятые
+ * запасные молча пропускаются: заявка важнее.
+ */
+async function createChannelLeadCard(input: ChannelLeadInput, kind: ClientKind, includeCriteria: boolean): Promise<Client> {
+  return prisma.$transaction(async (tx) => {
+    await lockClientPhones(tx, [input.phone, input.whatsappPhone, ...(input.extraPhones ?? [])]);
+    const [owner] = await findPhoneOwners([input.phone], { limit: 1, db: tx });
+    if (owner) throw new PhoneOwnerAppearedError(owner.id);
+    const extraPhones = await pickFreeExtraPhones(input.extraPhones ?? [], { phone: input.phone, whatsappPhone: input.whatsappPhone, db: tx });
+    return tx.client.create({ data: channelLeadCreateData(input, kind, extraPhones, includeCriteria) });
+  });
+}
+
 /** Strict local seam for authenticated new-only intake. The short Client table
  * write fence serializes even legacy formatted/extra-phone writers. No resume,
  * assignment, push or HTTP occurs in this transaction. */
@@ -1501,13 +1523,6 @@ async function createNewChannelLead(input: ChannelLeadInput, ownedPending?: Clie
     throw new StaffPhoneLeadError(staffMatch);
   }
 
-  // Запасные номера отбираем ОДИН раз на обе ветки ниже (OTHER и обычный лид):
-  // это поход в базу за чужими номерами, и дублировать его незачем. Карточки ещё
-  // нет, поэтому clientId не передаём — исключать из проверки нечего.
-  const extraPhones = await pickFreeExtraPhones(input.extraPhones ?? [], {
-    phone: input.phone,
-    whatsappPhone: input.whatsappPhone,
-  });
   // Заметка в хронологии и пуш агенту — то, что читает рядовой сотрудник, поэтому
   // платформу здесь НЕ называем (см. NEUTRAL_CHANNEL_LABEL). Канал остаётся в
   // Client.source и виден руководителю по праву clients.viewOrigin.
@@ -1540,7 +1555,7 @@ async function createNewChannelLead(input: ChannelLeadInput, ownedPending?: Clie
     : null;
 
   if ((input.kind ?? "OTHER") === "OTHER" && !requestedActive) {
-    const client = ownedPending ?? await prisma.client.create({ data: channelLeadCreateData(input, "OTHER", extraPhones, false) });
+    const client = ownedPending ?? await createChannelLeadCard(input, "OTHER", false);
 
     if (ownedPending) {
       await prisma.$transaction(tx => finishCustomerLeadPolicyTx(tx, ownedPending.id, ownedPending.customerIntakeActionId!, { mode: "other" }));
@@ -1594,7 +1609,7 @@ async function createNewChannelLead(input: ChannelLeadInput, ownedPending?: Clie
    * целиком: не принял — никто не узнает. Агент уточнит тип после разговора.
    */
   const newLeadKind: ClientKind = input.kind ?? (requestedActive ? "BUYER" : "OTHER");
-  const created = ownedPending ?? await prisma.client.create({ data: channelLeadCreateData(input, newLeadKind, extraPhones, true) });
+  const created = ownedPending ?? await createChannelLeadCard(input, newLeadKind, true);
   if (input.requirementsNotes) {
     notifySupervisorsOfHighSimilarityInBackground(created.id, created.fullName, input.requirementsNotes);
   }
