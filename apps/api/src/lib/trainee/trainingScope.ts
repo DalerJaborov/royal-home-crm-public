@@ -41,7 +41,8 @@ type Reader = {
 type Hook = { args: Record<string, unknown>; query: (args: unknown) => Promise<unknown> };
 
 // 5 секунд, а не дольше: сброс по событию работает только в процессе, где сменили флаг (API), а воркер и
-// второй процесс видят выпуск, назначение стажёром и рубильник фильтра не позже чем через 5 секунд (ревью 29.11).
+// второй процесс видят выпуск, назначение стажёром и рубильник фильтра не позже чем через 5 секунд (ревью 29.11),
+// а внутри уже открытой транзакции — не позже чем через 10 (26.12: второе соединение там запирало пул).
 const CACHE_MS = 5_000;
 type ScopeState = { at: number; trainees: Set<string>; hasTraining: boolean; readFilter: boolean };
 let cache: ScopeState | null = null;
