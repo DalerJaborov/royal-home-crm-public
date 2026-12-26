@@ -14,6 +14,7 @@ import {
   clientUpdateSchema,
   clientDisplayName,
   CLIENT_KIND_LABELS,
+  MAX_DESIRED_PLACES,
   isClientCardFilled,
   INTERACTION_TYPES,
   SALES_AGENT_ROLES,
@@ -30,7 +31,7 @@ import { logTimeline } from "../../lib/timeline.js";
 import { loadEventPoints, recordScoreEvent } from "../../lib/scoreJournal.js";
 import { notifySiteLeadStatus } from "../../lib/notifySite.js";
 import { logAudit } from "../../lib/audit.js";
-import { cancelClientCallbackRequests } from "../../lib/callbackRequests.js";
+import { cancelClientCallbackRequests } from "../../lib/callbackRequestsCancel.js";
 import { trashClient } from "../../lib/trashClient.js";
 import { restoreClientFromTrash } from "../../lib/restoreClient.js";
 import { changeClientAgent } from "../../lib/changeClientAgent.js";
@@ -56,7 +57,7 @@ import { checkManualAssignTarget } from "../../lib/manualAssignTarget.js";
 import { CLIENT_PHONE_MASK_CHAR } from "@royal-home/shared";
 import { computeHiddenReason, foreignWriteDenied, normalizePhone, phoneOwnershipError, presentClient, restoreMaskedNotes } from "./shared.js";
 import { findFuzzyDuplicateCandidate } from "../../lib/duplicateReview.js";
-import { phoneTail } from "../../lib/clientPhones.js";
+import { clientPhoneTailsMatch, findPhoneOwners, phoneTail, withClientPhones } from "../../lib/clientPhones.js";
 import { dealTextPhoneSafe } from "../../lib/clientPhone.js";
 import { clientPhoneSelectionTokens } from "../../lib/clientPhoneSelection.js";
 import { presentExtraPhoneOrigins } from "../../lib/clientPhoneOrigins.js";
@@ -843,25 +844,6 @@ cardRouter.delete("/:id/permanent", requireAuth, requirePermission("clients.purg
   });
   if (!client || !client.deletedAt) return res.status(404).json({ error: "Клиент не найден в корзине" });
 
-  // Сделка с деньгами, выплатой или договором держит карточку (lib/dealPurgeGuard.ts). Здесь — чтобы не гасить
-  // требования зря; решает та же проверка ещё раз в транзакции удаления, под замком.
-  try {
-    await prisma.$transaction((tx) => assertClientPurgeable(tx, client.id));
-  } catch (err) {
-    if (err instanceof ClientPurgeBlockedError) return res.status(409).json({ error: err.message });
-    throw err;
-  }
-
-  /**
-   * ТРЕБОВАНИЯ ГАСИМ ДО УДАЛЕНИЯ, А НЕ ПОСЛЕ (27.08.2026).
-   *
-   * После `client.delete` искать их уже не по чему: Interaction уходит каскадом
-   * схемы, а PendingSummary внешнего ключа на клиента не имеет и переживает
-   * любое удаление. Требование осталось бы с «висячим» subjectId — окно, чей
-   * предмет не найти ничем, и погасить его смог бы только сам агент.
-   */
-  await cancelClientCallbackRequests(client.id).catch(() => 0);
-
   // ФАЙЛЫ ДОКУМЕНТОВ СДЕЛОК (C6, 02.10.2026): строки DealDocument уходят каскадом
   // вместе со сделками, а сами файлы (паспорт покупателя, договор) оставались на
   // сервере навсегда — без владельца и без способа найти их из CRM. Имена
@@ -870,7 +852,11 @@ cardRouter.delete("/:id/permanent", requireAuth, requirePermission("clients.purg
   // Аватар — в открытой uploads/avatars, после удаления строки его не найти (G10).
 
   const purged = await prisma.$transaction(async (tx) => {
-    const dealIds = await assertClientPurgeable(tx, client.id);
+    // Карточка всё ещё в Корзине и та же, что прочитана выше; сделка с деньгами, выплатой или договором её держит.
+    const dealIds = await assertClientPurgeable(tx, client);
+    // Просьбы о звонке гасим здесь же, после проверки (26.12.2026): отказ в удалении не должен их закрывать. Внешнего
+    // ключа на клиента у них нет, после удаления их уже не найти.
+    await cancelClientCallbackRequests(client.id, tx);
     const files = await listDealDocumentFileNames(dealIds, tx);
     // Отметка «карточку удалил человек» в черновике диалога (ревью 194-1, 15.11.2026): сторож
     // «номер без карточки» и добор заводят заявку заново только по репликам НОВЕЕ этой отметки.
@@ -930,6 +916,11 @@ function duplicateHint(
   const shown = presentClient(c, own && can(req, "clients.viewPhone"), can(req, "clients.viewOrigin"), investigationViewerRole(req));
   return { id: c.id, shortId: c.shortId, fullName: String((shown as { fullName?: string }).fullName ?? "") };
 }
+
+/** Номер заняли, пока шли проверки: транзакция записи откатывается, человеку — 409 с этим текстом. */
+class PhoneOwnedError extends Error {}
+/** Мест поиска больше предела: запись откатывается, человеку — 400 с этим текстом. */
+class DesiredPlacesLimitError extends Error {}
 
 cardRouter.post("/", requireAuth, async (req, res) => {
   const parsed = clientCreateSchema.safeParse(req.body);
@@ -1010,7 +1001,7 @@ cardRouter.post("/", requireAuth, async (req, res) => {
       suffix.length === 9
         ? await prisma.$queryRaw<{ id: string }[]>`
             SELECT "id" FROM "Client"
-            WHERE "deletedAt" IS NULL
+            WHERE "deletedAt" IS NULL AND ${clientPhoneTailsMatch([suffix])}
               AND right(regexp_replace("phone", '[^0-9]', '', 'g'), 9) = ${suffix}
             ORDER BY "createdAt" ASC
             LIMIT 5`
@@ -1071,23 +1062,34 @@ cardRouter.post("/", requireAuth, async (req, res) => {
   // Раздел M (03.09.2026, §M): та же отметка, что в services/leads/intake.ts —
   // без неё первый переход этой карточки в продавца не смог бы отличить «поля
   // устарели» от «поля никогда не заполняли».
-  const client = await prisma.client.create({
-    data: {
-      ...data,
-      assignedAt: new Date(),
-      ...(data.kind === "BUYER" ? { requirementsFieldsKind: "BUYER" as const } : {}),
-      // Места создаются вместе с карточкой — вложенный create, тот же неявный
-      // единый запрос Prisma, что и остальные поля создания.
-      ...(desiredPlaces && desiredPlaces.length
-        ? {
-            desiredPlaces: {
-              create: desiredPlaces.map((p) => ({ lat: p.lat, lng: p.lng, radiusM: p.radiusM, label: p.label ?? null })),
-            },
-          }
-        : {}),
-    },
-    include: { desiredPlaces: { orderBy: { createdAt: "asc" } } },
+  // Проверки выше шли без замка: пока они шли, номер мог занять другой сотрудник, звонок или заявка (26.12.2026).
+  const client = await withClientPhones([data.phone, ...(data.extraPhones ?? [])], async (tx) => {
+    const [owner] = await findPhoneOwners([data.phone], { limit: 1, db: tx });
+    if (owner && (!force || owner.phone === data.phone)) throw new PhoneOwnedError("Клиент с таким телефоном уже существует");
+    const owned = await phoneOwnershipError(req, data, undefined, tx);
+    if (owned) throw new PhoneOwnedError(owned);
+    return tx.client.create({
+      data: {
+        ...data,
+        assignedAt: new Date(),
+        ...(data.kind === "BUYER" ? { requirementsFieldsKind: "BUYER" as const } : {}),
+        // Места создаются вместе с карточкой — вложенный create, тот же неявный
+        // единый запрос Prisma, что и остальные поля создания.
+        ...(desiredPlaces && desiredPlaces.length
+          ? {
+              desiredPlaces: {
+                create: desiredPlaces.map((p) => ({ lat: p.lat, lng: p.lng, radiusM: p.radiusM, label: p.label ?? null })),
+              },
+            }
+          : {}),
+      },
+      include: { desiredPlaces: { orderBy: { createdAt: "asc" } } },
+    });
+  }).catch((err: unknown) => {
+    if (err instanceof PhoneOwnedError) return err;
+    throw err;
   });
+  if (client instanceof PhoneOwnedError) return res.status(409).json({ error: client.message });
 
   // Право «назначать риелтора» и есть граница: у кого его нет — тот заводит клиента
   // только на себя (и сразу принимает), у кого есть — может отдать коллеге.
@@ -1289,7 +1291,13 @@ cardRouter.patch("/:id", requireAuth, async (req, res) => {
     if (staffError) return res.status(409).json({ error: staffError, code: STAFF_PHONE_ERROR_CODE });
   }
 
-  const updated = await prisma.$transaction(async (tx) => {
+  // Номера — под замком до строки карточки, и владелец проверяется ещё раз уже под ним (26.12.2026): две
+  // одновременные правки разных карточек проходили проверку выше и записывали один номер обеим.
+  const updated = await withClientPhones([data.phone, ...(data.extraPhones ?? [])], async (tx) => {
+    if (data.phone || data.extraPhones?.length) {
+      const owned = await phoneOwnershipError(req, data, existing.id, tx);
+      if (owned) throw new PhoneOwnedError(owned);
+    }
     // 25.12.2026 — захват до мест и истории: карточку могли удалить или объединить, пока шли проверки.
     // Версию карточки (mutationRevision) здесь НЕ сверяем: её двигает любая системная запись (сообщение
     // клиента, ночной проход), и человек терял бы набранное. От затирания чужой правки защищает форма:
@@ -1311,6 +1319,12 @@ cardRouter.patch("/:id", requireAuth, async (req, res) => {
     // старые и вставить новые — в ОДНОЙ транзакции с самой карточкой ниже, иначе
     // карточка сохранится, а места — нет (или наоборот) при сбое между запросами.
     if (desiredPlaces !== undefined) {
+      // Больше пяти мест бывает только после объединения карточек (26.12.2026): такой список можно сохранить и
+      // сократить, а добавить к нему новое место — нет. Считаем здесь: строка карточки уже занята нашей записью.
+      if (desiredPlaces.length > MAX_DESIRED_PLACES &&
+          desiredPlaces.length > (await tx.clientDesiredPlace.count({ where: { clientId: existing.id } }))) {
+        throw new DesiredPlacesLimitError(`Мест поиска не больше ${MAX_DESIRED_PLACES}. Уберите лишние и добавьте новое`);
+      }
       await tx.clientDesiredPlace.deleteMany({ where: { clientId: existing.id } });
       if (desiredPlaces.length) {
         await tx.clientDesiredPlace.createMany({
@@ -1373,7 +1387,12 @@ cardRouter.patch("/:id", requireAuth, async (req, res) => {
       where: { id: existing.id },
       include: { desiredPlaces: { orderBy: { createdAt: "asc" } } },
     });
+  }).catch((err: unknown) => {
+    if (err instanceof PhoneOwnedError || err instanceof DesiredPlacesLimitError) return err;
+    throw err;
   });
+  if (updated instanceof DesiredPlacesLimitError) return res.status(400).json({ error: updated.message });
+  if (updated instanceof PhoneOwnedError) return res.status(409).json({ error: updated.message });
   if (!updated) return res.status(409).json(conflict);
 
   // Royal Score: «Карточка клиента полностью заполнена» (таблица владельца, п. 10) —

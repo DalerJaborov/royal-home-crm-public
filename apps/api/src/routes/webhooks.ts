@@ -156,7 +156,8 @@ import { requestAgentAttention } from "../lib/agentAttention.js";
 import { sendPushToAgents } from "../push.js";
 import { notifyDirectorsOfSiteEdit, type SiteEditAlertAction } from "../lib/siteEditAlert.js";
 import { ensureMetaAdKnown } from "../lib/ads/syncMetaAds.js";
-import { maskPhonesInFreeText } from "../lib/clientPhone.js";
+import { maskClientPhone, maskPhonesInFreeText } from "../lib/clientPhone.js";
+import { StaffPhoneLeadError } from "../lib/staffPhoneGuard.js";
 import { autoLinkPropertyById } from "../lib/constructionRegistry/autoLinkOnSave.js";
 
 export const webhooksRouter = Router();
@@ -433,6 +434,11 @@ webhooksRouter.post("/website-lead", leadWebhookLimiter, async (req, res) => {
     // честный повтор (сайт или админ пришлют заявку снова) обязан пройти сразу.
     // Ждём снятия до ответа: повтор, пришедший сразу за ошибкой, не должен застать старую отметку.
     await releaseProcessedMessage(WEBSITE_LEAD_CHANNEL, leadDeliveryKey);
+    if (!(err instanceof StaffPhoneLeadError)) {
+      void logSystemError("api", `Заявка с сайта от ${maskClientPhone(phone)} не принята: ${err instanceof Error ? err.message : String(err)}. ` +
+        "Она сохранена на сайте, и сайт пришлёт её снова сам. Повторяется — откройте заявку на сайте и заведите карточку руками.",
+        { dedupKey: "website-lead-failed", dedupScope: leadDeliveryKey.slice(0, 12) });
+    }
     throw err;
   }
 

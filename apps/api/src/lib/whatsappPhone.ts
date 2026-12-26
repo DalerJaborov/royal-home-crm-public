@@ -1,6 +1,6 @@
 import { prisma } from "../db.js";
 import { normalizeDigits } from "./shared/phoneText.js";
-import { findPhoneOwners, phoneTail } from "./clientPhones.js";
+import { fillWhatsAppPhone, findPhoneOwners, phoneTail } from "./clientPhones.js";
 
 /**
  * Телефон клиента из WhatsApp — без ожидания, пока человек продиктует его словами.
@@ -153,14 +153,15 @@ export async function resolveWhatsAppLeadIdentity(
  * Дописывает номер WhatsApp в карточку, если его там ещё нет. Ничего не перетирает:
  * уже сохранённый wa_id — тоже факт, и менять его на новый (а такое бывает: человек
  * сменил симку и написал заново) без ведома агента опаснее, чем оставить как есть.
+ * Номер другой живой карточки не пишем (26.12.2026): у номера один хозяин.
  * Ошибку не бросает: это обогащение карточки, из-за него не должно падать входящее.
  */
 export async function rememberWhatsAppPhone(clientId: string, waPhone: string): Promise<void> {
   try {
-    await prisma.client.updateMany({
-      where: { id: clientId, whatsappPhone: null },
-      data: { whatsappPhone: waPhone },
-    });
+    // Уже записан — выходим без замка: функция зовётся на каждое входящее сообщение.
+    const card = await prisma.client.findUnique({ where: { id: clientId }, select: { whatsappPhone: true } });
+    if (!card || card.whatsappPhone !== null) return;
+    await fillWhatsAppPhone(clientId, waPhone);
   } catch (err) {
     console.error("[whatsapp] запись номера в карточку:", err instanceof Error ? err.message : err);
   }

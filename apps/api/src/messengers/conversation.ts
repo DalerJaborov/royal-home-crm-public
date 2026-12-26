@@ -151,6 +151,7 @@ import { customerOptOutTurnStep, optOutReplyLine, optOutStepText, optOutSwitchOn
 import { resolveWhatsAppLeadIdentity } from "../lib/whatsappPhone.js";
 import { dedupePhones, pickFreeExtraPhones } from "../lib/clientPhones.js";
 import { maskClientPhone, maskPhonesInFreeText } from "../lib/clientPhone.js";
+import { StaffPhoneLeadError } from "../lib/staffPhoneGuard.js";
 import { isBotEnabledForChannel } from "./botChannels.js";
 import {
   canShowPhotos,
@@ -3312,6 +3313,15 @@ async function processMessengerTurnImpl(input: MessengerTurnInput): Promise<Mess
       });
     } catch (err) {
       console.error("[messenger] acceptLead", err instanceof Error ? err.message : err);
+      // Приём не записал слова клиента, а буфер уже забран: без этой строки номера не было бы нигде, и сторож лидов
+      // (lib/phoneLeadWatchdog.ts), который заводит карточку сам, искал бы его в переписке напрасно (26.12.2026).
+      await saveIncoming(saidWithPhone || historyText).catch((saveErr) =>
+        console.error("[messenger] реплика с номером при сорванном приёме:", saveErr instanceof Error ? saveErr.message : saveErr));
+      if (!(err instanceof StaffPhoneLeadError)) {
+        void logSystemError("ai", `[alarm] Клиент оставил номер (диалог ${conversation.id}, ${channel}), но заявку оформить не удалось: ` +
+          `${err instanceof Error ? err.message : String(err)}. Номер сохранён в переписке: если карточка не появится сама, заведите её руками.`,
+          { dedupKey: "chat-lead-failed", dedupScope: conversation.id });
+      }
       if (botQuiet) return await quiet("accept_failed", { ready: false, accepted: false });
       return {
         reply: inClientLanguage(FALLBACK_ACCEPT_ERROR, saidWithPhone, text, lastClientWords(history)),

@@ -3,7 +3,7 @@ import type { Prisma } from "../../generated/prisma/client.js";
 import { attachContactProfile } from "../contactProfiles.js";
 import { formatClientName, stationDialRefusal, type ClientKind } from "@royal-home/shared";
 import { findClientByPhoneDigits } from "../whatsappPhone.js";
-import { findPhoneOwners } from "../clientPhones.js";
+import { findPhoneOwners, withClientPhones } from "../clientPhones.js";
 import { describeError } from "../describeError.js";
 import { findAgentsWithPermission } from "../recipients.js";
 import { sendPushToAgent, sendPushToAgents } from "../../push.js";
@@ -935,7 +935,9 @@ async function createCardForUnknownCaller(entry: LiveIncoming): Promise<void> {
     // уже никогда не убирала: ветка удаления в qualifyIncoming.ts требует
     // `call.autoCreatedClient`, а он остался невыставленным. Мусорная карточка
     // с настоящим номером оставалась в базе навсегда.
-    const client = await prisma.$transaction(async (tx) => {
+    // Под замком номера (26.12.2026): номер могли записать другой карточке запасным, пока звонок искал владельца.
+    const client = await withClientPhones([entry.phone], async (tx) => {
+      if ((await findPhoneOwners([entry.phone], { limit: 1, db: tx })).length > 0) return null;
       const created = await tx.client.create({
         data: {
           // МАСКА, А НЕ НОМЕР ЦЕЛИКОМ (владелец 20.08.2026: «номер не должен
@@ -962,27 +964,34 @@ async function createCardForUnknownCaller(entry: LiveIncoming): Promise<void> {
       });
       return created;
     });
+    if (!client) return await bindToPhoneOwner(entry);
     entry.clientId = client.id;
     entry.clientShortId = client.shortId;
     entry.clientName = client.fullName;
     entry.autoCreatedClient = true;
   } catch (err) {
     if (!isUniqueViolation(err)) {
-      void logSystemError("telephony", `Карточка по входящему звонку не заведена: ${describeError(err)}`);
+      void logSystemError("telephony", `Карточка по входящему звонку ${maskClientPhone(entry.phone)} не заведена: ${describeError(err)}. ` +
+        `Номер остался в разделе «Звонки»: карточку заведёт разбор звонка или сотрудник.`);
       return;
     }
-    try {
-      const owners = await findPhoneOwners([entry.phone], { limit: 2 });
-      if (owners.length !== 1) return;
-      const [owner] = owners;
-      await prisma.incomingCall.update({ where: { channelId: entry.channelId }, data: { clientId: owner.id } });
-      entry.clientId = owner.id;
-      entry.clientShortId = owner.shortId;
-      entry.clientName = owner.fullName;
-      entry.assignedAgentId = owner.assignedAgentId ?? undefined;
-    } catch (retryError) {
-      void logSystemError("telephony", `Не удалось привязать входящий к новой карточке: ${describeError(retryError)}`);
-    }
+    await bindToPhoneOwner(entry);
+  }
+}
+
+/** Карточку с этим номером завели параллельно — звонок привязывается к ней (если хозяин один). */
+async function bindToPhoneOwner(entry: LiveIncoming): Promise<void> {
+  try {
+    const owners = await findPhoneOwners([entry.phone], { limit: 2 });
+    if (owners.length !== 1) return;
+    const [owner] = owners;
+    await prisma.incomingCall.update({ where: { channelId: entry.channelId }, data: { clientId: owner.id } });
+    entry.clientId = owner.id;
+    entry.clientShortId = owner.shortId;
+    entry.clientName = owner.fullName;
+    entry.assignedAgentId = owner.assignedAgentId ?? undefined;
+  } catch (retryError) {
+    void logSystemError("telephony", `Не удалось привязать входящий к новой карточке: ${describeError(retryError)}`);
   }
 }
 

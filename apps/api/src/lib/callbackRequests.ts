@@ -13,6 +13,7 @@
 
 import { prisma } from "../db.js";
 import { requestPultSnapshot } from "./pultCacheHook.js";
+import { closeOrphanCallbackRequests } from "./callbackRequestsCancel.js";
 import type { CallbackRequest, Prisma } from "../generated/prisma/client.js";
 import { isReadOnlyRole, parsePermissionOverrides, resolvePermissions, type Role, type CallbackRequestView } from "@royal-home/shared";
 export type { CallbackRequestView } from "@royal-home/shared";
@@ -477,7 +478,7 @@ export async function tryConnectPendingCallback(conversationId: string, clientId
 
 // cancelClientCallbackRequests переехала в callbackRequestsCancel.ts (07.09.2026,
 // разрыв цикла импортов — см. заголовок того файла). Реэкспорт ниже сохраняет
-// прежний путь для routes/clients/card.ts.
+// прежний путь.
 export { cancelClientCallbackRequests } from "./callbackRequestsCancel.js";
 
 /**
@@ -557,12 +558,12 @@ export async function loadPendingCallbackRequests(
   const clientById = new Map(clients.map((c) => [c.id, c]));
 
   // Запрос ссылался на клиента, а его среди живых не нашлось (удалён, пока
-  // просьба ждала) — закрываем тут же, а не оставляем всплывать на каждом опросе.
-  const orphanIds = rows.filter((r) => !r.customerActionId && r.clientId && !clientById.has(r.clientId)).map((r) => r.id);
-  if (orphanIds.length > 0) {
-    await prisma.callbackRequest.updateMany({ where: { id: { in: orphanIds }, customerActionId: null }, data: { doneAt: new Date() } });
-  }
-  const orphanSet = new Set(orphanIds);
+  // просьба ждала) — закрываем тут же, а не оставляем всплывать на каждом опросе. Из этого ответа
+  // убираем все такие строки, а закрываем только проверенные записью: просьбу, которую слияние
+  // карточек успело перенести на основную, следующий опрос покажет уже с ней (26.12.2026).
+  const orphans = rows.filter((r) => !r.customerActionId && r.clientId && !clientById.has(r.clientId));
+  await closeOrphanCallbackRequests(orphans);
+  const orphanSet = new Set(orphans.map((r) => r.id));
 
   return rows
     .filter((r) => !orphanSet.has(r.id))

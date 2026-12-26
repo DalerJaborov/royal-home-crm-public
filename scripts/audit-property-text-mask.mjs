@@ -92,8 +92,8 @@ export const SANITIZERS = new Set([
 /** Вызовы, которые не выводят текст наружу (проверки, логи). */
 // logAudit/logSystemAudit — запись журнала, который видят в CRM, это вывод, а не лог.
 // addKnownOwnerPhone/setKnownOwnerPhones — контакт собственника кладётся в список ДЛЯ МАСКИ (lib/phoneTextMask.ts),
-// наружу не выводится.
-const NEUTRAL_FUNCS = new Set(["Boolean", "Number", "parseInt", "parseFloat", "isNaN", "isFinite", "logSystemError", "textHasPhone", "expect", "assert", "addKnownOwnerPhone", "setKnownOwnerPhones"]);
+// наружу не выводится. lockClientPhones, withClientPhones — номер идёт в ключ замка базы (lib/clientPhones.ts, 26.12.2026).
+const NEUTRAL_FUNCS = new Set(["Boolean", "Number", "parseInt", "parseFloat", "isNaN", "isFinite", "logSystemError", "textHasPhone", "expect", "assert", "addKnownOwnerPhone", "setKnownOwnerPhones", "lockClientPhones", "withClientPhones"]);
 /** Проверки над значением: результат — не текст. */
 const NEUTRAL_METHODS = new Set(["includes", "startsWith", "endsWith", "indexOf", "lastIndexOf", "has", "delete", "localeCompare", "test", "some", "every", "findIndex"]);
 const NEUTRAL_ROOTS = new Set(["console", "logger", "log", "Math"]);
