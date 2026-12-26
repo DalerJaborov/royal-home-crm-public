@@ -147,8 +147,11 @@ describe("дверь номера", () => {
     await expect(withClientPhones([freshPhone()], async () => { runs += 1; throw timeout; })).rejects.toThrow("already closed");
     expect(runs).toBe(2);
     runs = 0;
-    const noConnection = new Error("timeout exceeded when trying to connect");
-    expect(await withClientPhones([], async () => { if (++runs === 1) throw noConnection; return runs; })).toBe(2);
+    // Оба вида отказа пула: нет свободного места; место есть, но соединение не открылось за срок.
+    for (const text of ["timeout exceeded when trying to connect", "Connection terminated due to connection timeout"]) {
+      runs = 0;
+      expect(await withClientPhones([], async () => { if (++runs === 1) throw new Error(text); return runs; })).toBe(2);
+    }
     runs = 0;
     await expect(withClientPhones([], async () => { runs += 1; throw new Error("своя ошибка"); })).rejects.toThrow("своя ошибка");
     expect(runs).toBe(1);
