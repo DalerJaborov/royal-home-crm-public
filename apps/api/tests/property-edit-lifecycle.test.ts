@@ -359,7 +359,7 @@ describe("правка до публикации — кого предупред
     const text = await buildMontajerMessageText(p.id);
     expect(text).toContain("Этаж: 8");
     expect(text).not.toContain("Цена");
-    expect(text).not.toContain("450");
+    expect(text).not.toMatch(/450[\s\u00a0\u202f]?000/); // не «450»: эти цифры бывают в имени и номере агента
   });
 
   it("ролик уже получен, поменялась ТОЛЬКО цена: модераторам «цифры могли устареть» не шлём — цены в ролике нет (25.11.2026)", async () => {

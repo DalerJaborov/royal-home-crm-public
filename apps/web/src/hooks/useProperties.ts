@@ -201,10 +201,12 @@ export function useCreateProperty(retryKey?: RetryKey) {
 export function useUpdateProperty(id: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: Record<string, unknown>) => api<Property>(`/properties/${id}`, { method: "PATCH", body }),
+    mutationFn: (body: Record<string, unknown>) => api<Property & { priceChangeNote?: string }>(`/properties/${id}`, { method: "PATCH", body }),
     // Префикс без id, как в useUploadPhotos: карточка закеширована под shortId
     // из URL, а сюда приходит UUID — точечная инвалидация по UUID не находила запись.
-    onSuccess: () => {
+    onSuccess: (saved) => {
+      // Сменили цену — где она обновилась, где осталась старой и выйдет ли новый ролик (26.12.2026, текст с сервера).
+      if (saved?.priceChangeNote) toast.success(saved.priceChangeNote);
       invalidatePropertyEverywhere(qc);
       // Правка адреса, точки или выбор «Застройщик и разрешение» меняют связь с реестром строек (25.11.2026).
       void qc.invalidateQueries({ queryKey: ["construction-registry"] });

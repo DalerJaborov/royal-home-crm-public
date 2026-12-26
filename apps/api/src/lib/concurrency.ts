@@ -70,12 +70,13 @@ export async function runLimited<T extends readonly unknown[]>(
  * живым прогоном на этом драйвере). Ни то, ни другое прежняя проверка не
  * узнавала: пул кончился — 500 вместо 503 без повтора на клиенте, а
  * /auth/refresh на любую такую ошибку стирал вход и выкидывал агента из CRM.
+ * Место в пуле есть, но новое соединение не открылось за срок — у драйвера это другой текст (26.12.2026).
  */
 export function isPoolExhaustionError(err: unknown): boolean {
   const code = (err as { code?: unknown } | null)?.code;
   if (code === "P2024") return true;
   const message = err instanceof Error ? err.message : String(err);
-  return /timed out fetching a new connection|timeout exceeded when trying to connect/i.test(message);
+  return /timed out fetching a new connection|timeout exceeded when trying to connect|Connection terminated due to connection timeout/i.test(message);
 }
 
 /** Коды Prisma «база недоступна/соединение оборвалось»: P1001 не достучались,

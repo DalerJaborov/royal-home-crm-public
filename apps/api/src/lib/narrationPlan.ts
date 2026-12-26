@@ -2,8 +2,9 @@ import type { NarrationConfig } from "@royal-home/shared";
 import { prisma } from "../db.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import { mediaExecutionMode } from "./mediaExecution.js";
-import { narrationProviderReady } from "./narrationGeneration.js";
+import { loadNarrationConfiguration, narrationProviderReady, unresolvedNarration } from "./narrationGeneration.js";
 import { NARRATION_CLOSED_STATUSES } from "./narrationOptOut.js";
+import { narrationFactsCurrent, narrationVoicePriceBlock } from "./propertyNarration.js";
 
 /**
  * КОГДА CRM САМА ГОТОВИТ ОЗВУЧКУ — ОДНО МЕСТО (20.11.2026). Обход озвучки (lib/narrationAutoFlow.ts::runNarrationAutoFlow,
@@ -54,4 +55,23 @@ export async function crmWillPrepareFirstNarration(propertyId: string, config: N
   if (!narrationPlannerOpen(config, key)) return false;
   const reasons = [freshNarrationWhere(now), ...(config.backfillMontageQueue === true ? [backfillNarrationWhere()] : [])];
   return (await prisma.property.count({ where: { id: propertyId, ...firstNarrationBaseWhere(), OR: reasons } })) > 0;
+}
+
+/**
+ * СОБИРАЕТ ЛИ CRM СЕЙЧАС САМА НОВЫЙ ГОЛОС С ЦЕНОЙ КАРТОЧКИ (26.12.2026). PREPARING — версия в очереди, в работе или обход
+ * вот-вот её поставит; READY — собрана (дальше одобрение и наложение своим порядком); STUCK — ждёт сверки руководства;
+ * NONE — сама не соберёт (выключено, упала, чужой текст), нужен человек.
+ */
+export async function narrationRenewal(propertyId: string, now: Date = new Date()): Promise<"PREPARING" | "READY" | "STUCK" | "NONE"> {
+  const p = await prisma.property.findUnique({ where: { id: propertyId }, include: { district: true, narrationVersions: { orderBy: { revision: "desc" }, take: 1 } } });
+  const latest = p?.narrationVersions[0];
+  if (!p || p.deletedAt || p.narrationOff || !latest) return "NONE";
+  if (await unresolvedNarration(propertyId, now) === "STUCK") return "STUCK";
+  if (latest.status === "READY" && narrationFactsCurrent(latest, p) && !narrationVoicePriceBlock(latest, p)) return "READY";
+  const { config, key } = await loadNarrationConfiguration({ clones: "all" });
+  if (!narrationPlannerOpen(config, key) || (NARRATION_CLOSED_STATUSES as readonly string[]).includes(p.status)) return "NONE";
+  // Данные разошлись — новую версию ставит правка карточки или обход; смотрит он только правки последних трёх суток.
+  if (!narrationFactsCurrent(latest, p)) return now.getTime() - p.updatedAt.getTime() < 3 * DAY_MS ? "PREPARING" : "NONE";
+  if (narrationVoicePriceBlock(latest, p)) return "NONE";
+  return latest.status === "GENERATING" || (latest.status === "DRAFT" && !!latest.generateAfter && latest.source !== "MANUAL") ? "PREPARING" : "NONE";
 }

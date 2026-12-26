@@ -256,7 +256,9 @@ describe("«Принять»: цена", () => {
     expect(res.body.request.decidedBy.id).toBe(directorId);
     expect(res.body.request.result.applied.join(" ")).toContain("Цена в карточке");
     expect(res.body.request.result.applied.join(" ")).toContain("Facebook: обновление цены в очереди");
-    expect(res.body.message).toContain("в очереди");
+    // Ответ по именам площадок (26.12.2026): где обновится само, где подпись осталась старой.
+    expect(res.body.message).toMatch(/Обновляются сами за несколько минут: сайт, Facebook/u);
+    expect(res.body.message).toMatch(/осталась со старой ценой: Instagram/u);
     const manual = res.body.request.result.manual as { channel: string; text: string }[];
     expect(manual.map((m) => m.channel)).toEqual(["INSTAGRAM"]);
 

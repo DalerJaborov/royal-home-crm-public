@@ -287,8 +287,9 @@ describe("ревью 21.11", () => {
 
   it("текст агента не принят: шаблон без одобрения, причина в ответ, просьба — только туда, где завели (CRM / Шабнам)", async () => {
     const dollars = { templateId: TEMPLATE.id, voiceId: "voiceA", script: "Квартира за восемьдесят пять тысяч долларов, звоните." };
-    expect(wizardNarrationTextRejection(dollars)).toMatch(/сомони/u);
-    expect(wizardNarrationTextRejection({ templateId: TEMPLATE.id })).toBeNull();
+    const card = { price: 85000, currency: "USD" };
+    expect(await wizardNarrationTextRejection(dollars, card)).toMatch(/сомони/u);
+    expect(await wizardNarrationTextRejection({ templateId: TEMPLATE.id }, card)).toBeNull();
     await prisma.agent.update({ where: { id: author }, data: { telegramChatId: String(700_000_000 + (runId % 1_000_000)) } });
     ch.tgOn = true;
     for (const askVia of ["CRM", "TELEGRAM"] as const) {

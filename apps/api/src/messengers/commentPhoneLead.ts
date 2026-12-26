@@ -4,7 +4,7 @@ import type { ChatMessage } from "../ai/client.js";
 import { prisma } from "../db.js";
 import { logSystemError } from "../lib/systemError.js";
 import { extractAllPhones } from "../lib/shared/phoneText.js";
-import { findPhoneOwners } from "../lib/clientPhones.js";
+import { appendFreeExtraPhones } from "../lib/clientPhones.js";
 import { isWithinWorkingHours } from "../lib/workingHours.js";
 import { watchdogLeadDraft } from "../lib/phoneLeadWatchdog.js";
 import { looksLikeRentRequest } from "../ai/rentGuard.js";
@@ -254,15 +254,13 @@ export async function attachCommentPhonesToCard(clientId: string, phones: readon
       return [...phones];
     }
     const own = new Set([card.phone, card.whatsappPhone, ...card.extraPhones].map(digits9).filter(Boolean));
-    const added: string[] = [];
+    const candidates: string[] = [];
     for (const phone of phones) {
-      if (own.has(digits9(phone))) continue;
-      if (await findStaffPhone([phone])) continue;
-      const [owner] = await findPhoneOwners([phone], { limit: 1 });
-      if (owner && owner.id !== clientId) continue;
-      added.push(phone); own.add(digits9(phone));
+      if (own.has(digits9(phone)) || (await findStaffPhone([phone]))) continue;
+      candidates.push(phone); own.add(digits9(phone));
     }
-    if (added.length) await prisma.client.update({ where: { id: clientId }, data: { extraPhones: [...card.extraPhones, ...added] } });
+    // Чужие номера отсеивает сама дверь, под замком номера (26.12.2026).
+    const added = await appendFreeExtraPhones(clientId, candidates);
     await logTimeline({ clientId, type: "SYSTEM", actor: { kind: "client", source: "comment-phone", ...(card.assignedAgentId ? { subjectAgentId: card.assignedAgentId } : {}) },
       notes: `Клиент оставил номер в комментарии под нашим постом: ${phones.join(", ")}` +
         `${added.length ? ` (новый номер добавлен в карточку: ${added.join(", ")})` : ""} — «${row.text.slice(0, 300)}»` });

@@ -58,6 +58,7 @@ import { loadAgentAccess } from "../../auth/middleware.js";
 import { notifyPropertyEditedBeforePublish } from "../../lib/propertyEditNotify.js";
 import { PROPERTY_STATUS_LABEL_RU } from "../../lib/propertyAutoStatus.js";
 import { changePropertyStatus, readStatusChangeRequest, type StatusChangeRequest } from "../../lib/propertyStatusChange.js";
+import { priceChangeText, stagedPriceDelivery } from "../../lib/priceChangeOutcome.js";
 import { geocodeInBackground, normalizePropertyAddress } from "./shared.js";
 
 /**
@@ -92,6 +93,8 @@ export async function approvePropertyChangeRequest(input: {
   requestId: string;
   actorId: string;
   note: string | null;
+  /** Автор той же фразой попросил озвучить и выложить ролик с новой ценой (26.12.2026). */
+  renewVoice?: boolean;
 }): Promise<ApproveOutcome> {
   const { requestId, actorId } = input;
   const pre = await prisma.propertyChangeRequest.findUnique({
@@ -312,6 +315,8 @@ export async function approvePropertyChangeRequest(input: {
 
   // ВЫПОЛНЕНИЕ. Любое исключение → FAILED с текстом, а не 500.
   const result = newResult();
+  /** Итог смены цены по площадкам и ролику (или правки описания) — словами, по именам (lib/priceChangeOutcome.ts). */
+  let outcomeText: string | null = null;
   let error: string | null = prepareError;
   /** «Другое» без машинной части — принято, но сделать нужно руками. */
   let manualOnly = false;
@@ -323,7 +328,7 @@ export async function approvePropertyChangeRequest(input: {
       switch (pre.kind) {
         case "PRICE_CHANGE":
         case "CARD_DATA":
-          error = await executeFieldsChange({ pre, claim: claim.write, pricePlan, cardPlan, result, actorId });
+          ({ failure: error, outcomeText } = await executeFieldsChange({ pre, claim: claim.write, pricePlan, cardPlan, result, actorId, renewVoice: input.renewVoice }));
           // Адрес, состояние или описание поменялись заявкой — сверка с реестром та же, что у правки карточки (25.11.2026).
           // Сменился адрес у точки геокодера — точка стёрта, и сверку позже сделает геокодер.
           if (claim.write && !claim.write.priceChanged) void autoLinkPropertyById(property.id, actorId);
@@ -447,14 +452,12 @@ export async function approvePropertyChangeRequest(input: {
   });
   if (claim.write) publishPropertyUpdated({ propertyId: property.id, actorId, stage: claim.write.after.status });
 
-  const priceDelivery = claim.write?.priceDelivery;
-  const priceQueued = priceDelivery?.siteQueued || Boolean(priceDelivery?.caption.queued.length);
   const message = error
     ? `Не выполнилось: ${error}`
     : manualOnly
       ? "Принято. CRM сама это не меняет — сделайте это руками; автору ушло «делается руками»"
-      : priceQueued
-      ? `Цена сохранена в CRM. Обновление площадок в очереди.${result.manual.length ? " Есть площадки, где нужна ручная правка." : ""}`
+      : outcomeText
+      ? outcomeText
       : result.manual.length > 0
       ? `Принято. Автоматически сделано: ${result.applied.length}. Руками осталось: ${result.manual.length} — напоминание отправлено`
       : "Принято и выполнено";
@@ -474,8 +477,10 @@ async function executeFieldsChange(a: {
   cardPlan: { remake: boolean } | null;
   result: PropertyChangeResult;
   actorId: string;
-}): Promise<string | null> {
+  renewVoice?: boolean;
+}): Promise<{ failure: string | null; outcomeText: string | null }> {
   const { pre, claim, result } = a;
+  let outcomeText: string | null = null;
   // Цена в ролик не пишется (владелец 25.11.2026) — смена цены перемонтаж не запускает, даже если
   // старая заявка пришла с remake: true. Перемонтаж остаётся только у заявок «Данные карточки».
   const remake = a.pricePlan ? false : a.cardPlan?.remake ?? false;
@@ -489,7 +494,7 @@ async function executeFieldsChange(a: {
     result.applied.push(
       `Цена в карточке: ${formatPrice(Number(claim.before.price), claim.before.currency)} → ${formatPrice(Number(claim.after.price), claim.after.currency)}`
     );
-    await runPostUpdateEffects({
+    const fx = await runPostUpdateEffects({
       existing: claim.before,
       updated: claim.after,
       changedFields: claim.changedFields,
@@ -500,7 +505,10 @@ async function executeFieldsChange(a: {
       awaitPriceSync: true,
       priceCaptionStage: claim.priceDelivery?.caption,
       actorId: a.actorId,
+      renewVoice: a.renewVoice,
     });
+    outcomeText = priceChangeText(stagedPriceDelivery(channels, claim.priceDelivery), fx.narration, "done");
+    if (fx.narration?.text) result.applied.push(`Ролик: ${fx.narration.text}`);
     if (claim.priceDelivery?.siteQueued) result.applied.push("Сайт: обновление цены в очереди");
     for (const channel of claim.priceDelivery?.caption.queued ?? []) {
       result.applied.push(`${channelName(channel)}: обновление цены в очереди`);
@@ -541,8 +549,13 @@ async function executeFieldsChange(a: {
     ) {
       geocodeInBackground(claim.after.id);
     }
+    // Описания в подписи ролика нет: его правка посты не трогает, видна она на сайте (26.12.2026).
+    const onlyDescription = claim.changedFields.length === 1 && claim.changedFields[0] === "description";
+    if (onlyDescription) {
+      outcomeText = `Описание в карточке изменено. ${claim.before.publishedOnSite ? "На сайте обновится само за несколько минут." : "На сайте объекта сейчас нет, описание появится вместе с ним."}${channels.length ? " В подписи роликов описание не входит, посты остались прежними." : ""}`;
+    }
     // Как кнопка «Готово» (finish-edit): подпись из базы — в вышедшие посты.
-    if (channels.length > 0) {
+    if (channels.length > 0 && !onlyDescription) {
       if (fx.captionRewritten === false) {
         result.manual.push({
           channel: "CAPTION",
@@ -571,7 +584,7 @@ async function executeFieldsChange(a: {
     }
   }
 
-  if (!remake) return null;
+  if (!remake) return { failure: null, outcomeText };
   const label = pre.kind === "PRICE_CHANGE" && claim
     ? `Новая цена: ${formatPrice(Number(claim.after.price), claim.after.currency)}.`
     : pre.kind === "PRICE_CHANGE"
@@ -588,7 +601,7 @@ async function executeFieldsChange(a: {
     removeSocial: "on-new-video",
     result,
   });
-  return failure ? `Данные обновлены, но ролик не ушёл на перемонтаж: ${failure}` : null;
+  return { failure: failure ? `Данные обновлены, но ролик не ушёл на перемонтаж: ${failure}` : null, outcomeText };
 }
 
 const STATUS_REQUEST_STALE = "Объект изменился, заявка устарела — подайте новую";
@@ -748,11 +761,12 @@ async function notifyAfterDecision(a: {
  * исполнителем, что кнопка «Принять» директора, а не принятая — отзывается, чтобы не висеть в очереди
  * руководства. Возвращает тот же итог, что approvePropertyChangeRequest.
  */
-export async function applyOwnChangeRequestNow(requestId: string, authorId: string): Promise<ApproveOutcome> {
+export async function applyOwnChangeRequestNow(requestId: string, authorId: string, opts: { renewVoice?: boolean } = {}): Promise<ApproveOutcome> {
   const applied: ApproveOutcome = await approvePropertyChangeRequest({
     requestId,
     actorId: authorId,
     note: "Свой объект: применено автором без заявки руководителю",
+    renewVoice: opts.renewVoice,
   }).catch((err: unknown) => ({ ok: false as const, status: 500, error: err instanceof Error ? err.message : "сбой применения" }));
   if (!applied.ok) {
     await cancelPropertyChangeRequest({ requestId, actorId: authorId, note: "Не применено: " + applied.error });

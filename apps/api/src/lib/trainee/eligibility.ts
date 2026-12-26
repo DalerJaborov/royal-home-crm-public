@@ -14,6 +14,7 @@
  * (lib/trainee/trainingScope.ts): реальный клиент стажёру не запишется ни одним путём.
  */
 import { prisma } from "../../db.js";
+import { openTx } from "../transactionScope.js";
 
 /** Сотрудник может получать реальных клиентов только если он не стажёр. */
 export const REAL_CLIENTS_AGENT_WHERE = { isTrainee: false } as const;
@@ -26,7 +27,7 @@ export function canReceiveRealClients(agent: { isActive?: boolean | null; isTrai
 
 export async function isTraineeAgent(agentId: string | null | undefined): Promise<boolean> {
   if (!agentId) return false;
-  const row = await prisma.agent.findUnique({ where: { id: agentId }, select: { isTrainee: true } });
+  const row = await openTx(prisma).agent.findUnique({ where: { id: agentId }, select: { isTrainee: true } });
   return row?.isTrainee === true;
 }
 

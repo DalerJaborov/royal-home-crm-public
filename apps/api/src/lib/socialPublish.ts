@@ -23,6 +23,7 @@ import { tryRunFfmpeg, runFfmpeg, probeVideoDimensions, probeImageDimensions, pr
 import { propertyOwnerAgentId } from "./propertyOwner.js";
 import { readOwnerMarks, updateOwnerMarks, facebookCompanionKey, type MarksOwner } from "./publishedMarks.js";
 import { instagramCollaboratorsFor } from "./instagramCollaborators.js";
+import { CLIP_VOICE_PRICE_HINT, clipVoicePriceProblem } from "./clipVoicePrice.js";
 import { buildContactFooter, maskCaptionBody } from "./reelsCaptionTemplate.js";
 
 /**
@@ -3214,6 +3215,16 @@ export async function publishApprovedPost(params: {
   const owner: MarksOwner = params.propertyId
     ? { kind: "property", id: params.propertyId }
     : { kind: "freeVideo", id: params.freeVideoId as string };
+  // Голос с чужой ценой в сеть не выходит (26.12.2026) — здесь, а не у каждого вызывающего: повтор канала и ручная
+  // кнопка TikTok идут мимо задания публикации, где та же проверка стоит раньше и с сообщением людям.
+  if (owner.kind === "property") {
+    const problem = await clipVoicePriceProblem(owner.id);
+    if (problem) {
+      const channels: PublishChannel[] = ["INSTAGRAM", "FACEBOOK", "TELEGRAM", "YOUTUBE", "TIKTOK", "THREADS"];
+      void logSystemError("meta", `Объект ${owner.id}: ролик не опубликован — ${problem}`, { dedupKey: `clip-voice-price:${owner.id}` });
+      return channels.filter((c) => !(params.skipChannels ?? []).includes(c)).map((channel) => ({ channel, ok: false, error: `Не опубликован: ${problem}. ${CLIP_VOICE_PRICE_HINT}` }));
+    }
+  }
   if (owner.kind === "property") params = { ...params, caption: await maskPropertyCaptionForPublish(owner.id, params.caption) };
   // Как назвать хозяина в журнале. Для объекта тексты ровно прежние - по ним карточка
   // объекта находит ошибки каналов (routes/properties/list.ts::loadPublishErrorsByChannel).

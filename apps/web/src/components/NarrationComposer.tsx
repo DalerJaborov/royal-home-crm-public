@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type TextareaHTMLAttributes } from "react";
 import {
-  chooseNarration, narrationDraftText, narrationLengthLine, narrationTemplateLangs, narrationVariants, suggestedNarration,
+  chooseNarration, narrationDraftText, narrationLengthLine, narrationTemplateLangs, narrationTextNotice, narrationVariants, suggestedNarration,
   type NarrationEnding, type NarrationLengthCheck, type NarrationFacts, type NarrationLang, type NarrationListenResult, type NarrationTemplate, type NarrationVoiceSampleRef,
 } from "@royal-home/shared";
 import { api } from "../lib/api";
@@ -105,6 +105,8 @@ export function NarrationComposer({ templates, endings = [], voices, samples, fa
     onChange({ ...value, templateId: next.templateId ?? undefined, endingId: next.endingId ?? "", autoPicked: undefined, script: undefined });
   };
 
+  const notice = narrationTextNotice(text, facts);
+
   return (
     <div className="space-y-4">
       <div className="space-y-2">
@@ -141,12 +143,14 @@ export function NarrationComposer({ templates, endings = [], voices, samples, fa
           value={text} onChange={(e) => onChange({ ...value, templateId: templateId ?? undefined, script: e.target.value })} />
         {lengthCheck && <p className={`rounded-xl px-4 py-3 text-base font-semibold ${lengthCheck.fits ? "bg-[var(--ok-bg)] text-[var(--ok)]" : "bg-[var(--crit-bg)] text-[var(--crit)]"}`} role="status">
           {lengthCheck.fits ? "✓ " : ""}{narrationLengthLine(lengthCheck)}</p>}
+        {/* Цена и факты текста против карточки (26.12.2026): красное — сервер не примет, жёлтое — проверьте. */}
+        {notice && <p className={`rounded-xl px-4 py-3 text-base ${notice.block ? "bg-[var(--crit-bg)] font-semibold text-[var(--crit)]" : "bg-[var(--warn-bg)]"}`} role="alert" data-testid="narration-text-notice">{notice.text}</p>}
         <div className="flex flex-wrap items-center justify-between gap-2 text-[15px] text-[var(--muted)]">
           <span>{edited ? (value.script !== undefined ? "Текст изменён вами." : "Текст этой озвучки, его можно поправить.") : "Числа и район подставлены из объекта и звучат словами. Можно поправить."}</span>
           {edited && !disabled && <button type="button" className="pill min-h-12! text-base! ghost" onClick={() => pickTemplate(templateId)}>Вернуть текст шаблона</button>}
         </div>
-        {canListen && <NarrationListen text={text} voiceId={voiceId} lang={lang} listened={value.listened} disabled={disabled || (!!lengthCheck && !lengthCheck.fits)}
-          onListened={applyListened} />}
+        {canListen && <NarrationListen text={text} voiceId={voiceId} lang={lang} listened={value.listened} disabled={disabled || (!!lengthCheck && !lengthCheck.fits) || !!notice?.block}
+          price={facts.price} currency={facts.currency} onListened={applyListened} />}
       </div>
     </div>
   );
@@ -161,8 +165,10 @@ const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
  * что получит монтажёр (сервер: lib/narrationListen.ts). Ждём — честно, со счётом секунд. Сменили текст, голос или
  * язык — прежний звук помечен устаревшим, кнопка снова активна. Тот же текст и голос второй раз — без оплаты.
  */
-export function NarrationListen({ text, voiceId, lang, listened, onListened, disabled }: {
+export function NarrationListen({ text, voiceId, lang, listened, onListened, disabled, price, currency }: {
   text: string; voiceId: string | null; lang: NarrationLang; listened?: NarrationListened; onListened: (listened: NarrationListened) => void; disabled?: boolean;
+  /** Цена карточки или мастера: сервер сверит с ней текст до оплаты. */
+  price?: string | null; currency?: string | null;
 }) {
   const [busy, setBusy] = useState(false);
   const [seconds, setSeconds] = useState(0);
@@ -188,7 +194,7 @@ export function NarrationListen({ text, voiceId, lang, listened, onListened, dis
       // «Уже готовится» (второе нажатие, повтор после обрыва связи) — ждём тот же звук, второй оплаты нет.
       for (let attempt = 1; !out; attempt++) {
         try {
-          out = await api<NarrationListenResult>("/properties/narration-listen", { method: "POST", body: { script: heard.text, voiceId, lang }, timeoutMs: 90_000 });
+          out = await api<NarrationListenResult>("/properties/narration-listen", { method: "POST", body: { script: heard.text, voiceId, lang, ...(Number(price) > 0 && (currency === "USD" || currency === "TJS") ? { price: Number(price), currency } : {}) }, timeoutMs: 90_000 });
         } catch (err) {
           if (err instanceof ApiError && err.status === 409 && (err.data as { busy?: boolean } | undefined)?.busy && attempt < LISTEN_TRIES) { await pause(LISTEN_WAIT_MS); continue; }
           throw err;

@@ -8,12 +8,13 @@ import { narrationAccessForAgent } from "../../lib/staffNarration.js";
 import { measuredNarrationCharsPerSec, narrationAudioSec, narrationClipSec, narrationLengthCheckFor } from "../../lib/narrationLengthCalibration.js";
 import { narrationReleaseView } from "../../lib/narrationRelease.js";
 import { estimateNarrationPublishAt } from "../../lib/videoHandoff.js";
+import { narrationForecast } from "../../lib/narrationForecast.js";
 import { requireAuth } from "../../auth/middleware.js";
 import { hasMarketingRole } from "../marketing.js";
 import { canManageProperty } from "./shared.js";
-import { narrationFacts, narrationFactsCurrent, narrationHash, narrationRate, suggestedNarration, narrationScriptError, withNarrationRate } from "../../lib/propertyNarration.js";
+import { NARRATION_PRICE_MISMATCH_APPROVE_TEXT, narrationFacts, narrationFactsCurrent, narrationHash, narrationRate, suggestedNarration, narrationScriptError, withNarrationRate } from "../../lib/propertyNarration.js";
 import { localVideoFilePath } from "../../lib/localVideoStorage.js";
-import { generateNarrationVersion, generateVoiceSamples, loadNarrationConfiguration, narrationBudgetUsage, narrationProviderReady, narrationQuotaExceededSince, readyVoiceSamples } from "../../lib/narrationGeneration.js";
+import { generateNarrationVersion, generateVoiceSamples, loadNarrationConfiguration, narrationBudgetUsage, narrationProviderReady, narrationQuotaExceededSince, readyVoiceSamples, narrationGenerationStuck, NARRATION_BUSY_TEXT, NARRATION_STUCK_TEXT } from "../../lib/narrationGeneration.js";
 import { NARRATION_PRICE_NOT_IN_TJS_APPROVE_TEXT, NARRATION_QUOTA_EXCEEDED } from "../../lib/propertyNarration.js";
 import { NARRATION_VOICE_LONGER_MARK } from "../../lib/narrationMix.js";
 import { adoptListenedNarration, NARRATION_LISTEN_HOLD_MS, afterNarrationApproved, approveNarrationVersion, isNarrationOwnerRole, narrationAwaitsHuman, narrationAutoEnabled, narrationMixNoteFor, narrationRemixRetryable, ownMusicRemixApplies, requestAutoNarration, retryNarrationRemix } from "../../lib/narrationAutoFlow.js";
@@ -218,14 +219,16 @@ narrationRouter.put("/narration-settings", async (req, res) => {
   const liveRule = (text: string) => live ? null : narrationLiveWordsError(text);
   for (const template of parsed.data.templates ?? []) {
     // И вариант «цену сказать нельзя» (доллары без курса): шаблон не должен пустеть (ревью #348).
-    const problem = textRules(template, existing.templates) ?? liveRule(template.text) ?? narrationScriptError(renderNarrationTemplate(template, SAMPLE_FACTS, live))
+    const problem = textRules(template, existing.templates) ?? liveRule(template.text) ?? narrationScriptError(renderNarrationTemplate(template, SAMPLE_FACTS, live),
+      // Сумма, вписанная в шаблон руками вместо {цена}, не совпала бы ни с одной карточкой (26.12.2026).
+      sameAsBefore(template, existing.templates) ? null : SAMPLE_FACTS)
       // Только для нового или изменённого при этом сохранении шаблона: старый, не тронутый, сохранению не мешает.
-      ?? (!sameAsBefore(template, existing.templates) && narrationScriptError(renderNarrationTemplate(template, SAMPLE_FACTS_NO_PRICE, live))
+      ?? (!sameAsBefore(template, existing.templates) && narrationScriptError(renderNarrationTemplate(template, SAMPLE_FACTS_NO_PRICE, live), null)
         ? "без цены (нет курса доллара) от шаблона не остаётся ни одного предложения: добавьте фразу без {цена}" : null);
     if (problem) return res.status(400).json({ error: `Шаблон «${template.name}»: ${problem}` });
   }
   for (const ending of parsed.data.endings ?? []) {
-    const problem = textRules(ending, existing.endings) ?? liveRule(ending.text) ?? narrationScriptError(renderNarrationTemplate(ending, SAMPLE_FACTS, live));
+    const problem = textRules(ending, existing.endings) ?? liveRule(ending.text) ?? narrationScriptError(renderNarrationTemplate(ending, SAMPLE_FACTS, live), sameAsBefore(ending, existing.endings) ? null : SAMPLE_FACTS);
     if (problem) return res.status(400).json({ error: `Концовка «${ending.text.slice(0, 40)}…»: ${problem}` });
   }
   // Словарь произношения (12.11.2026): правка правил — синхронизация с ElevenLabs, только для
@@ -282,13 +285,15 @@ narrationRouter.get("/:id/narration", async (req, res) => {
   });
   // Ждёт ли последняя версия человека (одно правило с Шабнам и перемиксом): самоодобренная на вышедшем ролике — тоже.
   const latestAwaitsHuman = versions[0] ? await narrationAwaitsHuman(p.id, p, versions[0]) : false;
+  // Что будет с роликом после одобрения — до нажатия, а не после (26.12.2026).
+  const forecast = versions[0] && await clipCountsAsPublished(p.id, p) ? await narrationForecast(p.id).catch(() => null) : null;
   const latestAudioSec = versions[0]?.status === "READY" && versions[0].storageKey && versions[0].audioSec == null ? await narrationAudioSec(versions[0].storageKey) : null;
   res.json({ versions: versions.map((v) => ({ id: v.id, revision: v.revision, script: v.script, voiceId: v.voiceId, status: v.status,
     approvedAt: v.approvedAt, stale: !narrationFactsCurrent(v, p), hasAudio: v.status === "READY" && !!v.storageKey, errorCode: v.errorCode, createdAt: v.createdAt,
     // Настоящая длина голоса (замер или ffprobe файла, ревью 18.11): кнопку «Утвердить» решает она, а не оценка по тексту.
     audioSec: v.audioSec ?? (v.id === versions[0]?.id ? latestAudioSec : null),
     ...(v.id === versions[0]?.id ? { awaitsHuman: latestAwaitsHuman } : {}),
-    canReconcile: v.status === "UNKNOWN" || (v.status === "GENERATING" && !!v.generationStartedAt && Date.now() - v.generationStartedAt.getTime() > 120_000),
+    canReconcile: narrationGenerationStuck(v),
     source: v.source, templateId: v.templateId, endingId: v.endingId, language: v.language, generateAfter: v.generateAfter, generationStartedAt: v.generationStartedAt })),
     suggestedScript: suggestedNarration(facts), facts: withNarrationRate(facts, usdToTjs), config, configured: !!key && !!config.modelId && config.voices.length > 0, canApprove: manager(req.agent), canConfigure: ["ADMIN", "DIRECTOR"].includes(req.agent!.role), sendsEnabled: mediaExecutionMode("NARRATION") === "LIVE",
     deliveries: deliveries.map(d => ({ id: d.id, status: d.status, mode: d.mode, versionId: d.versionId, createdAt: d.createdAt, lastError: d.lastError, planHash: d.plan ? narrationHash(d.plan) : null })),
@@ -313,6 +318,7 @@ narrationRouter.get("/:id/narration", async (req, res) => {
     clipSec: await narrationClipSec(p), charsPerSec: await measuredNarrationCharsPerSec(), published: await clipCountsAsPublished(p.id, p),
     changed: narrationFactsChanges(versions.find((v) => v.approvedAt && v.status === "READY")?.factsSnapshot as NarrationFacts | undefined, facts),
     release: await narrationReleaseView(p, versions[0]),
+    forecast: forecast ? { releases: forecast.releases, voiceless: forecast.voiceless, text: forecast.ru, warning: forecast.warning } : null,
     quotaExceeded: manager(req.agent) ? !!await narrationQuotaExceededSince() : undefined });
 });
 
@@ -335,13 +341,14 @@ narrationRouter.post("/:id/narration", async (req, res) => {
     if (outcome.status === "INVALID") return res.status(400).json({ error: outcome.error });
     if (outcome.status === "DISABLED") return res.status(409).json({ error: "Для объекта выбрано «Без озвучки». Сначала включите озвучку." });
     if (outcome.status === "UNCHANGED") return res.status(409).json({ error: "Текст и голос такие же, как в текущей озвучке." });
-    if (outcome.status !== "QUEUED") return res.status(409).json({ error: outcome.status === "BUSY" ? "Предыдущая озвучка ещё готовится. Попробуйте через минуту." : "Версия изменилась. Обновите карточку." });
+    if (outcome.status !== "QUEUED") return res.status(409).json({ error: outcome.status === "BUSY" ? (outcome.stuck ? NARRATION_STUCK_TEXT : NARRATION_BUSY_TEXT) : "Версия изменилась. Обновите карточку." });
     const adopted = listenId && !outcome.coalesced ? await adoptListenedNarration({ propertyId: p.id, versionId: outcome.versionId, listenId, actorId: req.agent!.id }) : null;
     return res.status(201).json({ id: outcome.versionId, revision: outcome.revision, queued: true, ...(adopted ? { listened: adopted } : {}) });
   }
   const facts = narrationFacts(p, config.liveWords === true);
   const script = parsed.data.script ?? suggestedNarration(facts);
-  const error = narrationScriptError(script);
+  const priced = withNarrationRate(facts, await narrationRate());
+  const error = narrationScriptError(script, priced);
   if (error) return res.status(400).json({ error });
   const result = await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM "Property" WHERE id = ${p.id} FOR UPDATE`;
@@ -350,7 +357,7 @@ narrationRouter.post("/:id/narration", async (req, res) => {
     const latest = await tx.propertyNarrationVersion.findFirst({ where: { propertyId: p.id }, orderBy: { revision: "desc" } });
     if ((latest?.revision ?? 0) !== parsed.data.expectedRevision) return null;
     if (latest?.approvedAt && !manager(req.agent)) return null;
-    return tx.propertyNarrationVersion.create({ data: { propertyId: p.id, revision: parsed.data.expectedRevision + 1, script, factsSnapshot: facts,
+    return tx.propertyNarrationVersion.create({ data: { propertyId: p.id, revision: parsed.data.expectedRevision + 1, script, factsSnapshot: priced,
       factsHash: narrationHash(facts), voiceId: parsed.data.voiceId ?? null, modelId: config.modelId || null, createdById: req.agent!.id, requestKey: parsed.data.requestKey } });
   });
   if (!result) return res.status(409).json({ error: "Версия изменилась или требует прав маркетинга. Обновите карточку." });
@@ -371,13 +378,18 @@ narrationRouter.post("/:id/narration/:versionId/approve", async (req, res) => {
   // хозяин объекта или руководство. Утверждение на вышедшем ролике — это выпуск в сети.
   const access = await narrationAccessForAgent(req.agent!.id, p.id);
   if (!access) return res.status(403).json({ error: "Озвучку утверждает тот, кто ведёт объект, или руководство" });
-  const outcome = await approveNarrationVersion({ propertyId: p.id, versionId: versionId.data, expectedRevision: parsed.data.expectedRevision, actorId: access.agentId, isManager: access.isManager, actorRole: access.role });
+  const outcome = await approveNarrationVersion({ propertyId: p.id, versionId: versionId.data, expectedRevision: parsed.data.expectedRevision, actorId: access.agentId, isManager: access.isManager, actorRole: access.role, releaseAsked: true });
   if (outcome === "FORBIDDEN") return res.status(403).json({ error: "Эту озвучку одобряет маркетинг, руководство или владелец" });
   if (outcome === "CONFLICT") return res.status(409).json({ error: "Факты или версия изменились. Подготовьте и проверьте новый текст." });
   if (outcome === "PRICE_NOT_IN_TJS") return res.status(409).json({ error: NARRATION_PRICE_NOT_IN_TJS_APPROVE_TEXT });
+  if (outcome === "PRICE_MISMATCH") return res.status(409).json({ error: NARRATION_PRICE_MISMATCH_APPROVE_TEXT });
   const delivery = outcome === "AUDIO_APPROVED" ? await afterNarrationApproved(p.id, versionId.data) : undefined;
   // Ролик уже вышел — примерное время выхода нового (точное карточка покажет, когда голос наложен).
   const publishAt = delivery === "CRM_REMIX" ? await estimateNarrationPublishAt(p.id).catch(() => null) : null;
+  // Ролик без голоса CRM или который заново не выйдет (26.12.2026): целиком готовая фраза, та же, что в Шабнам.
+  const forecast = delivery === "CRM_REMIX" || delivery === "NOT_RELEASED" ? await narrationForecast(p.id).catch(() => null) : null;
+  const note = forecast && (forecast.voiceless || !forecast.releases || delivery === "NOT_RELEASED") ? `Утверждено. ${forecast.ru}` : null;
+  if (note) return res.json({ ok: true, delivery, note });
   res.json({ ok: true, ...(delivery ? { delivery } : {}), ...(publishAt ? { publishAt: publishAt.toISOString() } : {}) });
 });
 
@@ -468,7 +480,7 @@ narrationRouter.post("/:id/narration/:versionId/reconcile", async (req, res) => 
   const changed = await prisma.$transaction(async tx => {
     await tx.$queryRaw`SELECT id FROM "Property" WHERE id = ${propertyId} FOR UPDATE`;
     const current = await tx.propertyNarrationVersion.findFirst({ where: { id: id.data, propertyId, revision: parsed.data.expectedRevision } });
-    if (!current || (current.status !== "UNKNOWN" && !(current.status === "GENERATING" && current.generationStartedAt && Date.now() - current.generationStartedAt.getTime() > 120_000))) return false;
+    if (!current || !narrationGenerationStuck(current)) return false;
     const result = await tx.propertyNarrationVersion.updateMany({ where: { id: id.data, propertyId, revision: parsed.data.expectedRevision, status: current.status, generationStartedAt: current.generationStartedAt }, data: { status: "FAILED", errorCode: "MANUALLY_RECONCILED" } });
     if (!result.count) return false;
     await tx.auditLog.create({ data: { agentId: req.agent!.id, agentName: "Руководитель", action: "PROPERTY_NARRATION_RECONCILE", entityType: "Property", entityId: propertyId,

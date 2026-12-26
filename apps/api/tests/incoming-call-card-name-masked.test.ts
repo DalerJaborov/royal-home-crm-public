@@ -21,10 +21,10 @@ describe("имя карточки входящего звонка", () => {
   it("не содержит открытого номера", async () => {
     const digits = String(randomInt(1_000_000, 9_999_999));
     const phone = `+99293${digits}`;
-    const id = await createClientForCall(phone);
-    expect(id).not.toBeNull();
-    ids.push(id!);
-    const c = await prisma.client.findUniqueOrThrow({ where: { id: id! } });
+    const card = await createClientForCall(phone);
+    expect(card?.created).toBe(true);
+    ids.push(card!.id);
+    const c = await prisma.client.findUniqueOrThrow({ where: { id: card!.id } });
     expect(c.phone).toBe(phone);
     expect(c.fullName).not.toContain(digits);
     expect(c.fullName.startsWith("Входящий ")).toBe(true);

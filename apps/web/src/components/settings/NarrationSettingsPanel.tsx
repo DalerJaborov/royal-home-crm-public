@@ -27,6 +27,7 @@ export function NarrationSettingsPanel() {
   const [removeOld, setRemoveOld] = useState<boolean | null>(null);
   const [ownMusic, setOwnMusic] = useState<boolean | null>(null);
   const [textOverlay, setTextOverlay] = useState<boolean | null>(null);
+  const [voicelessRemix, setVoicelessRemix] = useState<boolean | null>(null);
   const [liveWords, setLiveWords] = useState<boolean | null>(null);
   const [backfill, setBackfill] = useState<boolean | null>(null), [monthlyPreview, setMonthlyPreview] = useState<boolean | null>(null), [freeEnabled, setFreeEnabled] = useState<boolean | null>(null), [freeAd, setFreeAd] = useState<boolean | null>(null), [freeOffer, setFreeOffer] = useState<boolean | null>(null), [freeStepper, setFreeStepper] = useState<boolean | null>(null), [freeAuto, setFreeAuto] = useState<boolean | null>(null), [voiceClone, setVoiceClone] = useState<boolean | null>(null), [langAuto, setLangAuto] = useState<boolean | null>(null);
   const [limitsText, setLimitsText] = useState<{ chars?: string; gens?: string; pause?: string; freePerson?: string; freeMax?: string; freeShare?: string; gap?: string; listenPerson?: string }>({});
@@ -92,6 +93,9 @@ export function NarrationSettingsPanel() {
       </fieldset>
 
       <NarrationMusicLibrary enabled={ownMusic ?? config.ownMusicRemix === true} onEnabledChange={setOwnMusic} disabled={readOnly || busy} />
+      <fieldset disabled={readOnly || busy}>
+        <Check checked={voicelessRemix ?? config.voicelessRemix !== false} onChange={setVoicelessRemix}>Перевыпускать по просьбе и ролики без нашей озвучки: агент одобрил озвучку, и CRM берёт картинку ролика, музыку отсюда и новый голос. Сами старые ролики не трогаем. Работает вместе с «Своей музыкой»</Check>
+      </fieldset>
 
       <fieldset className="space-y-2" disabled={readOnly || busy}>
         <legend className="text-sm font-semibold">Пределы расхода</legend>
@@ -196,7 +200,7 @@ export function NarrationSettingsPanel() {
         const number = (text: string | undefined, fallback: number | undefined) => text === undefined ? fallback : Math.max(0, Math.round(Number(text) || 0));
         const patch: Partial<NarrationConfig> = { modelId: model, voices, ownerReportPreviewEnabled: monthlyPreview ?? !!config.ownerReportPreviewEnabled,
           autoGenerate: autoGenerate ?? !!config.autoGenerate, mixByCrm: mixByCrm ?? config.mixByCrm === true, backfillMontageQueue: backfill ?? config.backfillMontageQueue === true, removeOldPostsOnNarration: removeOld ?? config.removeOldPostsOnNarration !== false,
-          narrationPublishGapMin: Math.min(180, Math.max(5, number(limitsText.gap, config.narrationPublishGapMin ?? 15) ?? 15)), ownMusicRemix: ownMusic ?? config.ownMusicRemix === true, textOverlay: textOverlay ?? config.textOverlay === true, liveWords: liveWords ?? config.liveWords === true,
+          narrationPublishGapMin: Math.min(180, Math.max(5, number(limitsText.gap, config.narrationPublishGapMin ?? 15) ?? 15)), ownMusicRemix: ownMusic ?? config.ownMusicRemix === true, textOverlay: textOverlay ?? config.textOverlay === true, voicelessRemix: voicelessRemix ?? config.voicelessRemix !== false, liveWords: liveWords ?? config.liveWords === true,
           ...(rulesDraft ? { pronunciationRules: rulesDraft.filter((r) => r.word.trim() && (r.alias?.trim() || r.phoneme?.trim())) } : {}),
           dailyCharLimit: number(limitsText.chars, config.dailyCharLimit), dailyGenerationLimit: number(limitsText.gens, config.dailyGenerationLimit),
           debounceMinutes: number(limitsText.pause, config.debounceMinutes),

@@ -921,6 +921,9 @@ export const clientPhoneSchema = z
  * два-три места сразу («ищу у ЦУМа или в 82-м микрорайоне»), одна точка это не покрывает.
  * Фундамент под гео-подбор объектов — сам подбор делает другой блок.
  */
+/** Сколько мест поиска можно завести клиенту руками — один предел для формы и сервера. */
+export const MAX_DESIRED_PLACES = 5;
+
 const desiredPlaceSchema = z.object({
   lat: z.number().min(-90).max(90),
   lng: z.number().min(-180).max(180),
@@ -974,11 +977,11 @@ const clientBaseSchema = z.object({
   /// Адрес клиента: покупателю — где живёт, продавцу — адрес его объекта.
   address: z.string().max(300).optional(),
   /// Несколько желаемых мест поиска (см. desiredPlaceSchema выше) — фундамент под
-  /// гео-подбор. Потолок в пять мест — предохранитель, а не бизнес-правило: столько
+  /// гео-подбор. Потолок в пять мест (MAX_DESIRED_PLACES) — предохранитель, а не бизнес-правило: столько
   /// ориентиров за один разговор клиент называет разве что в порядке исключения.
   /// Пустой массив разрешён и на PATCH означает «очистить список» — как и extraPhones
   /// выше, у списка есть естественное пустое значение, null не нужен.
-  desiredPlaces: z.array(desiredPlaceSchema).max(5).optional(),
+  desiredPlaces: z.array(desiredPlaceSchema).max(MAX_DESIRED_PLACES).optional(),
   /// «Личный лид» — агент привёл клиента сам, не через каналы компании.
   isPersonalLead: z.boolean().optional(),
   requirementsNotes: z.string().optional(),
@@ -1028,6 +1031,9 @@ export const clientUpdateSchema = clientBaseSchema
     desiredTotalFloors: z.number().int().min(1).max(200).nullish(),
     desiredType: z.enum(PROPERTY_TYPES).nullish(),
     address: z.string().max(300).nullish(),
+    /// После объединения карточек мест бывает больше пяти: их разрешено сохранить и убавить (26.12.2026). Добавлять
+    /// сверх MAX_DESIRED_PLACES не даёт PATCH /clients/:id — он знает, сколько мест уже есть; здесь только предохранитель.
+    desiredPlaces: z.array(desiredPlaceSchema).max(50).optional(),
     requirementsNotes: z.string().nullish(),
     lastName: z.string().max(100).nullish(),
     /**

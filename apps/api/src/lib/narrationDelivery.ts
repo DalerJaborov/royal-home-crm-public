@@ -2,11 +2,11 @@ import { openAsBlob } from "node:fs";
 import { cronSkipped } from "./cronTickContext.js";
 import { stat } from "node:fs/promises";
 import { z } from "zod";
-import { narrationConfigSchema, narrationCurrencyError, narrationMixByCrm } from "@royal-home/shared";
+import { narrationConfigSchema, narrationMixByCrm } from "@royal-home/shared";
 import { prisma, type TxClient } from "../db.js";
 import { buildMontajerDelivery, EDITOR_HOLDER_WHERE } from "./videoHandoff.js";
 import { usableMontajerWhere } from "./montajerHandover.js";
-import { NARRATION_PRICE_NOT_IN_TJS_TEXT, narrationFactsCurrent, narrationHash } from "./propertyNarration.js";
+import { narrationFactsCurrent, narrationHash, narrationVoicePriceBlock } from "./propertyNarration.js";
 import { localVideoFilePath } from "./localVideoStorage.js";
 import { mediaExecutionMode, mediaRecipientHash } from "./mediaExecution.js";
 import { sendDocumentFile, sendMessage, TELEGRAM_BOT_SEND_LIMIT_BYTES, TELEGRAM_CAPTION_MAX_CHARS, TelegramApiError } from "../telegram/api.js";
@@ -133,6 +133,8 @@ export function narrationDeliveryAttemptBudgetMs(plan: unknown): number {
 export type NarrationDeliveryRefusalCode =
   /** Объекта нет или он удалён. */
   | "PROPERTY_GONE"
+  /** Голос называет не ту цену, что в карточке (26.12.2026). */
+  | "PRICE_MISMATCH"
   /** Версия не та, не готова или факты объекта с тех пор поменялись. */
   | "VERSION_STALE"
   /** У объекта выбрано «Без озвучки». */
@@ -189,7 +191,8 @@ export async function prepareNarrationDeliveryPlan(propertyId: string, versionId
   if (!p.videoHandoffDeliveredAt && narrationWaitsForVideo(mode)) throw new NarrationDeliveryRefused("NOT_WITH_MONTAJER", NARRATION_WAITS_FOR_VIDEO_TEXT);
   if (!version || version.propertyId !== p.id || !version.storageKey || version.status !== "READY" || !narrationFactsCurrent(version, p)) throw new NarrationDeliveryRefused("VERSION_STALE", "Нужна актуальная озвучка");
   // Одобренная до сторожа версия с долларами (21.11.2026) монтажёру не уходит ни одним путём.
-  if (narrationCurrencyError(version.script)) throw new NarrationDeliveryRefused("PRICE_NOT_IN_TJS", `Озвучка не отправлена: ${NARRATION_PRICE_NOT_IN_TJS_TEXT}`);
+  const priceBlock = narrationVoicePriceBlock(version, p);
+  if (priceBlock) throw new NarrationDeliveryRefused(priceBlock.code, `Озвучка не отправлена: ${priceBlock.text}`);
   if (!editorId || editorId !== settings?.videoMontajerAgentId) throw new NarrationDeliveryRefused("MONTAJER_NOT_ASSIGNED", "Сначала назначьте монтажёра в существующих настройках монтажа");
   // Монтажёр — назначенный в Настройках и не отключённый; роль не важна (lib/montajerHandover.ts::usableMontajerWhere).
   const editor = await prisma.agent.findFirst({ where: usableMontajerWhere(editorId), select: { telegramChatId: true } });
@@ -253,7 +256,7 @@ export async function executeNarrationDelivery(id: string) {
         // 19.11.2026) — передача ЖДЁТ (WAITING): обход озвучки отправит её, когда объект вернётся к монтажёру
         // (narrationAutoFlow.ts::queueNarrationDelivery берёт ту же строку). Раньше она гасла в FAILED, а обход версию
         // с любой передачей больше не брал — объект монтировался без голоса.
-        const versionCurrent = !!p && !!latest && latest.id === row.versionId && latest.status === "READY" && latest.factsHash === plan.factsHash && narrationFactsCurrent(latest, p);
+        const versionCurrent = !!p && !!latest && latest.id === row.versionId && latest.status === "READY" && latest.factsHash === plan.factsHash && narrationFactsCurrent(latest, p) && !narrationVoicePriceBlock(latest, p);
         // Место у монтажёра, а видео нового круга ещё не дошло (21.11.2026) — тоже ждём: голос не обгоняет ролик.
         if (mediaExecutionMode("NARRATION") === "LIVE" && p && !p.deletedAt && !p.narrationOff && versionCurrent
           && (p.videoHandoffStatus === "QUEUED" || (p.videoHandoffStatus === "SENT_TO_EDITOR" && (p.videoHandoffManualSince || (!p.videoHandoffDeliveredAt && narrationWaitsForVideo(row.mode)))))) return { refused: null, waiting: true };

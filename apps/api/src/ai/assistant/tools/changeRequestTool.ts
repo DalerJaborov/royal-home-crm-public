@@ -68,6 +68,10 @@ export interface ChangeRequestToolSpec<A extends { ref: string }> {
    * Решение владельца 03.11.2026 для цены, 15.11.2026 — для данных карточки.
    */
   directKinds?: readonly PropertyChangeKind[];
+  /** «Своё — сразу»: честные строки карточки подтверждения вместо общих (26.12.2026: цена — по площадкам и ролику). */
+  directPreview?: (args: A, property: PropertyRecord, actor: AssistantActionActor) => Promise<{ risk: string; becomes?: Record<string, unknown> }>;
+  /** «Своё — сразу»: что ещё попросили той же фразой (цена + «озвучь и выложи»). */
+  applyOptions?: (args: A) => { renewVoice?: boolean };
   /** Дополнительные поля снимка (например, число открытых сделок). */
   extraSnapshot?: (args: A, property: PropertyRecord, db: TxClient) => Promise<Record<string, unknown>>;
   /**
@@ -227,14 +231,12 @@ export function makeChangeRequestExecutor<A extends { ref: string }>(
       const described = spec.describe(args, property, payloadObject);
       if (isDirect(args, property, actor)) {
         const { Заявка: _request, ...becomes } = described.becomes as Record<string, unknown>;
-        const isPrice = kindOf(args) === "PRICE_CHANGE";
+        const direct = await spec.directPreview?.(args, property, actor);
         return {
           ...described,
           title: described.title.replace(/,? заявка руководителю$/, "").replace(": заявка руководителю", ""),
-          becomes,
-          risk: isPrice
-            ? "Цена изменится сразу — на сайте и в подписях. Передумали — кнопка «Отменить» вернёт прежнюю цену."
-            : "Данные в карточке изменятся сразу, без заявки — это ваш объект. Вернуть прежнее значение можно только новой правкой.",
+          becomes: { ...becomes, ...direct?.becomes },
+          risk: direct?.risk ?? "Данные в карточке изменятся сразу, без заявки — это ваш объект. Вернуть прежнее значение можно только новой правкой.",
         };
       }
       return {
@@ -265,7 +267,7 @@ export function makeChangeRequestExecutor<A extends { ref: string }>(
       }
       if (isDirect(args, property, actor)) {
         // Не применилось — висящую заявку не оставляем (applyOwnChangeRequestNow её отзывает).
-        const applied = await applyOwnChangeRequestNow(created.request.id, actor.agentId);
+        const applied = await applyOwnChangeRequestNow(created.request.id, actor.agentId, spec.applyOptions?.(args));
         if (!applied.ok) throw new AssistantActionError(applied.status, "REFUSED", applied.error);
         // «Принято», но исполнитель упал (FAILED): ok:true — это «решение записано», а не «сделано»
         // (17.11.2026, класс «ответила — не сделала»). Ничего не записалось — честный отказ с причиной;

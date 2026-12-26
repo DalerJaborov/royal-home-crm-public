@@ -7,7 +7,7 @@ import { canViewInvestigations } from "@royal-home/shared";
  */
 import type { Request } from "express";
 import type { Prisma } from "../../generated/prisma/client.js";
-import { prisma } from "../../db.js";
+import { prisma, type TxClient } from "../../db.js";
 import { dushanbeDateString } from "../../lib/dushanbeTime.js";
 import { CLIENT_KIND_LABELS, CLIENT_PHONE_MASK_CHAR, formatClientCode, type ClientKind } from "@royal-home/shared";
 import { can } from "../../auth/middleware.js";
@@ -356,11 +356,13 @@ export function computeHiddenReason(client: {
 export async function phoneOwnershipError(
   req: Parameters<typeof can>[0],
   data: { phone?: string; extraPhones?: string[] },
-  exceptClientId?: string
+  exceptClientId?: string,
+  /** Повтор проверки под замком номера, внутри транзакции записи (lockClientPhones, 26.12.2026). */
+  db: Pick<TxClient, "$queryRaw" | "client"> = prisma
 ): Promise<string | null> {
   const extra = data.extraPhones ?? [];
   if (!data.phone && extra.length === 0) return null;
-  const conflicts = await findPhoneConflicts([...(data.phone ? [data.phone] : []), ...extra], exceptClientId);
+  const conflicts = await findPhoneConflicts([...(data.phone ? [data.phone] : []), ...extra], exceptClientId, db);
   // Совпадение основного номера с основным номером другой карточки — «мягкое»
   // только при СОЗДАНИИ: там дубль склеивается с существующей карточкой. На
   // правке (exceptClientId) склейки нет — точный номер ронял запрос 500, тот же
@@ -371,7 +373,7 @@ export async function phoneOwnershipError(
   // Карточка из Корзины с тем же основным номером: живой поиск её не видит, а
   // уникальность номера в базе не даст сохранить — отказ словами, а не 500.
   if (exceptClientId && data.phone) {
-    const trashed = await prisma.client.findFirst({
+    const trashed = await db.client.findFirst({
       where: { phone: data.phone, id: { not: exceptClientId }, deletedAt: { not: null } },
       select: { id: true },
     });

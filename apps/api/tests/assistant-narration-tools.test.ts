@@ -294,7 +294,7 @@ describe("approve_narration", () => {
     expect(pending.preview).toMatchObject({ irreversible: true, was: { Статус: "ждёт одобрения", Версия: 1 } });
     expect(flow.approveNarrationVersion).not.toHaveBeenCalled();
     const { action } = await confirmAssistantAction(pending.id, act(ownerId));
-    expect(flow.approveNarrationVersion).toHaveBeenCalledWith({ propertyId: p.id, versionId: v.id, expectedRevision: 1, actorId: ownerId, isManager: false, actorRole: "AGENT" });
+    expect(flow.approveNarrationVersion).toHaveBeenCalledWith({ propertyId: p.id, versionId: v.id, expectedRevision: 1, actorId: ownerId, isManager: false, actorRole: "AGENT", releaseAsked: true });
     expect(flow.afterNarrationApproved).toHaveBeenCalledWith(p.id, v.id);
     expect((await prisma.propertyNarrationVersion.findUniqueOrThrow({ where: { id: v.id } })).approvedAt).not.toBeNull();
     expect(action.result).toMatchObject({ approved: true, delivery: "QUEUED" });
