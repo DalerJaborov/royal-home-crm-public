@@ -28,7 +28,9 @@ export const propertyShareRouter = Router();
  */
 async function markOpened(link: { id: string; viewedAt: Date | null; propertyId: string; clientId: string | null }) {
   if (link.viewedAt) return;
-  await prisma.propertyShareLink.update({ where: { id: link.id }, data: { viewedAt: new Date() } });
+  // Первого решает сама запись (26.12.2026): две вкладки разом читали пустую метку, и интерес к объекту считался дважды.
+  const first = await prisma.propertyShareLink.updateMany({ where: { id: link.id, viewedAt: null }, data: { viewedAt: new Date() } });
+  if (first.count !== 1) return;
   // Открытая клиентом ссылка — сигнал сильнее отправленной: интерес проявил сам
   // человек, а не агент за него (lib/propertyInterest.ts).
   void recordInterest(link.propertyId, "SHARE_OPENED", link.clientId);

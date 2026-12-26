@@ -13,6 +13,7 @@ import { describeError } from "./describeError.js";
 import { parseMessageEditEvents } from "../messengers/messageEditEvents.js";
 import { automationSwitchOn } from "./automationSwitches.js";
 import { reconcileEditedReferralPhone } from "./referralLead.js";
+import { txScope } from "./transactionScope.js";
 
 /**
  * КЛИЕНТ ИСПРАВИЛ СООБЩЕНИЕ (24.12.2026). Живой случай: клиент написал номер без одной цифры, через минуту исправил
@@ -76,8 +77,13 @@ async function processEdit(edit: ClientMessageEdit, editKey: string, now: Date):
   let conversationId: string | null = found?.id ?? null;
   let clientId: string | null = found?.clientId ?? null;
   if (found) {
-    outcome = await rewriteMessage(found.id, found.telegram, found.clientId, edit);
-    if (outcome === "applied" && !found.clientId && !found.telegram) await reopenLeadIntake(found.id, edit.mid);
+    outcome = await oneEditAtATime(found.id, edit.mid, async () => {
+      const done = await rewriteMessage(found.id, found.telegram, found.clientId, edit);
+      // И для «stale»/«same»: прошлая попытка могла записать текст и оборваться до этой строки — тогда лид терялся.
+      // Повтор безвреден: сторож лидов лишь ещё раз перечитает переписку.
+      if (done !== "not_found" && !found.clientId && !found.telegram) await reopenLeadIntake(found.id, edit.mid);
+      return done;
+    });
   } else if (edit.source === "reconcile") {
     outcome = "not_found"; // сверка видит только то, что уже лежит в переписке
   } else {
@@ -162,6 +168,28 @@ async function reopenLeadIntake(conversationId: string, mid: string): Promise<vo
     where: { id: conversationId, clientId: null, watchdogAttemptedAt: { gte: before } },
     data: { watchdogAttemptedAt: before },
   });
+}
+
+/**
+ * Правки ОДНОГО сообщения — строго по очереди (26.12.2026). Клиент исправил номер A → B → C, два вебхука разом прочитали
+ * «A»: первый поставил в карточку B, второй искал в карточке A, не нашёл и положил C запасным — агент звонил на B.
+ * Под замком вторая правка читает уже исправленный текст и карточку, а опоздавшая старая версия видит новую и отходит.
+ * Замок в базе — от второго процесса. Он держит своё соединение, пока работа идёт в других, поэтому внутри процесса правки
+ * стоят в очереди: больше одного лишнего соединения не занимаем. Замок живёт до полуминуты; более долгая работа доходит
+ * до конца уже без него (текст бережёт номер версии), и её результат — настоящий, хотя сам замок закрылся с ошибкой.
+ */
+let editQueue: Promise<unknown> = Promise.resolve();
+function oneEditAtATime<T>(conversationId: string, mid: string, work: () => Promise<T>): Promise<T> {
+  let finished: { value: T } | null = null;
+  const mine = editQueue.then(() => prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtext(${`message-edit:${conversationId}:${mid}`}))`;
+    // Транзакция замка — не транзакция правки: журнал переходов и дела «после фиксации» работают как без неё.
+    finished = { value: await txScope.exit(work) };
+  }, { maxWait: 10_000, timeout: 30_000 })).catch((err: unknown) => {
+    if (!finished) throw err;
+  }).then(() => finished!.value);
+  editQueue = mine.catch(() => undefined);
+  return mine;
 }
 
 /**

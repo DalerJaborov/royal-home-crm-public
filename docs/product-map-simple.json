@@ -16,10 +16,10 @@
   "paths": 835,
   "cron": 176,
   "jobs": 40,
-  "conditions": 4850,
-  "untranslatedUnique": 607,
-  "untranslatedTotal": 756,
-  "partialUnique": 1292,
+  "conditions": 4853,
+  "untranslatedUnique": 610,
+  "untranslatedTotal": 760,
+  "partialUnique": 1290,
   "translatedShare": 84
  },
  "untranslated": [
@@ -294,6 +294,7 @@
   "await handledByQuietHours([agentId], payload)",
   "await initiativeOptedOut({ clientId: client.id, conversationId: target.kind === \"bot\" ? target.id : null })",
   "await isCustomerAgentTurnOff({ channel: options.channel ?? source.channel, accountId: options.accountId, conv…",
+  "await isDuplicateDelivery(SITE_LISTING_CHANGE_CHANNEL, deliveryKey, { isNewEvent: () => siteChangeHappenedAga…",
   "await loopGuard(chatId, now)",
   "await manualRobotCallLimitReached(req.agent!.id)",
   "await outboundRedialRecentlyDialed(row.clientId, row.phone, now)",
@@ -545,6 +546,7 @@
   "req.agent!.id !== deal.agentId",
   "req.agent!.id !== result.deal.agentId",
   "req.agent!.role !== \"ADMIN\" && req.agent!.role !== \"DIRECTOR\" && (client.assignmentCompletedAt || client.dele…",
+  "req.params.id === req.agent!.sid",
   "request?.kind !== \"PRICE_CHANGE\" || request.status !== \"PENDING\" || readPriceUndoGuard(request.payload)?.assi…",
   "requestedTail !== phoneTail(client.phone)",
   "reserved && reactivationWeekKey(reserved) === payload.weekKey",
@@ -592,6 +594,7 @@
   "state.blockedUntil && state.blockedUntil > new Date()",
   "state?.contactKeyFingerprint && state.contactKeyFingerprint !== fingerprint",
   "state?.enabled && !state.sourceStopped && state.sellerKeyRekeyPage !== null && deadline - Date.now() > 12000",
+  "stepUpMethod(agent) === \"totp\"",
   "stillTalking(c, shootingDate)",
   "stopping || customerBusy[lane]",
   "stored?.state === \"done\" && (canManageProperty(req, property) || (await canManageOrIsHandoffMontajer(req, pro…",
@@ -4129,11 +4132,6 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 78,
-     "direct": false,
-     "conf": "через общую часть"
-    },
-    {
      "i": 79,
      "direct": false,
      "conf": "через общую часть"
@@ -6049,16 +6047,6 @@
     },
     {
      "i": 74,
-     "direct": false,
-     "conf": "через общую часть"
-    },
-    {
-     "i": 76,
-     "direct": true,
-     "conf": "точно"
-    },
-    {
-     "i": 78,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -9489,11 +9477,6 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 78,
-     "direct": false,
-     "conf": "через общую часть"
-    },
-    {
      "i": 79,
      "direct": false,
      "conf": "через общую часть"
@@ -9643,11 +9626,6 @@
      "i": 49,
      "direct": false,
      "conf": "через часть экрана"
-    },
-    {
-     "i": 78,
-     "direct": false,
-     "conf": "через общую часть"
     },
     {
      "i": 79,
@@ -15495,9 +15473,7 @@
     "idempotencyGuard",
     "pultWriteRefresh"
    ],
-   "screens": [
-    "/profile"
-   ],
+   "screens": [],
    "tree": [
     {
      "t": "если нет: продление ключ доступа",
@@ -15585,6 +15561,20 @@
      ]
     },
     {
+     "t": "если stepUpMethod(agent) === \"totp\"",
+     "k": "if",
+     "a": [],
+     "c": [
+      {
+       "t": "отказ: такое уже есть: «У вас включён код из приложения-аутентификатора. Введите его, СМС не…»",
+       "k": "do",
+       "a": [],
+       "c": []
+      }
+     ],
+     "raw": "stepUpMethod(agent) === \"totp\""
+    },
+    {
      "t": "если нет: получилось",
      "k": "if",
      "a": [],
@@ -15628,12 +15618,7 @@
     "предел частоты запросов",
     "вход выполнен"
    ],
-   "screens": [
-    "/hall-of-fame",
-    "/profile",
-    "/team",
-    "/team/:id"
-   ],
+   "screens": [],
    "tree": [
     {
      "t": "всё хорошо, отвечает данными",
@@ -15745,7 +15730,7 @@
      ]
     },
     {
-     "t": "если есть двухфакторный код включено (сотрудник) и есть двухфакторный код секрет (сотрудник)",
+     "t": "если stepUpMethod(agent) === \"totp\"",
      "k": "if",
      "a": [],
      "c": [
@@ -15753,17 +15738,11 @@
        "t": "если !secret || !verifyTotpCode(agent.phone, secret, parsed.data.code)",
        "k": "if",
        "a": [],
-       "c": [
-        {
-         "t": "отказ: не вошёл в систему: «Неверный код из приложения-аутентификатора»",
-         "k": "do",
-         "a": [],
-         "c": []
-        }
-       ],
+       "c": [],
        "raw": "!secret || !verifyTotpCode(agent.phone, secret, parsed.data.code)"
       }
-     ]
+     ],
+     "raw": "stepUpMethod(agent) === \"totp\""
     },
     {
      "t": "иначе",
@@ -15774,14 +15753,7 @@
        "t": "если нет: получилось",
        "k": "if",
        "a": [],
-       "c": [
-        {
-         "t": "отказ: не вошёл в систему",
-         "k": "do",
-         "a": [],
-         "c": []
-        }
-       ]
+       "c": []
       }
      ]
     },
@@ -37264,14 +37236,7 @@
      "t": "если !verifyTotpCode(agent.phone, secret, parsed.data.code)",
      "k": "if",
      "a": [],
-     "c": [
-      {
-       "t": "отказ: не вошёл в систему: «Неверный код — проверьте время на телефоне и попробуйте снова»",
-       "k": "do",
-       "a": [],
-       "c": []
-      }
-     ],
+     "c": [],
      "raw": "!verifyTotpCode(agent.phone, secret, parsed.data.code)"
     },
     {
@@ -37352,14 +37317,7 @@
      "t": "если !verifyTotpCode(agent.phone, secret, parsed.data.code)",
      "k": "if",
      "a": [],
-     "c": [
-      {
-       "t": "отказ: не вошёл в систему: «Неверный код»",
-       "k": "do",
-       "a": [],
-       "c": []
-      }
-     ],
+     "c": [],
      "raw": "!verifyTotpCode(agent.phone, secret, parsed.data.code)"
     },
     {
@@ -39233,6 +39191,20 @@
     "/profile"
    ],
    "tree": [
+    {
+     "t": "если req.params.id === req.agent!.sid",
+     "k": "if",
+     "a": [],
+     "c": [
+      {
+       "t": "отказ: такое уже есть: «Это устройство, с которого вы сейчас работаете. Чтобы выйти, нажмите…»",
+       "k": "do",
+       "a": [],
+       "c": []
+      }
+     ],
+     "raw": "req.params.id === req.agent!.sid"
+    },
     {
      "t": "если нет: получилось",
      "k": "if",
@@ -63126,25 +63098,6 @@
      ]
     },
     {
-     "t": "меняет: sms сообщение",
-     "k": "do",
-     "a": [],
-     "c": []
-    },
-    {
-     "t": "если количество больше 0 и payom not delivered содержит есть статус",
-     "k": "if",
-     "a": [],
-     "c": [
-      {
-       "t": "запись в журнал ошибок",
-       "k": "do",
-       "a": [],
-       "c": []
-      }
-     ]
-    },
-    {
      "t": "всё хорошо, отвечает данными",
      "k": "do",
      "a": [],
@@ -67682,6 +67635,12 @@
      "a": [],
      "c": [
       {
+       "t": "если это не доставка завершить",
+       "k": "if",
+       "a": [],
+       "c": []
+      },
+      {
        "t": "всё хорошо, отвечает данными",
        "k": "do",
        "a": [],
@@ -68375,7 +68334,7 @@
      ]
     },
     {
-     "t": "если это дубль доставка",
+     "t": "если await isDuplicateDelivery(SITE_LISTING_CHANGE_CHANNEL, deliveryKey, { isNewEvent: () => siteChangeHappenedAga…",
      "k": "if",
      "a": [],
      "c": [
@@ -68385,7 +68344,8 @@
        "a": [],
        "c": []
       }
-     ]
+     ],
+     "raw": "await isDuplicateDelivery(SITE_LISTING_CHANGE_CHANNEL, deliveryKey, { isNewEvent: () => siteChangeHappenedAga…"
     },
     {
      "t": "пробует сделать",
@@ -68407,7 +68367,7 @@
          "c": []
         },
         {
-         "t": "если действие — «deleted» и есть опубликованные on сайт",
+         "t": "если действие — «deleted»",
          "k": "if",
          "a": [],
          "c": [
@@ -69036,6 +68996,12 @@
      "a": [],
      "c": [
       {
+       "t": "если это не доставка завершить",
+       "k": "if",
+       "a": [],
+       "c": []
+      },
+      {
        "t": "если есть already и нет: удалён at",
        "k": "if",
        "a": [],
@@ -69051,23 +69017,24 @@
      ]
     },
     {
-     "t": "если вид — «OTHER» и есть причина",
-     "k": "if",
-     "a": [],
-     "c": [
-      {
-       "t": "запись в журнал ошибок",
-       "k": "do",
-       "a": [],
-       "c": []
-      }
-     ]
-    },
-    {
      "t": "пробует сделать",
      "k": "try",
      "a": [],
-     "c": []
+     "c": [
+      {
+       "t": "если вид — «OTHER» и есть причина",
+       "k": "if",
+       "a": [],
+       "c": [
+        {
+         "t": "запись в журнал ошибок",
+         "k": "do",
+         "a": [],
+         "c": []
+        }
+       ]
+      }
+     ]
     },
     {
      "t": "если не получилось",

@@ -4,7 +4,7 @@ import { Loader2, ShieldCheck, Smartphone } from "lucide-react";
 import { codeFieldLabel, effectiveChannel, deliveryText, resendChannel } from "../lib/codeDelivery";
 import { api } from "../lib/api";
 import { useNow } from "../hooks/useNow";
-import { useStepUpCode, type StepUpMethod } from "../hooks/useStepUpCode";
+import { useStepUpCode, useStepUpStatus, type StepUpMethod } from "../hooks/useStepUpCode";
 
 interface StepUpStatus {
   elevated: boolean;
@@ -22,17 +22,13 @@ export function StepUpGate({ children }: { children: React.ReactNode }) {
   const now = useNow(true);
   // Своё окно подтверждения — общее (GlobalStepUpHost) не открывается поверх.
   useEffect(() => claimStepUp(), []);
-  const [status, setStatus] = useState<StepUpStatus | null>(null);
+  const { status, setStatus, failed, retry } = useStepUpStatus<StepUpStatus>();
   const [code, setCode] = useState("");
   const codeSend = useStepUpCode(setCode);
   const sendCode = codeSend.send;
   const maintenanceActive = !!status?.settingsMaintenanceUntil && Date.parse(status.settingsMaintenanceUntil) > now;
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-
-  useEffect(() => {
-    api<StepUpStatus>("/auth/step-up").then(setStatus).catch(() => setStatus({ elevated: false, method: "code" }));
-  }, []);
 
   useEffect(() => {
     if (status?.method === "code" && !status.elevated && !maintenanceActive) void sendCode();
@@ -44,7 +40,7 @@ export function StepUpGate({ children }: { children: React.ReactNode }) {
     const onExpired = () => setStatus((s) => (s ? { ...s, elevated: false, settingsMaintenanceUntil: null } : s));
     window.addEventListener("step-up-required", onExpired);
     return () => window.removeEventListener("step-up-required", onExpired);
-  }, []);
+  }, [setStatus]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -61,6 +57,20 @@ export function StepUpGate({ children }: { children: React.ReactNode }) {
     } finally {
       setSubmitting(false);
     }
+  }
+
+  if (!status && failed) {
+    return (
+      <div className="card tight">
+        <p className="state err" role="alert">
+          <span className="dot crit" />
+          Не удалось проверить подтверждение личности.{" "}
+          <button type="button" className="lnk" onClick={retry}>
+            Повторить
+          </button>
+        </p>
+      </div>
+    );
   }
 
   if (!status) {

@@ -910,7 +910,7 @@
       "file": "",
       "endpoints": 2,
       "label": "Вход, двухфакторная проверка, сессии устройств",
-      "usedBy": 6
+      "usedBy": 5
     },
     {
       "mount": "/api/v1/auth",
@@ -918,7 +918,7 @@
       "file": "apps/api/src/routes/auth.ts",
       "endpoints": 13,
       "label": "Вход, двухфакторная проверка, сессии устройств",
-      "usedBy": 6
+      "usedBy": 5
     },
     {
       "mount": "/api/v1/events",
