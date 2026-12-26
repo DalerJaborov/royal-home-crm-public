@@ -58,6 +58,12 @@ export function officialDistrictIn(text: string | null | undefined): OfficialDis
   return OFFICIAL_DISTRICTS.find((d) => d.re.test(key))?.district ?? null;
 }
 
+/** Все официальные районы, названные в тексте («цены в Сино и Фирдавси» — два). */
+export function officialDistrictsIn(text: string): OfficialDistrict[] {
+  const key = geoMatchKey(text);
+  return OFFICIAL_DISTRICTS.filter((d) => d.re.test(key)).map((d) => d.district);
+}
+
 /** Радиус вокруг точного дома: «рядом с Рудаки 177» — соседние дома и кварталы. */
 export const HOUSE_SEARCH_RADIUS_M = 500;
 

@@ -502,7 +502,7 @@ describe("actual durable DM common core", () => {
       const result = await runCustomerDmAgentTurn(f.eventKey);
       expect(result.status, JSON.stringify(result)).toBe("planned"); if (result.status !== "planned") throw new Error(JSON.stringify(result));
       expect(result.partIds).toHaveLength(1);
-      expect(await refusedAlarms()).toBe(1);
+      await vi.waitFor(async () => expect(await refusedAlarms()).toBe(1), { timeout: 5_000 }); // тревога пишется в фоне
       const second = await runCustomerDmAgentTurn(await f.receive("Ипотека ҳаст?"));
       expect(second).toEqual({ status: "held", reason: "customer_core_unavailable" });
     } finally { trace.mockRestore(); }
@@ -514,7 +514,7 @@ describe("actual durable DM common core", () => {
     try {
       expect(await runCustomerDmAgentTurn(f.eventKey)).toEqual({ status: "held", reason: "customer_core_unavailable" });
       expect(await prisma.customerOutboxPart.count({ where: { ticketEventKey: f.eventKey } })).toBe(0);
-      expect(await refusedAlarms()).toBe(1);
+      await vi.waitFor(async () => expect(await refusedAlarms()).toBe(1), { timeout: 5_000 }); // тревога пишется в фоне
     } finally { open.mockRestore(); }
   });
   it("switch OFF: Google 402 takes the old path — the ordinary safety line, no directors alarm, no per-chat mark", async () => {

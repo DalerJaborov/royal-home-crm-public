@@ -806,6 +806,7 @@ function turnAskFields(asks: OperatorTurnAsks | null, aboutThisProperty: boolean
   const catalog = asks.catalogQuestion && !aboutThisProperty && propertyFacts !== "all";
   return { ...(catalog ? { catalogQuestion: true, ...(asks.catalogQuery ? { catalogQuery: asks.catalogQuery } : {}) } : {}),
     ...(asks.districts && !(asks.districts.loose && objectInTalk) ? { districtsQuery: asks.districts.query } : {}),
+    ...(asks.districtPrices && !objectInTalk ? { pricesQuery: asks.districtPrices } : {}),
     ...(asks.answerFirst ? { answerFirst: true } : {}), ...(asks.otherPersonContact ? { otherPersonContact: true } : {}),
     ...(asks.developerQuestion ? { developerQuestion: true } : {}), ...(asks.ownNumber ? { ownNumber: true } : {}),
     ...(asks.otherPersonName ? { otherPersonName: asks.otherPersonName } : {}),
@@ -835,6 +836,22 @@ export function districtsTurn(u: Understanding, query: OperatorCatalogQuery): Un
   const placeLabel = u.question === "area" || u.question === "property_other" || u.question === "other";
   return { ...u, details, catalogQuestion: true, catalogQuery: query, placeQuestion: false, stockQuestion: false, aboutThisProperty: false,
     ...(placeLabel ? { question: "none" as const } : {}) };
+}
+
+/** Спрашивать ли каталог о ценах района или города: те же границы, что у районов; ещё не о комиссии и не когда в разговоре есть
+ *  свой объект (память бота) — там прежний ответ с его ценой. */
+export function pricesAsked(u: Understanding, state: OperatorState, ctx: OperatorContext): OperatorCatalogQuery | null {
+  if (!u.pricesQuery || u.question === "fee" || u.complaint || u.rude || (state.propertyId && !ctx.propertyMemoryVoid)) return null;
+  return districtsAsked({ ...u, districtsQuery: u.pricesQuery }, state);
+}
+
+/** Каталог назвал цены (26.12.2026): ход — вопрос к каталогу, а не «об этом объекте». Без его ответа понимание прежнее. */
+export function pricesTurn(u: Understanding, query: OperatorCatalogQuery): Understanding {
+  // Район и комнаты — уже часть вопроса (в память их кладёт catalogQueryDetails), а не новая деталь: «передал агенту» следом не звучит.
+  const { district: _district, rooms: _rooms, ...details } = u.details;
+  const label = u.question === "property_price" || u.question === "property_other" || u.question === "other" || u.question === "area";
+  return { ...u, details, hasDetails: Object.keys(details).length > 0, catalogQuestion: true, catalogQuery: query, placeQuestion: false, stockQuestion: false,
+    aboutThisProperty: false, ...(label ? { question: "none" as const } : {}) };
 }
 
 /** Код поверх роли: аренда и вакансия — запреты владельца, их не отменяет ни модель, ни запасной путь. */
