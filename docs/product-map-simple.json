@@ -15,11 +15,11 @@
   "screens": 52,
   "paths": 835,
   "cron": 176,
-  "jobs": 41,
-  "conditions": 4872,
-  "untranslatedUnique": 620,
-  "untranslatedTotal": 770,
-  "partialUnique": 1292,
+  "jobs": 40,
+  "conditions": 4865,
+  "untranslatedUnique": 617,
+  "untranslatedTotal": 767,
+  "partialUnique": 1291,
   "translatedShare": 84
  },
  "untranslated": [
@@ -72,6 +72,7 @@
   "!(await shouldAlert(tag, DISAPPROVED_WINDOW_MS, now))",
   "!(err instanceof Error && (err.name === \"TimeoutError\" || err.name === \"AbortError\"))",
   "!(err instanceof GraphCheckError)",
+  "!(err instanceof StaffPhoneLeadError)",
   "!(s?.telegramDeliveryWatchEnabled ?? true)",
   "!(s?.whatsappWebhookWatchEnabled ?? true)",
   "!/^[a-f0-9]{64}$/.test(eventKey)",
@@ -110,8 +111,8 @@
   "!contact.success || !contact.data.name || !contact.data.phone || !intent || intent.status !== \"committed\" || …",
   "!contentType.startsWith(\"video/\")",
   "!crmPublicBase()",
-  "!current || !narrationGenerationStuck(current)",
   "!current || !snapshot || !snapshot.capabilities.newLeadBridge || snapshot.publicState.topic === \"job\" || curr…",
+  "!current || (current.status !== \"UNKNOWN\" && !(current.status === \"GENERATING\" && current.generationStartedAt…",
   "!current || current.effectiveAgentId !== agent.id || current.clientAssignedAgentId !== first.clientAssignedAg…",
   "!current || current.fence.nativeId !== row.conversationId || current.closedAt || !managedCustomerCallbackWitn…",
   "!current?.isActive || !canViewInvestigations(current.role) || !resolvePermissions(current.role, parsePermissi…",
@@ -151,13 +152,10 @@
   "!messages.some((m) => m.role === \"user\")",
   "!narrationAutoEnabled(config)",
   "!narrationDeliveryStalled(row, now)",
-  "!narrationFactsCurrent(latest, p)",
-  "!narrationPlannerOpen(config, key) || (NARRATION_CLOSED_STATUSES as readonly string[]).includes(p.status)",
   "!needsReadReceipt(source)",
   "!options.allowLive || newOwnerProbeMode() !== 'LIVE'",
   "!options.force && !await turnSettled(intake.eventKey)",
   "!outcome.agentId || client.assignedAgentId !== outcome.agentId",
-  "!p || p.deletedAt || (NARRATION_CLOSED_STATUSES as readonly string[]).includes(p.status)",
   "!pageToken || items.length === 0 || !pageHasFreshThread(items, cutoffMs)",
   "!params.success || !query.success || !verifyAttachmentLink(params.data.name, query.data.a, query.data.e, quer…",
   "!parseDestinationKey(key)",
@@ -197,7 +195,6 @@
   "!verifyState(state)",
   "!verifyTotpCode(agent.phone, secret, parsed.data.code)",
   "!video || video.propertyId !== req.params.id",
-  "!voice || !narrationVoicePriceBlock(voice, p)",
   "!z.object({ checked: z.literal(true) }).strict().safeParse(req.body).success",
   "!z.object({ confirmed: z.literal(true) }).strict().safeParse(req.body).success",
   "!z.object({}).strict().safeParse(req.body).success",
@@ -215,6 +212,7 @@
   "(await callbackHoldFor(row.clientId, phoneTail(row.phone), now)) === \"wait\"",
   "(await countLiveReelAds(tx, property.id)) > 0",
   "(await countStoppingReelAds(next)) > 0",
+  "(await findPhoneOwners([digits], { limit: 1, db: tx })).length > 0",
   "(await markNotInRegistry(property.id, req.agent!.id)) === 0",
   "(await postToTeamGroup({ kind, dedupKey: `deal:${d.id}`, html, image, stickerFileId: await sticker(), voiceTe…",
   "(await prisma.deal.count({ where: { propertyId: existing.id } })) > 0",
@@ -238,7 +236,6 @@
   "(operatorHold.get(operator.id) ?? 0) > now.getTime() || hasLiveCall(operator.id) || !beginOrigination(operato…",
   "(property.publishedChannels ?? []).includes(\"TIKTOK\")",
   "(property.publishedChannels ?? []).includes(channel)",
-  "(renewal === \"PREPARING\" || renewal === \"READY\") && (context?.attempt ?? 1) < CLIP_VOICE_PRICE_ALARM_MAX_ATTE…",
   "(req.agent!.role === \"MARKETING\" || req.agent!.role === \"EDITOR\") && !ownsProperty(req.agent!.id, existing) &…",
   "(settings?.leadDistributionStrategy ?? \"fair\") === \"manual\"",
   "(target.birthDate?.getTime() ?? null) !== ((data.birthDate as Date | null)?.getTime() ?? null)",
@@ -275,7 +272,6 @@
   "await agentHasCascadeHistory(targetId)",
   "await alertExpenseOverrun()",
   "await blockDuplicateFinalBeforePublish(property.id, property.shortId, diskPath)",
-  "await blockWrongVoicePriceBeforePublish(property.id, property.shortId)",
   "await claimForPublishing(row, [\"SCHEDULED\"], parseDestinations(row.destinations, row.channels), [])",
   "await currentTurnHasCustomerOutbox(payload.conversationId)",
   "await defaultInstagramAccountHasToken()",
@@ -317,7 +313,6 @@
   "await staleLeadCircleOpen()",
   "await tx.propertyNarrationDelivery.count({ where: { propertyId: p.id, status: { in: [\"QUEUED\", \"SENDING\", \"UN…",
   "await tx.propertyNarrationDelivery.count({ where: { propertyId: p.id, versionId: row.versionId, editorId: row…",
-  "await unresolvedNarration(propertyId, now) === \"STUCK\"",
   "await wouldLoseLastDirector(from.id, { isActive: false })",
   "await wouldLoseLastDirector(targetId, rest)",
   "before && before.role !== rest.role && before.permissions !== null",
@@ -336,6 +331,7 @@
   "changedFields.includes(\"instagramUrl\") && agentReelLinkClosed(existing.status, can(req, \"properties.editForei…",
   "channel && !bot.toggles.channels[channel]",
   "channel === \"INSTAGRAM\" && body.token?.trim()",
+  "client instanceof PhoneOwnedError",
   "client.assignedAgentId !== req.agent!.id",
   "client.assignedAgentId !== req.agent!.id && !can(req, \"clients.viewAll\")",
   "client?.assignedAgentId === access.viewerId",
@@ -381,6 +377,7 @@
   "deal.version !== parsed.data.version",
   "decideClientCardAccess(scopeToOwnAgent(req), { ...client, acceptedAt: null }, false) === \"denied\"",
   "delivery.propertyId !== p.id || delivery.versionId !== row.id || delivery.createdById !== req.agent!.id || de…",
+  "desiredPlaces.length > MAX_DESIRED_PLACES && desiredPlaces.length > (await tx.clientDesiredPlace.count({ wher…",
   "digits.replace(/\\D/g, \"\").length < 5",
   "dispatchLikelyInProgress(p.videoHandoffDispatchStartedAt, now)",
   "dropMetaLoginState(state) === \"assets\"",
@@ -390,7 +387,6 @@
   "err instanceof ChunkedUploadError",
   "err instanceof ClientMergeOpenDealError",
   "err instanceof ClientMergeTrashedError",
-  "err instanceof ClientPurgeBlockedError",
   "err instanceof ConversationClientLinkError",
   "err instanceof DealAnnulError",
   "err instanceof DealCurrencyError",
@@ -457,7 +453,6 @@
   "lastAlertDay === today",
   "lastRequestedAt !== undefined && Date.now() - lastRequestedAt < RETRANSCRIBE_LIMIT_MS",
   "latest && narrationFactsCurrent(latest, p) && latest.status !== \"FAILED\"",
-  "latest.status === \"READY\" && narrationFactsCurrent(latest, p) && !narrationVoicePriceBlock(latest, p)",
   "latest?.approvedAt && !manager(req.agent)",
   "legacyUrl?.startsWith(\"/uploads/\")",
   "lines.length === 0 && !(opts.media ?? []).length",
@@ -474,7 +469,6 @@
   "narration.some(version => version.status === \"GENERATING\")",
   "narrationHash(current.plan) !== parsed.data.planHash",
   "narrationPlannerOpen(config, key)",
-  "narrationVoicePriceBlock(latest, p)",
   "need === \"no\" || (need === \"human\" && !staffSignalAllowed({ on: selfAnswer, kind: commentSignalKind(row.statu…",
   "needsReadReceipt(bot)",
   "needsReadReceipt(tg)",
@@ -498,6 +492,8 @@
   "ownAgentId && existing.assignedAgentId !== ownAgentId",
   "ownAgentId && ownAgentId === client.assignedAgentId && !client.acceptedAt",
   "ownAgentId && taskOwnerId !== ownAgentId",
+  "owner && (!force || owner.phone === data.phone)",
+  "ownerPhonePlan.kind === \"fixSellerPhone\" && !(await applySellerPhoneFix(tx, ownerPhonePlan, req.agent!.id, ex…",
   "pair.botReplyDelaySec !== undefined || pair.botReplyMaxWaitSec !== undefined || pair.followUpWindowStart !== …",
   "pair.liveVoicePrompt !== undefined && pair.liveVoicePrompt.trim() && pair.liveVoicePrompt.trim() !== DEFAULT_…",
   "pair.workHoursStart !== undefined || pair.workHoursEnd !== undefined || pair.alarmHoursStart !== undefined ||…",
@@ -552,7 +548,6 @@
   "rawId.startsWith(TG_PREFIX)",
   "recordCheckFailure(check.name, check.ok === false)",
   "recruitmentRecoveryHash({ text }) !== row.payloadHash",
-  "renewal === \"READY\" && latest && await narrationAwaitsHuman(propertyId, p, latest)",
   "req.agent!.id !== deal.agentId",
   "req.agent!.id !== result.deal.agentId",
   "req.agent!.role !== \"ADMIN\" && req.agent!.role !== \"DIRECTOR\" && (client.assignmentCompletedAt || client.dele…",
@@ -631,6 +626,8 @@
   "typeof rest.sharePostTelegram === \"boolean\"",
   "typeof rest.sipExtension === \"string\"",
   "typeof update?.update_id !== \"number\"",
+  "updated instanceof DesiredPlacesLimitError",
+  "updated instanceof PhoneOwnedError",
   "uploadedParts.length !== session.totalParts",
   "value.startsWith(\"••••\")",
   "verdict.startsWith(\"ask_\")",
@@ -17381,19 +17378,6 @@
      "raw": "client.assignedAgentId !== req.agent!.id && !can(req, \"clients.viewAll\")"
     },
     {
-     "t": "если есть такая запись",
-     "k": "if",
-     "a": [],
-     "c": [
-      {
-       "t": "отказ: такое уже есть: «По этому клиенту уже есть заявка — она ждёт решения руководства»",
-       "k": "do",
-       "a": [],
-       "c": []
-      }
-     ]
-    },
-    {
      "t": "если нет: получилось",
      "k": "if",
      "a": [],
@@ -18717,40 +18701,6 @@
        "k": "do",
        "a": [],
        "c": []
-      }
-     ]
-    },
-    {
-     "t": "пробует сделать",
-     "k": "try",
-     "a": [],
-     "c": [
-      {
-       "t": "все изменения разом: либо всё, либо ничего",
-       "k": "do",
-       "a": [],
-       "c": []
-      }
-     ]
-    },
-    {
-     "t": "если не получилось",
-     "k": "catch",
-     "a": [],
-     "c": [
-      {
-       "t": "если err instanceof ClientPurgeBlockedError",
-       "k": "if",
-       "a": [],
-       "c": [
-        {
-         "t": "отказ: такое уже есть",
-         "k": "do",
-         "a": [],
-         "c": []
-        }
-       ],
-       "raw": "err instanceof ClientPurgeBlockedError"
       }
      ]
     },
@@ -21061,7 +21011,7 @@
      ]
     },
     {
-     "t": "все изменения разом: либо всё, либо ничего",
+     "t": "поломка: «owned»",
      "k": "do",
      "a": [
       "меняет: клиент",
@@ -21069,6 +21019,26 @@
       "заводит: клиент желаемое place"
      ],
      "c": [
+      {
+       "t": "если есть телефон или есть extra phones количество",
+       "k": "if",
+       "a": [],
+       "c": [
+        {
+         "t": "если есть owned",
+         "k": "if",
+         "a": [],
+         "c": [
+          {
+           "t": "поломка: «owned»",
+           "k": "do",
+           "a": [],
+           "c": []
+          }
+         ]
+        }
+       ]
+      },
       {
        "t": "меняет: клиент",
        "k": "do",
@@ -21094,6 +21064,20 @@
        "k": "if",
        "a": [],
        "c": [
+        {
+         "t": "если desiredPlaces.length > MAX_DESIRED_PLACES && desiredPlaces.length > (await tx.clientDesiredPlace.count({ wher…",
+         "k": "if",
+         "a": [],
+         "c": [
+          {
+           "t": "поломка: «Мест поиска не больше …. Уберите лишние и добавьте»",
+           "k": "do",
+           "a": [],
+           "c": []
+          }
+         ],
+         "raw": "desiredPlaces.length > MAX_DESIRED_PLACES && desiredPlaces.length > (await tx.clientDesiredPlace.count({ wher…"
+        },
         {
          "t": "удаляет: клиент желаемое place",
          "k": "do",
@@ -21144,6 +21128,34 @@
        "raw": "typeof data.phone === \"string\" && data.phone !== existing.phone"
       }
      ]
+    },
+    {
+     "t": "если updated instanceof DesiredPlacesLimitError",
+     "k": "if",
+     "a": [],
+     "c": [
+      {
+       "t": "отказ: данные неверные",
+       "k": "do",
+       "a": [],
+       "c": []
+      }
+     ],
+     "raw": "updated instanceof DesiredPlacesLimitError"
+    },
+    {
+     "t": "если updated instanceof PhoneOwnedError",
+     "k": "if",
+     "a": [],
+     "c": [
+      {
+       "t": "отказ: такое уже есть",
+       "k": "do",
+       "a": [],
+       "c": []
+      }
+     ],
+     "raw": "updated instanceof PhoneOwnedError"
     },
     {
      "t": "если нет: updated",
@@ -21498,7 +21510,34 @@
        "t": "заводит: клиент",
        "k": "do",
        "a": [],
-       "c": []
+       "c": [
+        {
+         "t": "если (await findPhoneOwners([digits], { limit: 1, db: tx })).length > 0",
+         "k": "if",
+         "a": [],
+         "c": [],
+         "raw": "(await findPhoneOwners([digits], { limit: 1, db: tx })).length > 0"
+        },
+        {
+         "t": "заводит: клиент",
+         "k": "do",
+         "a": [],
+         "c": []
+        }
+       ]
+      },
+      {
+       "t": "если нет: заведён",
+       "k": "if",
+       "a": [],
+       "c": [
+        {
+         "t": "отказ: такое уже есть: «Этот номер только что записали другому клиенту. Наберите ещё раз»",
+         "k": "do",
+         "a": [],
+         "c": []
+        }
+       ]
       }
      ]
     },
@@ -22335,10 +22374,60 @@
      ]
     },
     {
-     "t": "заводит: клиент",
+     "t": "поломка: «Клиент с таким телефоном уже существует»",
      "k": "do",
+     "a": [
+      "заводит: клиент"
+     ],
+     "c": [
+      {
+       "t": "если owner && (!force || owner.phone === data.phone)",
+       "k": "if",
+       "a": [],
+       "c": [
+        {
+         "t": "поломка: «Клиент с таким телефоном уже существует»",
+         "k": "do",
+         "a": [],
+         "c": []
+        }
+       ],
+       "raw": "owner && (!force || owner.phone === data.phone)"
+      },
+      {
+       "t": "если есть owned",
+       "k": "if",
+       "a": [],
+       "c": [
+        {
+         "t": "поломка: «owned»",
+         "k": "do",
+         "a": [],
+         "c": []
+        }
+       ]
+      },
+      {
+       "t": "заводит: клиент",
+       "k": "do",
+       "a": [],
+       "c": []
+      }
+     ]
+    },
+    {
+     "t": "если client instanceof PhoneOwnedError",
+     "k": "if",
      "a": [],
-     "c": []
+     "c": [
+      {
+       "t": "отказ: такое уже есть",
+       "k": "do",
+       "a": [],
+       "c": []
+      }
+     ],
+     "raw": "client instanceof PhoneOwnedError"
     },
     {
      "t": "если нет: право «clients.assign»",
@@ -26665,7 +26754,7 @@
        "a": [],
        "c": [
         {
-         "t": "поломка: «Объект не найден»",
+         "t": "поломка: «Клиент этой сделки в Корзине — сначала восстановите карточку»",
          "k": "do",
          "a": [
           "все изменения разом: либо всё, либо ничего",
@@ -26674,6 +26763,13 @@
           "меняет: сделка"
          ],
          "c": [
+          {
+           "t": "если есть is reviving cancelled",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
           {
            "t": "если есть is completing",
            "k": "if",
@@ -41564,7 +41660,7 @@
      ]
     },
     {
-     "t": "если есть такая запись",
+     "t": "если нет: заведён (заявка)",
      "k": "if",
      "a": [],
      "c": [
@@ -41575,12 +41671,6 @@
        "c": []
       }
      ]
-    },
-    {
-     "t": "заводит: объект удалить заявка",
-     "k": "do",
-     "a": [],
-     "c": []
     },
     {
      "t": "создано",
@@ -42341,32 +42431,6 @@
      ]
     },
     {
-     "t": "если ответ — «PRICE_MISMATCH»",
-     "k": "if",
-     "a": [],
-     "c": [
-      {
-       "t": "отказ: такое уже есть",
-       "k": "do",
-       "a": [],
-       "c": []
-      }
-     ]
-    },
-    {
-     "t": "если есть заметка",
-     "k": "if",
-     "a": [],
-     "c": [
-      {
-       "t": "всё хорошо, отвечает данными",
-       "k": "do",
-       "a": [],
-       "c": []
-      }
-     ]
-    },
-    {
      "t": "всё хорошо, отвечает данными",
      "k": "do",
      "a": [],
@@ -42810,11 +42874,11 @@
      ],
      "c": [
       {
-       "t": "если !current || !narrationGenerationStuck(current)",
+       "t": "если !current || (current.status !== \"UNKNOWN\" && !(current.status === \"GENERATING\" && current.generationStartedAt…",
        "k": "if",
        "a": [],
        "c": [],
-       "raw": "!current || !narrationGenerationStuck(current)"
+       "raw": "!current || (current.status !== \"UNKNOWN\" && !(current.status === \"GENERATING\" && current.generationStartedAt…"
       },
       {
        "t": "меняет: объект narration version",
@@ -49475,11 +49539,16 @@
        "t": "поломка",
        "k": "do",
        "a": [
-        "все изменения разом: либо всё, либо ничего",
         "меняет: объект",
         "заводит: цена change"
        ],
        "c": [
+        {
+         "t": "если вид — «fixSellerPhone»",
+         "k": "if",
+         "a": [],
+         "c": []
+        },
         {
          "t": "если статус задан",
          "k": "if",
@@ -49502,10 +49571,18 @@
          "c": []
         },
         {
-         "t": "если вид — «fixSellerPhone»",
+         "t": "если ownerPhonePlan.kind === \"fixSellerPhone\" && !(await applySellerPhoneFix(tx, ownerPhonePlan, req.agent!.id, ex…",
          "k": "if",
          "a": [],
-         "c": []
+         "c": [
+          {
+           "t": "поломка",
+           "k": "do",
+           "a": [],
+           "c": []
+          }
+         ],
+         "raw": "ownerPhonePlan.kind === \"fixSellerPhone\" && !(await applySellerPhoneFix(tx, ownerPhonePlan, req.agent!.id, ex…"
         },
         {
          "t": "меняет: объект",
@@ -69076,7 +69153,22 @@
      "t": "если не получилось",
      "k": "catch",
      "a": [],
-     "c": []
+     "c": [
+      {
+       "t": "если !(err instanceof StaffPhoneLeadError)",
+       "k": "if",
+       "a": [],
+       "c": [
+        {
+         "t": "запись в журнал ошибок",
+         "k": "do",
+         "a": [],
+         "c": []
+        }
+       ],
+       "raw": "!(err instanceof StaffPhoneLeadError)"
+      }
+     ]
     },
     {
      "t": "ответ (код зависит от условия)",
@@ -89226,138 +89318,6 @@
    ]
   },
   {
-   "kind": "clipVoicePriceAlarmJob",
-   "tree": [
-    {
-     "t": "если !p || p.deletedAt || (NARRATION_CLOSED_STATUSES as readonly string[]).includes(p.status)",
-     "k": "if",
-     "a": [],
-     "c": [],
-     "raw": "!p || p.deletedAt || (NARRATION_CLOSED_STATUSES as readonly string[]).includes(p.status)"
-    },
-    {
-     "t": "внутри этого шага",
-     "k": "do",
-     "a": [],
-     "c": [
-      {
-       "t": "если нет: p или (есть narration off и нет: видео master narration version)",
-       "k": "if",
-       "a": [],
-       "c": []
-      },
-      {
-       "t": "если !voice || !narrationVoicePriceBlock(voice, p)",
-       "k": "if",
-       "a": [],
-       "c": [],
-       "raw": "!voice || !narrationVoicePriceBlock(voice, p)"
-      }
-     ]
-    },
-    {
-     "t": "если нет: проблема",
-     "k": "if",
-     "a": [],
-     "c": []
-    },
-    {
-     "t": "внутри этого шага",
-     "k": "do",
-     "a": [],
-     "c": [
-      {
-       "t": "если нет: p или есть удалён at или есть narration off или нет: latest",
-       "k": "if",
-       "a": [],
-       "c": []
-      },
-      {
-       "t": "если await unresolvedNarration(propertyId, now) === \"STUCK\"",
-       "k": "if",
-       "a": [],
-       "c": [],
-       "raw": "await unresolvedNarration(propertyId, now) === \"STUCK\""
-      },
-      {
-       "t": "если latest.status === \"READY\" && narrationFactsCurrent(latest, p) && !narrationVoicePriceBlock(latest, p)",
-       "k": "if",
-       "a": [],
-       "c": [],
-       "raw": "latest.status === \"READY\" && narrationFactsCurrent(latest, p) && !narrationVoicePriceBlock(latest, p)"
-      },
-      {
-       "t": "если !narrationPlannerOpen(config, key) || (NARRATION_CLOSED_STATUSES as readonly string[]).includes(p.status)",
-       "k": "if",
-       "a": [],
-       "c": [],
-       "raw": "!narrationPlannerOpen(config, key) || (NARRATION_CLOSED_STATUSES as readonly string[]).includes(p.status)"
-      },
-      {
-       "t": "если !narrationFactsCurrent(latest, p)",
-       "k": "if",
-       "a": [],
-       "c": [],
-       "raw": "!narrationFactsCurrent(latest, p)"
-      },
-      {
-       "t": "если narrationVoicePriceBlock(latest, p)",
-       "k": "if",
-       "a": [],
-       "c": [],
-       "raw": "narrationVoicePriceBlock(latest, p)"
-      }
-     ]
-    },
-    {
-     "t": "если renewal === \"READY\" && latest && await narrationAwaitsHuman(propertyId, p, latest)",
-     "k": "if",
-     "a": [],
-     "c": [],
-     "raw": "renewal === \"READY\" && latest && await narrationAwaitsHuman(propertyId, p, latest)"
-    },
-    {
-     "t": "если (renewal === \"PREPARING\" || renewal === \"READY\") && (context?.attempt ?? 1) < CLIP_VOICE_PRICE_ALARM_MAX_ATTE…",
-     "k": "if",
-     "a": [],
-     "c": [
-      {
-       "t": "поломка: «Новая озвучка ещё собирается»",
-       "k": "do",
-       "a": [],
-       "c": []
-      }
-     ],
-     "raw": "(renewal === \"PREPARING\" || renewal === \"READY\") && (context?.attempt ?? 1) < CLIP_VOICE_PRICE_ALARM_MAX_ATTE…"
-    },
-    {
-     "t": "внутри этого шага",
-     "k": "do",
-     "a": [],
-     "c": [
-      {
-       "t": "запись в журнал ошибок",
-       "k": "do",
-       "a": [],
-       "c": []
-      },
-      {
-       "t": "если нет: recipients количество",
-       "k": "if",
-       "a": [],
-       "c": []
-      },
-      {
-       "t": "push-уведомление",
-       "k": "do",
-       "a": [],
-       "c": []
-      }
-     ]
-    }
-   ]
-  },
-  {
    "kind": "conversationDossierJob",
    "tree": [
     {
@@ -96108,26 +96068,6 @@
        "t": "если вид (владелец) — «property»",
        "k": "if",
        "a": [],
-       "c": [
-        {
-         "t": "если есть проблема",
-         "k": "if",
-         "a": [],
-         "c": [
-          {
-           "t": "запись в журнал ошибок",
-           "k": "do",
-           "a": [],
-           "c": []
-          }
-         ]
-        }
-       ]
-      },
-      {
-       "t": "если вид (владелец) — «property»",
-       "k": "if",
-       "a": [],
        "c": []
       },
       {
@@ -96959,13 +96899,6 @@
      "a": [],
      "c": [],
      "raw": "await blockDuplicateFinalBeforePublish(property.id, property.shortId, diskPath)"
-    },
-    {
-     "t": "если await blockWrongVoicePriceBeforePublish(property.id, property.shortId)",
-     "k": "if",
-     "a": [],
-     "c": [],
-     "raw": "await blockWrongVoicePriceBeforePublish(property.id, property.shortId)"
     },
     {
      "t": "запись в журнал ошибок",

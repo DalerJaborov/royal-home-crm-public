@@ -1,7 +1,7 @@
 import type { Request } from "express";
 import { can } from "../auth/middleware.js";
 import { prisma } from "../db.js";
-import { PHONE_TAIL_LEN, phoneTail } from "./clientPhones.js";
+import { clientPhoneTailsMatch, PHONE_TAIL_LEN, phoneTail } from "./clientPhones.js";
 
 /**
  * НОМЕР С ПЛОЩАДКИ, КОТОРЫЙ УЖЕ ЕСТЬ В НАШЕЙ БАЗЕ (владелец 18.11.2026).
@@ -34,21 +34,12 @@ export async function crmContactTails(phones: Iterable<string | null | undefined
   if (tails.length === 0) return new Set();
   // ОДИН ПРОХОД ПО ТАБЛИЦАМ (ревью 18.11.2026): прежний вид «EXISTS на каждый хвост»
   // гонял полный разбор Client и Property столько раз, сколько номеров в ответе (до 20
-  // на карточку объекта). Теперь каждая колонка разбирается один раз и сверяется с
-  // массивом хвостов через = ANY; Property (сотни строк) — склейка по LIKE.
+  // на карточку объекта). Клиенты — по индексу номеров (26.12.2026, clientPhoneTailsMatch);
+  // Property (сотни строк) — склейка по LIKE.
   const rows = await prisma.$queryRaw<Array<{ tail: string }>>`
-    SELECT right(regexp_replace(c."phone", '[^0-9]', '', 'g'), ${PHONE_TAIL_LEN}::int) AS "tail"
-      FROM "Client" c
-      WHERE right(regexp_replace(c."phone", '[^0-9]', '', 'g'), ${PHONE_TAIL_LEN}::int) = ANY(${tails}::text[])
-    UNION
-    SELECT right(regexp_replace(c."whatsappPhone", '[^0-9]', '', 'g'), ${PHONE_TAIL_LEN}::int)
-      FROM "Client" c
-      WHERE c."whatsappPhone" IS NOT NULL
-        AND right(regexp_replace(c."whatsappPhone", '[^0-9]', '', 'g'), ${PHONE_TAIL_LEN}::int) = ANY(${tails}::text[])
-    UNION
-    SELECT right(regexp_replace(x, '[^0-9]', '', 'g'), ${PHONE_TAIL_LEN}::int)
-      FROM "Client" c, unnest(coalesce(c."extraPhones", ARRAY[]::text[])) AS x
-      WHERE right(regexp_replace(x, '[^0-9]', '', 'g'), ${PHONE_TAIL_LEN}::int) = ANY(${tails}::text[])
+    SELECT x AS "tail"
+      FROM "Client" c, unnest(client_phone_tails(c."phone", c."whatsappPhone", c."extraPhones")) AS x
+      WHERE ${clientPhoneTailsMatch(tails, "c")} AND x = ANY(${tails}::text[])
     UNION
     SELECT t
       FROM unnest(${tails}::text[]) AS t

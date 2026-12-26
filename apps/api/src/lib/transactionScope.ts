@@ -34,6 +34,16 @@ export function openScope(): TxScope | undefined {
   return scope?.open ? scope : undefined;
 }
 
+/**
+ * Чем читать базу отсюда: внутри открытой транзакции — её же соединением, иначе переданным клиентом (26.12.2026).
+ * Чтение вторым соединением из транзакции запирает пул: все соединения ждут замок, а тот, кто его держит, ждёт
+ * свободного соединения. Общим помощникам, которых зовут и так и так, читать базу через эту функцию.
+ */
+export function openTx<T>(fallback: T): T {
+  const scope = openScope();
+  return scope ? (scope.tx as T) : fallback;
+}
+
 /** Read-only evidence of the actual active interactive callback in this async
  * context. Extended tx clients may inherit $transaction; object shape cannot
  * distinguish them from the root. No registration/permission API is exposed. */

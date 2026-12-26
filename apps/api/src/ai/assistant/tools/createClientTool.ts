@@ -6,7 +6,7 @@ import { Prisma } from "../../../generated/prisma/client.js";
 import { AssistantActionError, type AssistantActionExecutor } from "../../../lib/assistantActions.js";
 import { maskClientPhone, phoneSafeText } from "../../../lib/clientPhone.js";
 import { fullPhoneIdentity } from "../../../lib/clientPhoneFacts.js";
-import { findPhoneOwners, phoneTail } from "../../../lib/clientPhones.js";
+import { findPhoneOwners, lockClientPhones } from "../../../lib/clientPhones.js";
 import { findFuzzyDuplicateCandidate } from "../../../lib/duplicateReview.js";
 import { findStaffPhone } from "../../../lib/staffPhoneGuard.js";
 import { SELF_CREATED_ASSIGN_REASON } from "../../../services/leads/firstCall.js";
@@ -68,6 +68,8 @@ const executor: AssistantActionExecutor<Args> = {
     }
     return { ...parsed.data, phone: `+${fullPhoneIdentity(phone)}` };
   },
+  // Номер ждёт того же, что withClientPhones: объединение карточек держит строку клиента до 30 секунд (26.12.2026).
+  transactionTimeoutMs: 30_000,
   async authorize(_args, actionActor, action) {
     const { actor } = await loadToolActor(actionActor, prisma);
     if (action.status !== "EXECUTED") return;
@@ -110,8 +112,7 @@ const executor: AssistantActionExecutor<Args> = {
     const { actor, agentName } = await loadToolActor(actionActor, tx);
     try {
       // Serialize equivalent phone formats and align with conversation phone capture.
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`client-phone:${fullPhoneIdentity(args.phone)}`}))`;
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`client-phone-tail:${phoneTail(args.phone)}`}))`;
+      await lockClientPhones(tx, [args.phone]);
       await checkNewClient(args, tx);
       const now = new Date();
       const created = await tx.client.create({

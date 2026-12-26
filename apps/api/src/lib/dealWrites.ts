@@ -935,6 +935,12 @@ export async function updateDealFor(
     // освобождаем после коммита, как в POST.
     let revivedReservedProperty = false;
     const updated = await prisma.$transaction(async (tx) => {
+      // Возврат отменённой сделки — под тем же замком карточки, что новая сделка и удаление клиента (26.12.2026):
+      // проверка Корзины выше шла без замка, и карточку успевали удалить вместе с ожившей сделкой.
+      if (isRevivingCancelled) {
+        const [card] = await tx.$queryRaw<{ deletedAt: Date | null }[]>`SELECT "deletedAt" FROM "Client" WHERE id = ${existing.clientId} FOR UPDATE`;
+        if (!card || card.deletedAt) throw new DealConflictError("Клиент этой сделки в Корзине — сначала восстановите карточку");
+      }
       if (isCompleting) {
         const property = await tx.property.findUnique({ where: { id: existing.propertyId } });
         if (!property) throw new DealConflictError("Объект не найден");

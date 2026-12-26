@@ -1,4 +1,4 @@
-import { prisma } from "../db.js";
+import { prisma, type TxClient } from "../db.js";
 import { closeClientSatellites } from "./clientSatellites.js";
 import { logSystemError } from "./systemError.js";
 import { publishClientUpdated } from "./livePublish.js";
@@ -60,7 +60,7 @@ export interface TrashClientOptions {
  */
 export async function trashBlocker(
   clientId: string,
-  db: { deal: typeof prisma.deal; property: typeof prisma.property } = prisma
+  db: Pick<TxClient, "deal" | "property"> = prisma
 ): Promise<{ status: 409; error: string } | null> {
   const openDeal = await db.deal.findFirst({
     where: { clientId, stage: { not: "CANCELLED" } },
@@ -115,21 +115,30 @@ export async function trashClient(
   const client = await prisma.client.findUnique({ where: { id: clientId } });
   if (!client || client.deletedAt) return { ok: false, status: 404, error: "Клиент не найден" };
 
-  const blocker = await trashBlocker(client.id);
-  if (blocker) return { ok: false, ...blocker };
-
-  const updated = await prisma.client.updateMany({
-    where: { id: client.id, deletedAt: null, assignedAgentId: client.assignedAgentId, ...options.guardWhere },
-    data: {
-      deletedAt: new Date(),
-      deletedById: byAgentId,
-      // Реактивация к прежнему агенту (разбор 31.08.2026, п.12): кто вёл
-      // карточку последним, пока не потёрлось при уходе в Корзину —
-      // читает intake.ts, когда клиент напишет снова.
-      ...(client.assignedAgentId ? { lastAgentId: client.assignedAgentId } : {}),
-    },
+  /**
+   * ПРОВЕРКА И УДАЛЕНИЕ — ПОД ОДНИМ ЗАМКОМ КАРТОЧКИ (26.12.2026). Сделку заводят под тем же замком строки клиента
+   * (lib/dealWrites.ts). Раньше проверка сделок шла до записи и без замка: сделка, заведённая между ними, пропадала с
+   * доски вместе с карточкой, а объект оставался в резерве. Теперь либо сделка успела раньше и удаление отказывает,
+   * либо сделка ждёт нас и видит карточку в Корзине. То же с объектом продавца (routes/properties/crud.ts).
+   */
+  const refused = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "Client" WHERE "id" = ${client.id} FOR UPDATE`;
+    const blocker = await trashBlocker(client.id, tx);
+    if (blocker) return blocker;
+    const updated = await tx.client.updateMany({
+      where: { id: client.id, deletedAt: null, assignedAgentId: client.assignedAgentId, ...options.guardWhere },
+      data: {
+        deletedAt: new Date(),
+        deletedById: byAgentId,
+        // Реактивация к прежнему агенту (разбор 31.08.2026, п.12): кто вёл
+        // карточку последним, пока не потёрлось при уходе в Корзину —
+        // читает intake.ts, когда клиент напишет снова.
+        ...(client.assignedAgentId ? { lastAgentId: client.assignedAgentId } : {}),
+      },
+    });
+    return updated.count === 1 ? null : { status: 409 as const, error: "Карточка изменилась — обновите её перед удалением" };
   });
-  if (updated.count !== 1) return { ok: false, status: 409, error: "Карточка изменилась — обновите её перед удалением" };
+  if (refused) return { ok: false, ...refused };
 
   /**
    * ПРОВЕРКИ ДУБЛЯ К ЭТОЙ КАРТОЧКЕ ИСТЕКАЮТ СЕЙЧАС (B2 глубокой проверки 02.10.2026).

@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **835**. Развилок в самих путях: **2704**; вместе с задачами по расписанию и фоновыми заданиями — **4911**. Модулей: **93**.
+Путей: **835**. Развилок в самих путях: **2714**; вместе с задачами по расписанию и фоновыми заданиями — **4904**. Модулей: **93**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -2844,11 +2844,6 @@
 - если client.assignedAgentId !== req.agent!.id && !can(req, "clients.viewAll")
   - return res.status(403).json({ error: "Заявку заводит агент, который ведёт карточку" });
     · ответ 403 — «Заявку заводит агент, который ведёт карточку»
-- const existing = await prisma.clientDeleteRequest.findFirst({ where: { clientId: client.id, status: "PENDING"…
-  · читает в базе: clientDeleteRequest
-- если existing
-  - return res.status(409).json({ error: "По этому клиенту уже есть заявка — она ждёт решения руководства" });
-    · ответ 409 — «По этому клиенту уже есть заявка — она ждёт решения руководства»
 - const filed = await fileClientDeleteRequest({ clientId: client.id, requestedById: req.agent!.id, reason: pars…
   · зовёт fileClientDeleteRequest()
 - если !filed.ok
@@ -3306,17 +3301,6 @@
 - если !client || !client.deletedAt
   - return res.status(404).json({ error: "Клиент не найден в корзине" });
     · ответ 404 — «Клиент не найден в корзине»
-- пробует
-  - await prisma.$transaction((tx)
-    · всё внутри — одной транзакцией
-- если сорвалось
-  - если err instanceof ClientPurgeBlockedError
-    - return res.status(409).json({ error: err.message });
-      · ответ 409
-  - throw err;
-    · пробрасывает ошибку дальше
-- await cancelClientCallbackRequests(client.id).catch(()
-  · зовёт cancelClientCallbackRequests()
 - const purged = await prisma.$transaction(async (tx)
   · пробрасывает ошибку дальше
   · всё внутри — одной транзакцией
@@ -3325,8 +3309,10 @@
   · удаляет в базе: dealReview
   · удаляет в базе: deal
   · удаляет в базе: client
-  - const dealIds = await assertClientPurgeable(tx, client.id);
+  - const dealIds = await assertClientPurgeable(tx, client);
     · зовёт assertClientPurgeable()
+  - await cancelClientCallbackRequests(client.id, tx);
+    · зовёт cancelClientCallbackRequests()
   - const files = await listDealDocumentFileNames(dealIds, tx);
     · зовёт listDealDocumentFileNames()
   - await tx.$executeRaw`UPDATE "BotConversation" SET "clientId"=NULL, "leadDraft"=(CASE WHEN jsonb_typeof("leadD…
@@ -4146,13 +4132,19 @@
 - если staffError
   - return res.status(409).json({ error: staffError, code: STAFF_PHONE_ERROR_CODE });
     · ответ 409
-- const updated = await prisma.$transaction(async (tx)
-  · пробрасывает ошибку дальше
-  · всё внутри — одной транзакцией
+- const updated = await withClientPhones([data.phone, ...(data.extraPhones ?? [])], async (tx)
+  · ошибка PhoneOwnedError — «owned»
   · меняет в базе: client
+  · считает в базе: clientDesiredPlace
   · удаляет в базе: clientDesiredPlace
   · создаёт в базе: clientDesiredPlace
   · читает в базе: client
+  - если data.phone || data.extraPhones?.length
+    - const owned = await phoneOwnershipError(req, data, existing.id, tx);
+      · зовёт phoneOwnershipError()
+    - если owned
+      - throw new PhoneOwnedError(owned);
+        · ошибка PhoneOwnedError — «owned»
   - const claimed = await tx.client.update({ where: { id: existing.id, deletedAt: null }, data: { ...data, update…
     · пробрасывает ошибку дальше
     · меняет в базе: client
@@ -4165,6 +4157,9 @@
     - return null;
       · дословно из кода
   - если desiredPlaces !== undefined
+    - если desiredPlaces.length > MAX_DESIRED_PLACES && desiredPlaces.length > (await tx.clientDesiredPlace.count({ wher…
+      - throw new DesiredPlacesLimitError(`Мест поиска не больше ${MAX_DESIRED_PLACES}. Уберите лишние и добавьте нов…
+        · ошибка DesiredPlacesLimitError — «Мест поиска не больше ${MAX_DESIRED_PLACES}. Уберите лишние и добавьте»
     - await tx.clientDesiredPlace.deleteMany({ where: { clientId: existing.id } });
       · удаляет в базе: clientDesiredPlace
     - если desiredPlaces.length
@@ -4184,6 +4179,12 @@
       · зовёт followSellerPhoneChange()
   - return tx.client.findUniqueOrThrow({ where: { id: existing.id }, include: { desiredPlaces: { orderBy: { creat…
     · читает в базе: client
+- если updated instanceof DesiredPlacesLimitError
+  - return res.status(400).json({ error: updated.message });
+    · ответ 400
+- если updated instanceof PhoneOwnedError
+  - return res.status(409).json({ error: updated.message });
+    · ответ 409
 - если !updated
   - return res.status(409).json(conflict);
     · ответ 409
@@ -4294,8 +4295,16 @@
   - если staffMatch
     - return res.status(409).json({ error: staffPhoneError(staffMatch), code: STAFF_PHONE_ERROR_CODE });
       · ответ 409
-  - client = await prisma.client.create({ data: { fullName: `Исходящий ***${digits.replace(/\D/g, "").slice(-2)}`…
+  - const created = await withClientPhones([digits], async (tx)
     · создаёт в базе: client
+    - если (await findPhoneOwners([digits], { limit: 1, db: tx })).length > 0
+      - return null;
+        · дословно из кода
+    - return tx.client.create({ data: { fullName: `Исходящий ***${digits.replace(/\D/g, "").slice(-2)}`, phone: dig…
+      · создаёт в базе: client
+  - если !created
+    - return res.status(409).json({ error: "Этот номер только что записали другому клиенту. Наберите ещё раз" });
+      · ответ 409 — «Этот номер только что записали другому клиенту. Наберите ещё раз»
 - const result = await originateCallToClient(req.agent!.id, client, { archiveReview });
   · команда телефонии
 - если archiveReview && (result.ok || result.status === 502)
@@ -4626,8 +4635,24 @@
     - если fuzzyClient
       - return res.status(200).json({ warning: `Похожее имя и похожий номер уже есть в базе — карточка «${hint.fullNa…
         · ответ 200
-- const client = await prisma.client.create({ data: { ...data, assignedAt: new Date(), ...(data.kind === "BUYER…
+- const client = await withClientPhones([data.phone, ...(data.extraPhones ?? [])], async (tx)
+  · ошибка PhoneOwnedError — «Клиент с таким телефоном уже существует»
   · создаёт в базе: client
+  - const [owner] = await findPhoneOwners([data.phone], { limit: 1, db: tx });
+    · зовёт findPhoneOwners()
+  - если owner && (!force || owner.phone === data.phone)
+    - throw new PhoneOwnedError("Клиент с таким телефоном уже существует");
+      · ошибка PhoneOwnedError — «Клиент с таким телефоном уже существует»
+  - const owned = await phoneOwnershipError(req, data, undefined, tx);
+    · зовёт phoneOwnershipError()
+  - если owned
+    - throw new PhoneOwnedError(owned);
+      · ошибка PhoneOwnedError — «owned»
+  - return tx.client.create({ data: { ...data, assignedAt: new Date(), ...(data.kind === "BUYER" ? { requirements…
+    · создаёт в базе: client
+- если client instanceof PhoneOwnedError
+  - return res.status(409).json({ error: client.message });
+    · ответ 409
 - если !can(req, "clients.assign")
   - assignedAgentId = creator.id;
     · дословно из кода
@@ -6249,14 +6274,21 @@
       · дословно из кода
   - пробует
     - const updated = await prisma.$transaction(async (tx)
-      · ошибка DealConflictError — «Объект не найден»
+      · ошибка DealConflictError — «Клиент этой сделки в Корзине — сначала восстановите карточку»
       · всё внутри — одной транзакцией
+      · обращается к базе своим SQL
       · читает в базе: property
       · меняет в базе: property
       · меняет в базе: client
       · считает в базе: deal
       · читает в базе: deal
       · меняет в базе: deal
+      - если isRevivingCancelled
+        - const [card] = await tx.$queryRaw<{ deletedAt: Date | null }[]>`SELECT "deletedAt" FROM "Client" WHERE id = $…
+          · обращается к базе своим SQL
+        - если !card || card.deletedAt
+          - throw new DealConflictError("Клиент этой сделки в Корзине — сначала восстановите карточку");
+            · ошибка DealConflictError — «Клиент этой сделки в Корзине — сначала восстановите карточку»
       - если isCompleting
         - const property = await tx.property.findUnique({ where: { id: existing.propertyId } });
           · читает в базе: property
@@ -11273,13 +11305,11 @@
 - если !canManageProperty(req, property)
   - return res.status(403).json({ error: "Заявку заводит агент, который ведёт этот объект" });
     · ответ 403 — «Заявку заводит агент, который ведёт этот объект»
-- const existing = await prisma.propertyDeleteRequest.findFirst({ where: { propertyId: property.id, status: "PE…
-  · читает в базе: propertyDeleteRequest
-- если existing
-  - return res.status(409).json({ error: "По этому объекту уже есть заявка — она ждёт решения руководства" });
+- const request = await createPropertyDeleteRequest({ propertyId: property.id, requestedById: req.agent!.id, re…
+  · зовёт createPropertyDeleteRequest()
+- если !request.created
+  - return request.reason === "pending" ? res.status(409).json({ error: "По этому объекту уже есть заявка — она ж…
     · ответ 409 — «По этому объекту уже есть заявка — она ждёт решения руководства»
-- const request = await prisma.propertyDeleteRequest.create({ data: { propertyId: property.id, requestedById: r…
-  · создаёт в базе: propertyDeleteRequest
 - logAudit(req, "DELETE_REQUEST", "Property", property.id, { requestId: request.id, reason: parsed.data.reason,…
   · зовёт logAudit()
 - const author = await prisma.agent.findUnique({ where: { id: req.agent!.id }, select: { fullName: true } });
@@ -11536,18 +11566,10 @@
 - если outcome === "PRICE_NOT_IN_TJS"
   - return res.status(409).json({ error: NARRATION_PRICE_NOT_IN_TJS_APPROVE_TEXT });
     · ответ 409
-- если outcome === "PRICE_MISMATCH"
-  - return res.status(409).json({ error: NARRATION_PRICE_MISMATCH_APPROVE_TEXT });
-    · ответ 409
 - const delivery = outcome === "AUDIO_APPROVED" ? await afterNarrationApproved(p.id, versionId.data) : undefine…
   · зовёт afterNarrationApproved()
 - const publishAt = delivery === "CRM_REMIX" ? await estimateNarrationPublishAt(p.id).catch(()
   · зовёт estimateNarrationPublishAt()
-- const forecast = delivery === "CRM_REMIX" || delivery === "NOT_RELEASED" ? await narrationForecast(p.id).catc…
-  · зовёт narrationForecast()
-- если note
-  - return res.json({ ok: true, delivery, note });
-    · ответ 200
 - res.json({ ok: true, ...(delivery ? { delivery } : {}), ...(publishAt ? { publishAt: publishAt.toISOString() …
   · ответ 200
 
@@ -11690,7 +11712,7 @@
     · обращается к базе своим SQL
   - const current = await tx.propertyNarrationVersion.findFirst({ where: { id: id.data, propertyId, revision: par…
     · читает в базе: propertyNarrationVersion
-  - если !current || !narrationGenerationStuck(current)
+  - если !current || (current.status !== "UNKNOWN" && !(current.status === "GENERATING" && current.generationStartedAt…
     - return false;
       · дословно из кода
   - const result = await tx.propertyNarrationVersion.updateMany({ where: { id: id.data, propertyId, revision: par…
@@ -11921,8 +11943,6 @@
   · читает в базе: smsMessage
 - const latestAwaitsHuman = versions[0] ? await narrationAwaitsHuman(p.id, p, versions[0]) : false;
   · зовёт narrationAwaitsHuman()
-- const forecast = versions[0] && await clipCountsAsPublished(p.id, p) ? await narrationForecast(p.id).catch(()
-  · зовёт clipCountsAsPublished()
 - const latestAudioSec = versions[0]?.status === "READY" && versions[0].storageKey && versions[0].audioSec == n…
   · зовёт narrationAudioSec()
 - res.json({ versions: versions.map((v)
@@ -11959,7 +11979,7 @@
     - return res.status(409).json({ error: "Текст и голос такие же, как в текущей озвучке." });
       · ответ 409 — «Текст и голос такие же, как в текущей озвучке.»
   - если outcome.status !== "QUEUED"
-    - return res.status(409).json({ error: outcome.status === "BUSY" ? (outcome.stuck ? NARRATION_STUCK_TEXT : NARR…
+    - return res.status(409).json({ error: outcome.status === "BUSY" ? "Предыдущая озвучка ещё готовится. Попробуйт…
       · ответ 409
   - const adopted = listenId && !outcome.coalesced ? await adoptListenedNarration({ propertyId: p.id, versionId: …
     · зовёт adoptListenedNarration()
@@ -11967,9 +11987,7 @@
     · ответ 201
 - const facts = narrationFacts(p, config.liveWords === true);
   · зовёт narrationFacts()
-- const priced = withNarrationRate(facts, await narrationRate());
-  · зовёт withNarrationRate()
-- const error = narrationScriptError(script, priced);
+- const error = narrationScriptError(script);
   · зовёт narrationScriptError()
 - если error
   - return res.status(400).json({ error });
@@ -14012,13 +14030,15 @@
 - const seo = await seoFieldsForUpdate(existing, data, effDistrict?.name, changedFields);
   · зовёт seoFieldsForUpdate()
 - пробует
-  - ({ updated, priceBefore, priceDelivery } = await prisma.$transaction(async (tx)
+  - ({ updated, priceBefore, priceDelivery } = await withClientPhones(ownerPhonePlan.kind === "fixSellerPhone" ? …
     · ошибка PropertyConflictError
-    · всё внутри — одной транзакцией
     · обращается к базе своим SQL
     · читает в базе: property
     · меняет в базе: property
     · создаёт в базе: priceChange
+    - если ownerPhonePlan.kind === "fixSellerPhone"
+      - await tx.$queryRaw`SELECT "id" FROM "Client" WHERE "id" = ${ownerPhonePlan.clientId} FOR UPDATE`;
+        · обращается к базе своим SQL
     - если data.status !== undefined
       - если !await statusStillAllowed(tx, { id: existing.id, status: existing.status }, data.status, can(req, "properties…
         - throw new PropertyConflictError();
@@ -14028,9 +14048,9 @@
         · обращается к базе своим SQL
     - const before = writesPrice ? await tx.property.findUniqueOrThrow({ where: { id: existing.id } }) : existing;
       · читает в базе: property
-    - если ownerPhonePlan.kind === "fixSellerPhone"
-      - await applySellerPhoneFix(tx, ownerPhonePlan, req.agent!.id, existing.shortId);
-        · зовёт applySellerPhoneFix()
+    - если ownerPhonePlan.kind === "fixSellerPhone" && !(await applySellerPhoneFix(tx, ownerPhonePlan, req.agent!.id, ex…
+      - throw new PropertyConflictError();
+        · ошибка PropertyConflictError
     - const result = await tx.property.updateMany({ where: clientVersion !== undefined ? { id: req.params.id, versi…
       · меняет в базе: property
     - если clientVersion !== undefined && result.count === 0
@@ -14094,10 +14114,8 @@
 - если addressChanged && !hasManualCoords && updated.address
   - geocodeInBackground(updated.id);
     · зовёт geocodeInBackground()
-- const effects = await runPostUpdateEffects({ existing: priceBefore, updated, changedFields, priceActuallyChan…
+- await runPostUpdateEffects({ existing: priceBefore, updated, changedFields, priceActuallyChanged: priceDelive…
   · зовёт runPostUpdateEffects()
-- const priceNote = priceDelivery ? { priceChangeNote: priceChangeText(stagedPriceDelivery(updated.publishedCha…
-  · зовёт priceChangeText()
 - const registryError = registryChoice.data.registry ? registryChoiceError(await applyRegistryChoice(updated.id…
   · зовёт registryChoiceError()
 - если !registryChoice.data.registry
@@ -14118,9 +14136,9 @@
 - publishPropertyUpdated({ propertyId: updated.id, agentId: updated.assignedAgentId, stage: updated.status, act…
   · зовёт publishPropertyUpdated()
 - если registryError
-  - return res.status(207).json({ ...presentProperty(updated, req), ...priceNote, registryError });
+  - return res.status(207).json({ ...presentProperty(updated, req), registryError });
     · ответ 207
-- res.json({ ...presentProperty(updated, req), ...priceNote });
+- res.json(presentProperty(updated, req));
   · ответ 200
 
 ### POST /api/v1/properties/bulk-sync
@@ -20833,6 +20851,9 @@
 - если сорвалось
   - await releaseProcessedMessage(WEBSITE_LEAD_CHANNEL, leadDeliveryKey);
     · зовёт releaseProcessedMessage()
+  - если !(err instanceof StaffPhoneLeadError)
+    - void logSystemError("api", `Заявка с сайта от ${maskClientPhone(phone)} не принята: ${err instanceof Error ? …
+      · запись в журнал ошибок
   - throw err;
     · пробрасывает ошибку дальше
 - await markProcessedMessageComplete(WEBSITE_LEAD_CHANNEL, leadDeliveryKey);
@@ -23977,15 +23998,6 @@
           - await prisma.pendingInstagramContainer.update({ where: { id: row.id }, data: { status: "CANCELLED", resolvedA…
             · меняет в базе: pendingInstagramContainer
           - void logSystemError("meta", `Instagram (объект ${row.propertyId}): отложенный контейнер отменён — ${statusBlo…
-            · запись в журнал ошибок
-          - continue;
-            · переходит к следующему
-        - const voicePrice = row.kind === "REEL" || (row.storyKind ?? "VIDEO") === "VIDEO" ? await clipVoicePriceProble…
-          · зовёт clipVoicePriceProblem()
-        - если voicePrice
-          - await prisma.pendingInstagramContainer.update({ where: { id: row.id }, data: { status: "CANCELLED", resolvedA…
-            · меняет в базе: pendingInstagramContainer
-          - void logSystemError("meta", `Instagram (объект ${row.propertyId}): отложенный ролик отменён — ${voicePrice}`);
             · запись в журнал ошибок
           - continue;
             · переходит к следующему
@@ -31246,78 +31258,6 @@
         - console.error(`[systemError] ${source}: ${String(message).slice(0, 1000)} (запись в журнал не удалась: ${err …
           · пишет строку в журнал сервера
 
-### clipVoicePriceAlarmJob
-
-`apps/api/src/jobs/clipVoicePriceAlarm.ts`
-
-- const p = await prisma.property.findUnique({ where: { id: propertyId }, include: { narrationVersions: { order…
-  · читает в базе: property
-- если !p || p.deletedAt || (NARRATION_CLOSED_STATUSES as readonly string[]).includes(p.status)
-  - return;
-    · дальше не идёт, ничего не меняя
-- const problem = await clipVoicePriceProblem(propertyId);
-  · зовёт clipVoicePriceProblem()
-  - const p = await prisma.property.findUnique({ where: { id: propertyId }, select: { id: true, price: true, curr…
-    · читает в базе: property
-  - если !p || (p.narrationOff && !p.videoMasterNarrationVersionId)
-    - return null;
-      · дословно из кода
-  - const voice = await clipVoiceVersion(p);
-    · зовёт clipVoiceVersion()
-  - если !voice || !narrationVoicePriceBlock(voice, p)
-    - return null;
-      · дословно из кода
-  - const price = narrationVersionPrice(voice, p);
-    · зовёт narrationVersionPrice()
-- если !problem
-  - return;
-    · дальше не идёт, ничего не меняя
-- const renewal = await narrationRenewal(propertyId);
-  · зовёт narrationRenewal()
-  - const p = await prisma.property.findUnique({ where: { id: propertyId }, include: { district: true, narrationV…
-    · читает в базе: property
-  - если !p || p.deletedAt || p.narrationOff || !latest
-    - return "NONE";
-      · дословно из кода
-  - если await unresolvedNarration(propertyId, now) === "STUCK"
-    - return "STUCK";
-      · дословно из кода
-  - если latest.status === "READY" && narrationFactsCurrent(latest, p) && !narrationVoicePriceBlock(latest, p)
-    - return "READY";
-      · дословно из кода
-  - const { config, key } = await loadNarrationConfiguration({ clones: "all" });
-    · зовёт loadNarrationConfiguration()
-  - если !narrationPlannerOpen(config, key) || (NARRATION_CLOSED_STATUSES as readonly string[]).includes(p.status)
-    - return "NONE";
-      · дословно из кода
-  - если !narrationFactsCurrent(latest, p)
-    - return now.getTime() - p.updatedAt.getTime() < 3 * DAY_MS ? "PREPARING" : "NONE";
-      · дословно из кода
-  - если narrationVoicePriceBlock(latest, p)
-    - return "NONE";
-      · дословно из кода
-- если renewal === "READY" && latest && await narrationAwaitsHuman(propertyId, p, latest)
-  - return;
-    · дальше не идёт, ничего не меняя
-- если (renewal === "PREPARING" || renewal === "READY") && (context?.attempt ?? 1) < CLIP_VOICE_PRICE_ALARM_MAX_ATTE…
-  - throw new Error("Новая озвучка ещё собирается");
-    · ошибка Error — «Новая озвучка ещё собирается»
-- await notifyWrongVoicePrice(propertyId, p.shortId, problem, renewal);
-  · зовёт notifyWrongVoicePrice()
-  - void logSystemError("video-handoff", `Публикация остановлена: объект №${shortId}, ${problem}`, { dedupKey: `c…
-    · запись в журнал ошибок
-  - const p = await prisma.property.findUnique({ where: { id: propertyId }, select: { assignedAgentId: true, inta…
-    · читает в базе: property
-  - const staff = await prisma.agent.findMany({ where: { role: { in: ["MARKETING", "DIRECTOR", "ADMIN"] }, isActi…
-    · читает в базе: agent
-  - const recipients = [...new Set([...(p && propertyOwnerAgentId(p) ? [propertyOwnerAgentId(p)!] : []), ...staff…
-    · зовёт propertyOwnerAgentId()
-  - если !recipients.length
-    - return;
-      · дальше не идёт, ничего не меняя
-  - await sendPushToAgents(recipients, { kind: "task", level: "CRITICAL", title: `Объект №${shortId}: ролик не вы…
-    · push-уведомление
-
 ### conversationDossierJob
 
 `apps/api/src/jobs/conversationDossier.ts`
@@ -34789,12 +34729,6 @@
     - throw new Error("publishApprovedPost: нужно передать ровно одно из propertyId / freeVideoId");
       · ошибка Error — «publishApprovedPost: нужно передать ровно одно из propertyId / freeVid»
   - если owner.kind === "property"
-    - const problem = await clipVoicePriceProblem(owner.id);
-      · зовёт clipVoicePriceProblem()
-    - если problem
-      - void logSystemError("meta", `Объект ${owner.id}: ролик не опубликован — ${problem}`, { dedupKey: `clip-voice-…
-        · запись в журнал ошибок
-  - если owner.kind === "property"
     - params = { ...params, caption: await maskPropertyCaptionForPublish(owner.id, params.caption) };
       · дословно из кода
   - function metaFailureText(label: string, result: PublishResult): string { if (!result.retriable) return `Публи…
@@ -35232,11 +35166,6 @@
   - return;
     · дальше не идёт, ничего не меняя
 - если await blockDuplicateFinalBeforePublish(property.id, property.shortId, diskPath)
-  - await releaseQueueIfClear(property.id);
-    · зовёт releaseQueueIfClear()
-  - return;
-    · дальше не идёт, ничего не меняя
-- если await blockWrongVoicePriceBeforePublish(property.id, property.shortId)
   - await releaseQueueIfClear(property.id);
     · зовёт releaseQueueIfClear()
   - return;

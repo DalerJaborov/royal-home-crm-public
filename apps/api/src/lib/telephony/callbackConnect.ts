@@ -29,6 +29,7 @@
 
 import { isForeignPhone, REDIAL_MAX_DIALS } from "@royal-home/shared";
 import { prisma } from "../../db.js";
+import { closeOrphanCallbackRequests } from "../callbackRequestsCancel.js";
 import { logSystemError } from "../systemError.js";
 import { logTimeline } from "../timeline.js";
 import { describeError } from "../describeError.js";
@@ -319,10 +320,10 @@ export async function connectCallbackToOperator(requestId: string): Promise<Call
           })
         : null;
       // Запрос был привязан к карточке, но её больше нет — закрываем просьбу как
-      // неактуальную вместо того, чтобы звонить по номеру из мёртвой записи.
+      // неактуальную вместо того, чтобы звонить по номеру из мёртвой записи. Не закрылась — её
+      // только что перенесли на основную карточку: останется в очереди, наберёт следующий проход.
       if (request.clientId && !client) {
-        await prisma.callbackRequest.update({ where: { id: request.id }, data: { doneAt: new Date() } });
-        return "closed";
+        return (await closeOrphanCallbackRequests([request])).length > 0 ? "closed" : "too_soon";
       }
       const phone = request.phone?.trim() || client?.phone?.trim();
       if (!phone) return "no_phone";

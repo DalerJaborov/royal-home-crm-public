@@ -244,6 +244,23 @@ describe("Автоответчик: сообщение клиента стано
     expect(interaction?.transcriptRu).toBe(`ru:${TRANSCRIPT}`);
   });
 
+  it("давняя карточка без агента: разбор не переписывает её запрос, и «Не по делу» её не сотрёт (26.12.2026)", async () => {
+    extractIncomingCallLead.mockResolvedValue(GOOD_EXTRACT);
+    const digits = `9393${tail.slice(-5)}`;
+    const client = await prisma.client.create({
+      data: { fullName: `Давний без агента ${runId}`, phone: `+992${digits}`, source: "PHONE_CALL", kind: "BUYER", status: "NEW", currency: "TJS", requirementsNotes: "Ищет дом с двором", desiredRooms: 5 },
+    });
+    createdClientIds.push(client.id);
+    const file = voicemailName(digits);
+    createdFiles.push(file);
+    mockStation([file]);
+
+    expect(await ingestVoicemails()).toBe(1);
+
+    expect(await prisma.client.findUnique({ where: { id: client.id } })).toMatchObject({ fullName: `Давний без агента ${runId}`, requirementsNotes: "Ищет дом с двором", desiredRooms: 5 });
+    expect(await prisma.incomingCall.findFirst({ where: { voicemailFile: file } })).toMatchObject({ clientId: client.id, autoCreatedClient: false });
+  });
+
   it("расшифровать не удалось — карточки НЕТ, звонок остаётся человеку в «Без разбора»", async () => {
     transcribeAudio.mockResolvedValue(null);
     const digits = `9393${tail.slice(-5)}`;

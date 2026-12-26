@@ -21,7 +21,7 @@ import { contactProfileForPrompt } from "../contactProfileMemory.js";
 import { describeError } from "../describeError.js";
 import { logSystemError } from "../systemError.js";
 import { findClientByPhoneDigits } from "../whatsappPhone.js";
-import { dedupePhones, pickFreeExtraPhones } from "../clientPhones.js";
+import { appendFreeExtraPhones, dedupePhones } from "../clientPhones.js";
 import { extractAllPhones } from "../shared/phoneText.js";
 import { looksLikeNoContactComplaint, looksLikeWantsHumanAgent } from "../../ai/complaintGuard.js";
 import { BW, TAIL } from "../../ai/wordBoundary.js";
@@ -939,7 +939,7 @@ export async function finalizeInboundCall(channelId: string): Promise<void> {
  *
  * Тем же путём, что второй номер в переписке (messengers/conversation.ts) и при
  * приёме заявки (services/leads/intake.ts): в Client.extraPhones через
- * pickFreeExtraPhones — номер, уже записанный за другой карточкой, не
+ * appendFreeExtraPhones — номер, уже записанный за другой карточкой, не
  * дописывается (один номер — один хозяин, lib/clientPhones.ts). Сами цифры в
  * заметку не пишутся: заметку читают и без права видеть номера, а номер виден в
  * карточке тем, кому положено.
@@ -955,18 +955,8 @@ export async function saveCallbackPhone(clientId: string, spoken: string): Promi
   });
   if (!client || client.deletedAt) return "unparsed";
   if (dedupePhones(phones, [client.phone, client.whatsappPhone, ...client.extraPhones]).length === 0) return "already";
-  const fresh = await pickFreeExtraPhones(phones, {
-    clientId,
-    phone: client.phone,
-    whatsappPhone: client.whatsappPhone,
-    existing: client.extraPhones,
-  });
-  if (fresh.length === 0) return "taken";
-  await prisma.client.update({
-    where: { id: clientId },
-    data: { extraPhones: { set: [...new Set([...client.extraPhones, ...fresh])] } },
-  });
-  return "added";
+  // Проверка «номер ничей» и запись — под замком номера (26.12.2026).
+  return (await appendFreeExtraPhones(clientId, phones)).length > 0 ? "added" : "taken";
 }
 
 function callbackPhoneNote(saved: CallbackPhoneSaved): string {

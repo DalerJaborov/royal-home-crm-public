@@ -8,6 +8,7 @@ import { useNavigate } from "react-router-dom";
 import {
   AGENT_CLIENT_SOURCE_CHOICES,
   CLIENT_SOURCES,
+  MAX_DESIRED_PLACES,
   PROPERTY_TYPES,
   PROPERTY_TYPE_LABELS,
   isMaskedClientPhone,
@@ -48,7 +49,6 @@ interface DesiredPlaceForm {
 const DEFAULT_PLACE_RADIUS_M = 1000;
 const MIN_PLACE_RADIUS_M = 100;
 const MAX_PLACE_RADIUS_M = 10000;
-const MAX_DESIRED_PLACES = 5;
 
 /** Clamping on every keystroke turned "2000" into 100 → 1000 → 10000. The text is free
  * while typing; in-range values are committed at once, the rest are clamped on blur. */

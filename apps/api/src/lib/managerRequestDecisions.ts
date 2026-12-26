@@ -2,6 +2,8 @@ import type { PropertyDeleteRequestReason } from "@royal-home/shared";
 import { prisma } from "../db.js";
 import { closeLeadPushNotifications, sendPushToAgent } from "../push.js";
 import { logAgentAudit } from "./audit.js";
+import { releaseClientDeleteRequest } from "./clientDeleteRequest.js";
+import { releasePropertyDeleteRequest } from "./propertyDeleteRequest.js";
 import { publishPropertyUpdated, publishRequestUpdated } from "./livePublish.js";
 import { CHANGE_REQUEST_INCLUDE, summarizeChangeRequest, toChangeRequestDto } from "./propertyChangeRequests.js";
 import { closeForOtherReviewers } from "./propertyChangeRequestService.js";
@@ -131,11 +133,7 @@ export async function approvePropertyDeleteRequest(input: {
     data: { status: "APPROVED", decidedById: input.actorId, decidedAt: new Date(), decisionNote: input.decisionNote },
   });
   if (claimed.count === 0) return { ok: false, status: 409, error: ALREADY_DECIDED };
-  const releaseClaim = () =>
-    prisma.propertyDeleteRequest.updateMany({
-      where: { id: request.id, status: "APPROVED", decidedById: input.actorId },
-      data: { status: "PENDING", decidedById: null, decidedAt: null, decisionNote: null },
-    });
+  const releaseClaim = () => releasePropertyDeleteRequest(request, input.actorId);
 
   let result: Awaited<ReturnType<typeof trashProperty>> | null = null;
   if (!alreadyTrashed) {
@@ -274,11 +272,7 @@ export async function approveClientDeleteRequest(input: {
     data: { status: "APPROVED", decidedById: input.actorId, decidedAt: new Date(), decisionNote: input.decisionNote },
   });
   if (claimed.count === 0) return { ok: false, status: 409, error: ALREADY_DECIDED };
-  const releaseClaim = () =>
-    prisma.clientDeleteRequest.updateMany({
-      where: { id: request.id, status: "APPROVED", decidedById: input.actorId },
-      data: { status: "PENDING", decidedById: null, decidedAt: null, decisionNote: null },
-    });
+  const releaseClaim = () => releaseClientDeleteRequest(request, input.actorId);
 
   let result: Awaited<ReturnType<typeof trashClient>> | null = null;
   if (!alreadyTrashed) {

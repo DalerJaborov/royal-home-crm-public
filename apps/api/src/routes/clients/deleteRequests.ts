@@ -194,14 +194,6 @@ deleteRequestsRouter.post(
       return res.status(403).json({ error: "Заявку заводит агент, который ведёт карточку" });
     }
 
-    const existing = await prisma.clientDeleteRequest.findFirst({
-      where: { clientId: client.id, status: "PENDING" },
-      select: { id: true, createdAt: true },
-    });
-    if (existing) {
-      return res.status(409).json({ error: "По этому клиенту уже есть заявка — она ждёт решения руководства" });
-    }
-
     // Одна дверь (lib/clientDeleteRequest.ts): ей же пользуются отказ и
     // исчерпанные передачи, когда работа по клиенту закончилась.
     const filed = await fileClientDeleteRequest({
