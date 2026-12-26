@@ -202,6 +202,7 @@ export async function mergeClients(
          * звонки к основной карточке не привязывались.
          */
         releasingClientIds: [duplicateId],
+        db: tx,
       }
     );
 

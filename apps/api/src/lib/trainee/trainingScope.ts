@@ -28,6 +28,7 @@
  * Вложенные выборки (`include`, `_count`) дверь не проходят, это остаточный риск из дизайна.
  */
 import { currentActorId } from "../requestActor.js";
+import { openScope, openTx } from "../transactionScope.js";
 import { TraineeRealClientError } from "./errors.js";
 
 type Reader = {
@@ -45,37 +46,73 @@ const CACHE_MS = 5_000;
 type ScopeState = { at: number; trainees: Set<string>; hasTraining: boolean; readFilter: boolean };
 let cache: ScopeState | null = null;
 let loading: Promise<ScopeState> | null = null;
+/** Прочитанное самой транзакцией: в общий кеш не идёт — она может видеть старый снимок или откатиться. */
+let ownStates = new WeakMap<object, ScopeState>();
 
 /** Сбросить кэш: после выпуска, назначения стажёром, первой учебной карточки, смены рубильника (и в тестах). */
 export function invalidateTrainingScopeCache(): void {
   cache = null;
   loading = null;
+  ownStates = new WeakMap();
 }
 
-async function state(base: Reader): Promise<ScopeState> {
-  if (cache && Date.now() - cache.at < CACHE_MS) return cache;
-  if (!loading) {
-    loading = (async () => {
-      const [rows, one, settings] = await Promise.all([
-        base.agent.findMany({ where: { isTrainee: true }, select: { id: true } }),
-        base.client.findFirst({ where: { isTraining: true }, select: { id: true } }),
-        base.settings.findUnique({ where: { id: "singleton" }, select: { traineeReadFilterEnabled: true } }),
-      ]);
-      const next: ScopeState = {
-        at: Date.now(),
-        trainees: new Set(rows.map((r) => r.id)),
-        hasTraining: !!one || cache?.hasTraining === true,
-        // Рубильник «Прятать учебные карточки из отчётов» (Настройки) гасит только фильтр чтения при проблеме.
-        // Запрет живых клиентов стажёру им не выключается: это защита, а не удобство.
-        readFilter: settings?.traineeReadFilterEnabled !== false,
-      };
-      cache = next;
+async function load(db: Reader): Promise<ScopeState> {
+  const at = Date.now();
+  // По очереди, одним соединением: три сразу забирали бы треть пула ради трёх коротких чтений.
+  const rows = await db.agent.findMany({ where: { isTrainee: true }, select: { id: true } });
+  const one = await db.client.findFirst({ where: { isTraining: true }, select: { id: true } });
+  const settings = await db.settings.findUnique({ where: { id: "singleton" }, select: { traineeReadFilterEnabled: true } });
+  return {
+    at,
+    trainees: new Set(rows.map((r) => r.id)),
+    hasTraining: !!one || cache?.hasTraining === true,
+    // Рубильник «Прятать учебные карточки из отчётов» (Настройки) гасит только фильтр чтения при проблеме.
+    // Запрет живых клиентов стажёру им не выключается: это защита, а не удобство.
+    readFilter: settings?.traineeReadFilterEnabled !== false,
+  };
+}
+
+function refresh(base: Reader): Promise<ScopeState> {
+  if (loading) return loading;
+  const mine: Promise<ScopeState> = load(base).then(
+    (next) => {
+      // Кеш сбросили, пока шло чтение, — прочитанное до сброса в него не возвращаем.
+      if (loading === mine) { cache = next; loading = null; }
       return next;
-    })().finally(() => {
-      loading = null;
-    });
+    },
+    (err: unknown) => {
+      if (loading === mine) loading = null;
+      throw err;
+    },
+  );
+  loading = mine;
+  return mine;
+}
+
+/**
+ * ИЗ ОТКРЫТОЙ ТРАНЗАКЦИИ ВТОРОЕ СОЕДИНЕНИЕ НЕ БЕРЁМ (26.12.2026). Она держит замки, и пока ждёт свободного соединения,
+ * все остальные ждут её: пул встаёт целиком. Поэтому чуть устаревший кеш (не больше чем ещё на один срок) отдаём сразу и
+ * обновляем в фоне, а более старый и отсутствующий — нет: у простоявшего процесса он мог бы не знать нового стажёра,
+ * поэтому читаем соединением самой транзакции.
+ */
+async function state(base: Reader): Promise<ScopeState> {
+  const age = cache ? Date.now() - cache.at : Infinity;
+  if (cache && age < CACHE_MS) return cache;
+  const scope = openScope();
+  if (!scope) return refresh(base);
+  void refresh(base).catch(() => undefined);
+  if (cache && age < 2 * CACHE_MS) return cache;
+  const known = ownStates.get(scope);
+  if (known && Date.now() - known.at < CACHE_MS) return known;
+  try {
+    const own = await load(scope.tx as Reader);
+    ownStates.set(scope, own);
+    return own;
+  } catch (err) {
+    // Дело, запущенное из транзакции и пережившее её: читает обычным путём, как и остальные перехваты (transactionScope.ts).
+    if (scope.open) throw err;
+    return refresh(base);
   }
-  return loading;
 }
 
 /** Ненабираемый номер учебной карточки: «+000» и девять цифр. Ни одна проверка номера его не пропустит. */
@@ -248,7 +285,7 @@ export function makeTrainingScope(base: Reader) {
     const phones = touchesPhones(data);
     const toTrainee = !!target && s.trainees.has(target);
     if (!toTrainee && !(s.hasTraining && (target || phones))) return;
-    const row = await base.client.findUnique({ where, select: { isTraining: true } });
+    const row = await openTx(base).client.findUnique({ where, select: { isTraining: true } });
     if (!row) return;
     if (row.isTraining) {
       // Живой номер на учебную карточку не ставится и не стирается молча: отказ с текстом.

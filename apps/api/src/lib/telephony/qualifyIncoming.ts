@@ -1,7 +1,7 @@
 import { maskClientPhone } from "../clientPhone.js";
 import { findPhoneOwners, withClientPhones } from "../clientPhones.js";
 import { clientSourceForCall } from "./callSource.js";
-import { formatPropertyCode, type QualifyIncomingCallInput, type QualifyIncomingCallResult } from "@royal-home/shared";
+import { formatPropertyCode, PROPERTY_TYPE_LABELS, type QualifyIncomingCallInput, type QualifyIncomingCallResult } from "@royal-home/shared";
 import { prisma } from "../../db.js";
 import { recordIncomingNamedDeclaration } from "../clientWorkflowObservations.js";
 // Через крючок, не напрямую из services/leads/selection.js: этот файл (в
@@ -35,6 +35,10 @@ const CALL_AD_WORDS = /объявлени|реклам|эълон|таблиғ|�
 
 /** Похожий объект попадает в подсказку руководству только с такими баллами: один балл за район — не повод. */
 const UNSURE_HINT_MIN_SCORE = 3;
+
+const spokenSum = (n: number) => Math.round(n).toLocaleString("ru-RU").replace(/\s/g, " ");
+/** Значение не названо или совпало с тем, что уже в карточке. */
+const sameOrSilent = (said: number | null | undefined, saved: unknown) => said == null || (saved != null && Number(saved) === said);
 
 /**
  * Разбор входящего звонка оператором: кто звонил и чего хочет.
@@ -169,7 +173,7 @@ export async function qualifyIncomingCall(input: {
   /**
    * КАРТОЧКА ДАВНЯЯ, А НЕ ЗАВЕДЕНА ЭТИМ ЗВОНКОМ — ЗАПОЛНЯЕМ ТОЛЬКО ПУСТОЕ (26.12.2026). Номер может быть запасным у
    * карточки, которую агент вёл давно, и одна фраза из разговора затирала его заметки и бюджет. Сказанное в звонке не
-   * теряется: оно в записи хронологии ниже. Человеку, который сам правит уже привязанный звонок, верим как раньше.
+   * теряется: заметка и всё, что не легло в занятые поля, — в записи хронологии ниже (unsavedNote). Человеку, который сам правит уже привязанный звонок, верим как раньше.
    */
   const keepFilled = card ? !card.created : !call.autoCreatedClient && input.operatorId === null;
   const vacant = (value: unknown) => !keepFilled || value === null || value === "";
@@ -468,6 +472,19 @@ export async function qualifyIncomingCall(input: {
         `Клиент называл сотрудника ${requested.fullName}, но заявка распределена обычным порядком`
       : requestedAgentNote(requested);
 
+  /** Что клиент назвал, а в карточке оставлено прежнее: агент сверит сам. */
+  const unsaved = [
+    !budgetVacant && [budgetMin, budgetMax].some((v) => v != null) && !(sameOrSilent(budgetMin, client.budgetMin) && sameOrSilent(budgetMax, client.budgetMax))
+      ? `бюджет${budgetMin != null ? ` от ${spokenSum(budgetMin)}` : ""}${budgetMax != null ? ` до ${spokenSum(budgetMax)}` : ""}${input.operatorId === null ? " сомони" : ""}`
+      : null,
+    desiredDistrictId && !vacant(client.desiredDistrictId) && desiredDistrictId !== client.desiredDistrictId
+      ? `район ${(await prisma.district.findUnique({ where: { id: desiredDistrictId }, select: { name: true } }))?.name ?? "другой"}`
+      : null,
+    desiredRooms != null && !vacant(client.desiredRooms) && desiredRooms !== client.desiredRooms ? `комнат ${desiredRooms}` : null,
+    desiredType && !vacant(client.desiredType) && desiredType !== client.desiredType ? `тип ${PROPERTY_TYPE_LABELS[desiredType].toLowerCase()}` : null,
+  ].filter(Boolean);
+  const unsavedNote = unsaved.length ? `В звонке названо другое, в карточке оставлено прежнее: ${unsaved.join(", ")}` : null;
+
   // Карточка и запись в хронологии — одной транзакцией: назначенный агент без записи
   // и без пуша означал бы молча зависший лид (тот же приём, что в leads.ts).
   let assignedNow = false;
@@ -586,6 +603,8 @@ export async function qualifyIncomingCall(input: {
       const notes =
         `Входящий звонок с ${call.phone}: оператор записал обращение` +
         (requirementsNotes ? ` — ${requirementsNotes}` : "") +
+        (unsavedNote ? `
+${unsavedNote}` : "") +
         (namedNote ? `
 ${namedNote}` : "") +
         (propertyNote ? `

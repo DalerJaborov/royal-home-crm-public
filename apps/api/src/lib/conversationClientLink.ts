@@ -2,10 +2,12 @@ import type { ConversationClientLinkInput } from "@royal-home/shared";
 import { prisma } from "../db.js";
 import { TG_PREFIX } from "./conversationId.js";
 import { mergeContactProfilesInTransaction } from "./contactProfiles.js";
-import { findPhoneOwners, phoneTail, withClientPhones } from "./clientPhones.js";
+import { appendFreeExtraPhones, fillWhatsAppPhone, findPhoneOwners, withClientPhones } from "./clientPhones.js";
 import { whatsAppPhoneFromSubscriberId } from "./whatsappPhone.js";
 import { linkExposuresToClient } from "./propertyExposures.js";
 import { loadCustomerTransportForConversation } from "./customerConversationScope.js";
+import { logSystemError } from "./systemError.js";
+import { describeError } from "./describeError.js";
 
 export class ConversationClientLinkError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -15,10 +17,10 @@ export class ConversationClientLinkError extends Error {
 export async function linkConversationClient(rawId: string, input: ConversationClientLinkInput, byId: string | null) {
   const telegram = rawId.startsWith(TG_PREFIX);
   const id = telegram ? rawId.slice(TG_PREFIX.length) : rawId;
-  // Номер WhatsApp переписки известен заранее (адрес диалога не меняется) — его замок берётся первым в транзакции.
+  // Номер WhatsApp переписки известен заранее: адрес диалога не меняется.
   const peer = telegram ? null : await prisma.botConversation.findUnique({ where: { id }, select: { channel: true, subscriberId: true } });
   const waPhone = peer ? whatsAppPhoneFromSubscriberId(peer.channel, peer.subscriberId) : null;
-  const result = await withClientPhones([waPhone], async (tx) => {
+  const result = await withClientPhones([], async (tx) => {
     const conversation = telegram
       ? await tx.telegramConversation.findUnique({ where: { id } })
       : await tx.botConversation.findUnique({ where: { id } });
@@ -73,15 +75,8 @@ export async function linkConversationClient(rawId: string, input: ConversationC
     if (telegram) await tx.telegramConversation.update({ where: { id }, data });
     else await tx.botConversation.update({ where: { id }, data });
     if (waPhone) {
-      // Владелец ищется МИМО этой транзакции (26.12.2026): её снимок (Serializable) снят до ожидания замка и только
-      // что записанный другой карточке номер не показал бы. Под замком номера ответ уже не устареет.
-      const owners = await findPhoneOwners([waPhone], { exceptClientId: client.id, limit: 1 });
+      const owners = await findPhoneOwners([waPhone], { exceptClientId: client.id, limit: 1, db: tx });
       if (owners.length) throw new ConversationClientLinkError(409, "Номер WhatsApp уже есть в другой карточке. Сначала объедините карточки");
-      if (!client.whatsappPhone) {
-        await tx.client.update({ where: { id: client.id }, data: { whatsappPhone: waPhone } });
-      } else if (![client.phone, client.whatsappPhone, ...client.extraPhones].some((p) => phoneTail(p) === phoneTail(waPhone))) {
-        await tx.client.update({ where: { id: client.id }, data: { extraPhones: { push: waPhone } } });
-      }
     }
     // Audit belongs to the same transaction, so success always has a receipt.
     const actor = byId ? await tx.agent.findUniqueOrThrow({ where: { id: byId }, select: { fullName: true } }) : null;
@@ -90,10 +85,25 @@ export async function linkConversationClient(rawId: string, input: ConversationC
         source: byId ? "crm" : "owner-authorized-maintenance" } } });
     return { ok: true, clientId: client.id, clientShortId: String(client.shortId) };
   }, { isolationLevel: "Serializable", attempts: 3 });
+  if (waPhone) await rememberLinkedPhone(result.clientId, waPhone);
   // Показы объектов этой переписки, отправленные до появления карточки (клиент смотрел объекты, потом дал номер),
   // переходят к клиенту: без этого они остаются невидимы в подборе, показах и активности объекта. Отказ не рвёт привязку.
   await linkConversationExposures(rawId, result.clientId);
   return result;
+}
+
+/**
+ * НОМЕР ПИШЕТСЯ ПОСЛЕ ПРИВЯЗКИ, СВОЕЙ ДВЕРЬЮ (26.12.2026). Привязка идёт в Serializable: её снимок снят до ожидания замка,
+ * и номер, который в эту секунду записали другой карточке, она не увидит. Дверь перепроверяет владельца под замком:
+ * занятый номер не пишется, привязка остаётся. Отказ её не рвёт: номер есть в адресе переписки.
+ */
+async function rememberLinkedPhone(clientId: string, waPhone: string): Promise<void> {
+  try {
+    if (!(await fillWhatsAppPhone(clientId, waPhone))) await appendFreeExtraPhones(clientId, [waPhone]);
+  } catch (err) {
+    void logSystemError("api", `Чат привязан к карточке ${clientId}, но номер WhatsApp в неё не записался: ${describeError(err)}. Впишите его в карточку из переписки.`,
+      { dedupKey: "chat-link-phone-failed", dedupScope: clientId });
+  }
 }
 
 async function linkConversationExposures(rawId: string, clientId: string): Promise<void> {

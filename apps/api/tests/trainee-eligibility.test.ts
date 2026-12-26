@@ -2,7 +2,7 @@
  * Режим «Стажёр» (29.11.2026): одна дверь «может ли сотрудник получать реальных клиентов»
  * и сеть записи/чтения в db.ts (lib/trainee/trainingScope.ts). База нужна.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "../src/db.js";
 import { runAsActor } from "../src/lib/requestActor.js";
 import { acceptingLeadsWhere } from "../src/services/leads/selection.js";
@@ -104,6 +104,73 @@ describe("дверь записи и чтения", () => {
     expect(res.count).toBe(1);
     const real = await prisma.client.findUnique({ where: { id: clientIds[0] } });
     expect(real?.assignedAgentId).toBe(agentId);
+  });
+});
+
+/**
+ * Внутри открытой транзакции кеш учебного режима не обновляют вторым соединением (26.12.2026): это запирало пул. Защита
+ * при этом та же: стажёра, назначенного другим процессом (сброс кеша сюда не дошёл), узнают в срок.
+ */
+describe("учебный режим внутри транзакции", () => {
+  let shift = 0;
+  const realNow = Date.now.bind(Date);
+  const fresh: string[] = [];
+  beforeAll(() => { vi.spyOn(Date, "now").mockImplementation(() => realNow() + shift); });
+  afterAll(async () => {
+    vi.restoreAllMocks();
+    invalidateTrainingScopeCache();
+    await prisma.agent.deleteMany({ where: { id: { in: fresh } } });
+  });
+  /** Кеш прогрет, потом «в другом процессе» появился стажёр, и прошло `age` мс. */
+  async function appointedElsewhere(age: number): Promise<string> {
+    invalidateTrainingScopeCache();
+    await prisma.client.count({ where: { phone: "нет" } });
+    const a = await prisma.agent.create({ data: { fullName: "Свежий стажёр", phone: `+99293${fresh.length}4${runId.slice(-5)}`, role: "AGENT", passwordHash: "x", isTrainee: true } });
+    fresh.push(a.id);
+    shift += age;
+    return a.id;
+  }
+  const assignInTx = (agent: string) => prisma.$transaction(async (tx) => {
+    const c = await tx.client.create({ data: { fullName: "Живой клиент", phone: `+99293${clientIds.length % 10}5${String(realNow()).slice(-5)}`, source: "PHONE_CALL", assignedAgentId: agent } });
+    clientIds.push(c.id);
+    return c.assignedAgentId;
+  });
+
+  it("процесс давно не читал настройки: новый стажёр живого клиента не получает сразу", async () => {
+    expect(await assignInTx(await appointedElsewhere(60_000))).toBeNull();
+  });
+
+  it("кеша нет: читает сама транзакция", async () => {
+    const trainee = await appointedElsewhere(0);
+    invalidateTrainingScopeCache();
+    expect(await assignInTx(trainee)).toBeNull();
+  });
+
+  it("кеш чуть устарел: обновляется в фоне, следующая запись уже знает стажёра", async () => {
+    const trainee = await appointedElsewhere(6_000);
+    await assignInTx(agentId);
+    await vi.waitFor(async () => expect(await assignInTx(trainee)).toBeNull());
+  });
+
+  it("выпустили и сбросили кеш: живой клиент снова записывается; сброс не перебивает чтение, начатое до него", async () => {
+    const graduate = await appointedElsewhere(60_000);
+    const before = prisma.client.count({ where: { phone: "нет" } });
+    await prisma.agent.update({ where: { id: graduate }, data: { isTrainee: false } });
+    invalidateTrainingScopeCache();
+    await before;
+    expect(await assignInTx(graduate)).toBe(graduate);
+  });
+
+  it("учебная карточка стажёра из транзакции остаётся учебной и в той же транзакции реальному агенту не уходит", async () => {
+    invalidateTrainingScopeCache();
+    const card = await runAsActor(traineeId, () => prisma.$transaction(async (tx) => {
+      const c = await tx.client.create({ data: { fullName: "Учебная в транзакции", phone: trainingPhone(), source: "WALK_IN" } });
+      clientIds.push(c.id);
+      return tx.client.update({ where: { id: c.id }, data: { assignedAgentId: agentId } });
+    }));
+    expect(card).toMatchObject({ isTraining: true, assignedAgentId: traineeId });
+    // В отчётах и счётчиках её нет.
+    expect(await prisma.client.count({ where: { fullName: "Учебная в транзакции" } })).toBe(0);
   });
 });
 

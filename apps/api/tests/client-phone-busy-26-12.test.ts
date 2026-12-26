@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import pg from "pg";
 import request from "supertest";
 
 /**
@@ -6,6 +7,13 @@ import request from "supertest";
  * умолчанию — 2 секунды на соединение и 5 на всё. Занятый пул или объединение карточек, которое держит строку клиента,
  * обрывали её: ни карточки, ни номера. Теперь срок длиннее и есть повтор (lib/clientPhones.ts, withClientPhones).
  */
+// Пул как на работе: ждать соединения до 20 секунд (docker-compose.prod.yml), мест — десять.
+const dbUrl = new URL(process.env.DATABASE_URL ?? "");
+dbUrl.searchParams.set("connection_limit", "10");
+dbUrl.searchParams.set("pool_timeout", "20");
+const outsideUrl = process.env.DATABASE_URL;
+process.env.DATABASE_URL = dbUrl.toString();
+
 let beforeCreate: (() => Promise<void>) | null = null;
 vi.mock("../src/lib/staffPhoneGuard.js", async (importOriginal) => {
   const real = await importOriginal<typeof import("../src/lib/staffPhoneGuard.js")>();
@@ -97,6 +105,39 @@ describe.each([["заявка", lead], ["звонок", call]] as const)("%s п�
   });
 });
 
+describe("общий затор", () => {
+  it("двенадцать обращений с одним номером ждут занятую карточку: все проходят, карточка одна, чужая заявка не страдает", async () => {
+    const phone = freshPhone();
+    const other = (await makeClient()).id;
+    // Строку держит чужой процесс: все десять соединений этого остаются под заявки, как на работе.
+    const outside = new pg.Client({ connectionString: outsideUrl });
+    await outside.connect();
+    await outside.query("BEGIN");
+    await outside.query('SELECT "id" FROM "Client" WHERE "id" = $1 FOR UPDATE', [other]);
+    const append = appendFreeExtraPhones(other, [phone]).catch(() => []);
+    await later(300);
+    const same = Array.from({ length: 12 }, (_, i) => (i % 2 ? call : lead)(phone).catch((err: unknown) => String(err)));
+    await later(1500);
+    let strangerDone = 0;
+    const stranger = lead(freshPhone()).catch((err: unknown) => String(err)).finally(() => { strangerDone = Date.now(); });
+    await later(7500);
+    await outside.query('UPDATE "Client" SET "deletedAt" = now() WHERE "id" = $1', [other]);
+    await outside.query("COMMIT");
+    const released = Date.now();
+    await outside.end();
+    const ids = await Promise.all(same);
+    const strangerId = await stranger;
+    clientIds.push(...[...ids, strangerId].filter((id): id is string => typeof id === "string"));
+    expect(await append).toEqual([]);
+    expect([...new Set(ids)]).toEqual((await findPhoneOwners([phone])).map((o) => o.id));
+    expect(await prisma.client.count({ where: { phone } })).toBe(1);
+    expect(strangerId).toMatch(/^[0-9a-f-]{36}$/);
+    // Дольше самой блокировки ждать нечего: раньше пул стоял ещё 20 секунд.
+    expect(strangerDone - released).toBeLessThan(4000);
+    expect(Date.now() - released).toBeLessThan(8000);
+  });
+});
+
 describe("дверь номера", () => {
   it("срок вышел один раз — работа повторяется с начала; чужая ошибка не повторяется", async () => {
     let runs = 0;
@@ -105,6 +146,9 @@ describe("дверь номера", () => {
     runs = 0;
     await expect(withClientPhones([freshPhone()], async () => { runs += 1; throw timeout; })).rejects.toThrow("already closed");
     expect(runs).toBe(2);
+    runs = 0;
+    const noConnection = new Error("timeout exceeded when trying to connect");
+    expect(await withClientPhones([], async () => { if (++runs === 1) throw noConnection; return runs; })).toBe(2);
     runs = 0;
     await expect(withClientPhones([], async () => { runs += 1; throw new Error("своя ошибка"); })).rejects.toThrow("своя ошибка");
     expect(runs).toBe(1);
@@ -125,7 +169,24 @@ describe("разбор звонка с запасного номера давн�
     expect(await qualify(extra)).toMatchObject({ clientId: old.id });
     expect(await card(old.id)).toMatchObject({ requirementsNotes: "Давние заметки агента", desiredRooms: 3, assignedAgentId: directorId, fullName: old.fullName });
     expect(Number((await card(old.id)).budgetMax)).toBe(90000);
-    expect(await prisma.interaction.count({ where: { clientId: old.id, notes: { contains: "одна фраза" } } })).toBe(1);
+    const [note] = await prisma.interaction.findMany({ where: { clientId: old.id, notes: { contains: "одна фраза" } } });
+    // Бюджет не записан — он виден в хронологии; комнаты легли в пустое поле, и повторять их незачем.
+    expect(note.notes).toContain("в карточке оставлено прежнее: бюджет до 10 сомони");
+    expect(note.notes).not.toContain("комнат");
+  });
+
+  it("район, комнаты и тип, отличные от карточки, тоже видны в хронологии", async () => {
+    const extra = freshPhone();
+    const other = await prisma.district.create({ data: { name: `Другой район ${RUN}` } });
+    const old = await makeClient({ extraPhones: [extra], desiredDistrictId: districtId, desiredRooms: 5, desiredType: "HOUSE", budgetMax: 10 });
+    const row = await prisma.incomingCall.create({ data: { channelId: `busy-${RUN}-other`, phone: extra, answered: true } });
+    callIds.push(row.id);
+    await qualifyIncomingCall({ callId: row.id, operatorId: null, data: { kind: "BUYER", budgetMax: 10, desiredDistrictId: other.id, desiredRooms: 3, desiredType: "APARTMENT" } });
+    expect(await prisma.client.findUnique({ where: { id: old.id } })).toMatchObject({ desiredDistrictId: districtId, desiredRooms: 5, desiredType: "HOUSE" });
+    const note = await prisma.interaction.findFirst({ where: { clientId: old.id, notes: { contains: "оставлено прежнее" } } });
+    // Бюджет совпал с карточкой — его в строке нет.
+    expect(note?.notes).toContain(`оставлено прежнее: район Другой район ${RUN}, комнат 3, тип квартира`);
+    await prisma.district.delete({ where: { id: other.id } });
   });
 
   it("у новой карточки всё из разговора записывается", async () => {

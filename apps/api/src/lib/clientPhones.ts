@@ -1,6 +1,8 @@
 import { prisma, type TxClient } from "../db.js";
 import { Prisma } from "../generated/prisma/client.js";
+import { isPoolExhaustionError } from "./concurrency.js";
 import { isTransactionConflict, isTransactionTimeout } from "./transactionConflict.js";
+import { openTx } from "./transactionScope.js";
 
 /**
  * ВСЕ НОМЕРА КЛИЕНТА В ОДНОМ МЕСТЕ (18.08.2026).
@@ -105,9 +107,10 @@ const PHONE_TX_LIMITS = { maxWait: 10_000, timeout: 30_000 } as const;
  * ТРАНЗАКЦИЯ, КОТОРАЯ ПИШЕТ НОМЕР КЛИЕНТА, — ТОЛЬКО ЭТОЙ ДВЕРЬЮ (26.12.2026).
  *
  * Берёт замок номеров первым и ждёт дольше, чем Prisma по умолчанию (2 с на соединение и 5 с на всё): занятый пул или
- * идущее объединение карточек обрывали создание карточки, и заявка пропадала. Не уложилась или столкнулась с другой
- * записью — повторяется с начала (один раз, если не сказано иначе). Поэтому `work` ничего не отправляет наружу, а
- * переменные снаружи себя заново обнуляет в начале. Пустой список номеров допустим: остаются срок и повтор.
+ * идущее объединение карточек обрывали создание карточки, и заявка пропадала. Не уложилась, не дождалась соединения или
+ * столкнулась с другой записью — повторяется с начала (один раз, если не сказано иначе). Поэтому `work` ничего не
+ * отправляет наружу, а переменные снаружи себя заново обнуляет в начале. База внутри — только через `tx`: второе
+ * соединение под замком запирает весь пул (тест client-phone-one-connection-26-12). Пустой список номеров допустим: остаются срок и повтор.
  */
 export async function withClientPhones<T>(
   phones: readonly (string | null | undefined)[],
@@ -122,7 +125,7 @@ export async function withClientPhones<T>(
         return work(tx);
       }, { ...PHONE_TX_LIMITS, ...(isolationLevel ? { isolationLevel } : {}) });
     } catch (err) {
-      if (attempt >= attempts || !(isTransactionTimeout(err) || isTransactionConflict(err))) throw err;
+      if (attempt >= attempts || !(isTransactionTimeout(err) || isPoolExhaustionError(err) || isTransactionConflict(err))) throw err;
     }
   }
 }
@@ -174,7 +177,7 @@ export async function findPhoneOwners(
   const except = opts.exceptClientId ?? "";
   const includeDeleted = opts.includeDeleted ?? false;
 
-  return (opts.db ?? prisma).$queryRaw<(PhoneOwnerRow & { matchedIn: PhoneMatchField })[]>`
+  return (opts.db ?? openTx(prisma)).$queryRaw<(PhoneOwnerRow & { matchedIn: PhoneMatchField })[]>`
     SELECT "id", "shortId", "fullName", "phone", "whatsappPhone",
            coalesce("extraPhones", ARRAY[]::text[]) AS "extraPhones",
            "deletedAt", "assignedAgentId",
