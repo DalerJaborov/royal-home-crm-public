@@ -28,6 +28,7 @@ import { clientDeviceId } from "../lib/deviceKey.js";
 import { staffPhoneLookupForms } from "@royal-home/shared";
 import { buildAuthenticationOptions, verifyAuthentication, passkeyLoginEnabled } from "../lib/passkeys.js";
 import { STEP_UP_MINUTES } from "../lib/settingsConstants.js";
+import { rejectWrongCode } from "../lib/wrongCode.js";
 
 export const authRouter = Router();
 
@@ -315,7 +316,7 @@ authRouter.post("/refresh", async (req, res) => {
     // помнил пароля, потому что месяц его не вводил. Сессия при этом оставалась
     // неотозванной и занимала слот из MAX_DEVICES. Поймано 14.09.2026: агент
     // вылетел день в день через 30 суток после входа, следом шли ещё четверо,
-    // включая директора. Срок неактивности (SESSION_INACTIVITY_MS, 7 дней) —
+    // включая директора. Срок неактивности (SESSION_INACTIVITY_MS) —
     // настоящий потолок и проверяется в touchSession выше, на каждом обновлении.
     issueRefreshCookie(res, agent.id, payload.sid);
     res.json({
@@ -436,17 +437,22 @@ authRouter.post("/logout", async (req, res) => {
   res.status(204).end();
 });
 
+/** Чем подтверждается личность — одно правило на вопрос, отправку и проверку кода (26.12.2026). */
+function stepUpMethod(agent: { totpEnabled: boolean; totpSecret: string | null } | null): "totp" | "code" {
+  return agent?.totpEnabled && agent.totpSecret ? "totp" : "code";
+}
+
 /** Статус sudo-режима + каким способом подтверждаться: код из приложения или код СМС/Telegram. */
 authRouter.get("/step-up", requireAuth, async (req, res) => {
   const agent = await prisma.agent.findUnique({
     where: { id: req.agent!.id },
-    select: { totpEnabled: true, role: true, permissions: true, isActive: true },
+    select: { totpEnabled: true, totpSecret: true, role: true, permissions: true, isActive: true },
   });
   // expiresAt — для строки «раздел открыт до 13:17» в шапке Настроек (макет владельца).
   const until = elevatedUntil(req.agent!.id, req.agent!.sid);
   res.json({
     elevated: until !== null || stepUpExemptRole(agent?.role),
-    method: agent?.totpEnabled ? "totp" : "code",
+    method: stepUpMethod(agent),
     expiresAt: until ? until.toISOString() : null,
     settingsMaintenanceUntil: agent ? settingsMaintenanceUntil(agent) : null,
   });
@@ -472,9 +478,13 @@ authRouter.post("/step-up/send-code", requireAuth, async (req, res) => {
   if (!parsed.success) return res.status(400).json({ error: "Неверные данные" });
   const agent = await prisma.agent.findUnique({
     where: { id: req.agent!.id },
-    select: { id: true, phone: true, telegramChatId: true, isActive: true },
+    select: { id: true, phone: true, telegramChatId: true, isActive: true, totpEnabled: true, totpSecret: true },
   });
   if (!agent || !agent.isActive) return res.status(401).json({ error: "Не авторизован" });
+  // У кого код из приложения, тому СМС не поможет: проверка ниже её не примет (26.12.2026).
+  if (stepUpMethod(agent) === "totp") {
+    return res.status(409).json({ error: "У вас включён код из приложения-аутентификатора. Введите его, СМС не нужна", method: "totp" });
+  }
   const issued = await issueLoginCode(agent, parsed.data.channel, {
     purpose: "step-up",
     excludePushEndpoint: parsed.data.pushEndpoint,
@@ -512,14 +522,14 @@ authRouter.post("/step-up", requireAuth, async (req, res) => {
   const agent = await prisma.agent.findUnique({ where: { id: req.agent!.id } });
   if (!agent || !agent.isActive) return res.status(401).json({ error: "Не авторизован" });
 
-  if (agent.totpEnabled && agent.totpSecret) {
+  if (stepUpMethod(agent) === "totp") {
     const secret = decryptSecretSafe(agent.totpSecret);
     if (!secret || !verifyTotpCode(agent.phone, secret, parsed.data.code)) {
-      return res.status(401).json({ error: "Неверный код из приложения-аутентификатора" });
+      return rejectWrongCode(res, "Неверный код из приложения-аутентификатора");
     }
   } else {
     const checked = await verifyLoginCode(agent.id, parsed.data.code, "step-up", await codeSourceFor(agent.id, clientDeviceId(req)));
-    if (!checked.ok) return res.status(401).json({ error: checked.error });
+    if (!checked.ok) return rejectWrongCode(res, checked.error);
   }
 
   // Срок подтверждения берётся из Настроек: на разборе настроек и здоровья

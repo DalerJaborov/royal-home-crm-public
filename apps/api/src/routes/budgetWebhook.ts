@@ -157,7 +157,7 @@ budgetWebhookRouter.post("/google-budget", budgetWebhookLimiter, async (req, res
     res.status(200).json({ ok: true });
   } catch (err) {
     void logSystemError("api", `Бюджетное оповещение Google не доставлено: ${err instanceof Error ? err.message : err}`);
-    if (messageId) void releaseProcessedMessage("GOOGLE_BUDGET", messageId);
+    if (messageId) await releaseProcessedMessage("GOOGLE_BUDGET", messageId);
     res.status(500).json({ error: "Повторите доставку" });
   }
 });

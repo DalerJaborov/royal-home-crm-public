@@ -121,7 +121,7 @@ describe("totpLimiter — ключ по агенту, а не по общему 
         .post("/api/v1/auth/step-up")
         .set("Authorization", `Bearer ${tokenC}`)
         .send({ code: "000000" });
-      expect(res.status).toBe(401);
+      expect(res.status).toBe(422);
     }
     const blocked = await request(app)
       .post("/api/v1/auth/step-up")
@@ -172,7 +172,7 @@ describe("totpLimiter — ключ по агенту, а не по общему 
         .post("/api/v1/me/2fa/disable")
         .set("Authorization", `Bearer ${tokenE}`)
         .send({ code: "000000" });
-      expect(res.status).toBe(401);
+      expect(res.status).toBe(422);
     }
     const blocked = await request(app)
       .post("/api/v1/me/2fa/disable")

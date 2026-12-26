@@ -13,6 +13,7 @@ import { describeError } from "./describeError.js";
 import { parseMessageEditEvents } from "../messengers/messageEditEvents.js";
 import { automationSwitchOn } from "./automationSwitches.js";
 import { reconcileEditedReferralPhone } from "./referralLead.js";
+import { txScope } from "./transactionScope.js";
 
 /**
  * КЛИЕНТ ИСПРАВИЛ СООБЩЕНИЕ (24.12.2026). Живой случай: клиент написал номер без одной цифры, через минуту исправил
@@ -76,7 +77,7 @@ async function processEdit(edit: ClientMessageEdit, editKey: string, now: Date):
   let conversationId: string | null = found?.id ?? null;
   let clientId: string | null = found?.clientId ?? null;
   if (found) {
-    outcome = await rewriteMessage(found.id, found.telegram, found.clientId, edit);
+    outcome = await oneEditAtATime(found.id, edit.mid, () => rewriteMessage(found.id, found.telegram, found.clientId, edit));
     if (outcome === "applied" && !found.clientId && !found.telegram) await reopenLeadIntake(found.id, edit.mid);
   } else if (edit.source === "reconcile") {
     outcome = "not_found"; // сверка видит только то, что уже лежит в переписке
@@ -162,6 +163,24 @@ async function reopenLeadIntake(conversationId: string, mid: string): Promise<vo
     where: { id: conversationId, clientId: null, watchdogAttemptedAt: { gte: before } },
     data: { watchdogAttemptedAt: before },
   });
+}
+
+/**
+ * Правки ОДНОГО сообщения — строго по очереди (26.12.2026). Клиент исправил номер A → B → C, два вебхука разом прочитали
+ * «A»: первый поставил в карточку B, второй искал в карточке A, не нашёл и положил C запасным — агент звонил на B.
+ * Под замком вторая правка читает уже исправленный текст и карточку, а опоздавшая старая версия видит новую и отходит.
+ * Замок в базе — от второго процесса. Он держит своё соединение, пока работа идёт в других, поэтому внутри процесса правки
+ * стоят в очереди: больше одного лишнего соединения не занимаем. Не уложились в полминуты — правка ждёт прохода.
+ */
+let editQueue: Promise<unknown> = Promise.resolve();
+function oneEditAtATime<T>(conversationId: string, mid: string, work: () => Promise<T>): Promise<T> {
+  const mine = editQueue.then(() => prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtext(${`message-edit:${conversationId}:${mid}`}))`;
+    // Транзакция замка — не транзакция правки: журнал переходов и дела «после фиксации» работают как без неё.
+    return txScope.exit(work);
+  }, { maxWait: 10_000, timeout: 30_000 }));
+  editQueue = mine.catch(() => undefined);
+  return mine;
 }
 
 /**

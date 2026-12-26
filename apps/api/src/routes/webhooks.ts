@@ -2,6 +2,7 @@ import { isWhatsAppWindowFailure } from "../lib/messagingWindow.js";
 import { mentionsRudakiDistrict, RUDAKI_DISTRICT_NAME } from "../lib/serviceArea.js";
 import { customerDmRoutingForIncoming, inspectCustomerDmRouting } from "../lib/customerAgentIngressRouting.js";
 import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import type { CustomerPropertyAdmissionResult } from "@royal-home/shared";
 import { customerPropertyContextEnabled } from "../lib/customerPropertyContextFlag.js";
 import { admitCustomerPropertyInput } from "../lib/customerPropertyAdmission.js";
@@ -362,51 +363,53 @@ webhooksRouter.post("/website-lead", leadWebhookLimiter, async (req, res) => {
     if (already && !already.deletedAt) return res.status(200).json({ ok: true, created: false, clientId: already.id });
   }
 
-  // Одно правило поиска района на все каналы (lib/districtLookup.ts, 24.09.2026).
-  const districtId = await findDistrictIdByName(data.districtName);
-
-  /**
-   * ТИП ЗАЯВКИ С САЙТА — С ТЕМИ ЖЕ ОТСЕЧКАМИ, ЧТО У БОТА (разбор 30.08.2026).
-   *
-   * `kind` здесь не передавался вовсе, и в services/leads/intake.ts срабатывало
-   * умолчание «покупатель»: форма сайта была вторым (после Telegram) путём в
-   * обход всех проверок — комментарий «продам участок в Вахдате» становился
-   * обычным лидом и уходил живому агенту.
-   *
-   * fallbackKind=BUYER, и это осознанно: форму подбора человек заполняет сам,
-   * никакой модели тут нет, и «намерение не определено» означало бы, что главный
-   * канал заявок перестал раздаваться агентам. Отсечки при этом работают — они
-   * читают комментарий клиента (ai/leadKind.ts).
-   */
-  // П-13 (18.09.2026): через intakePolicy.classifyInbound — channel:"site_form"
-  // сам даёт fallbackKind=BUYER (та же логика, что раньше передавалась явно).
-  const decision = classifyInbound({
-    clientText: data.comment ?? "",
-    budgetMin: data.budgetMin,
-    budgetMax: data.budgetMax,
-    channel: "site_form",
-  });
-  if (decision.kind === "OTHER" && decision.reason) {
-    void logSystemError(
-      "ai",
-      `Заявка с сайта заведена как «прочее обращение»: ${decision.reason}. Агенту не назначается. ` +
-        // Свободный текст клиента — с маской номеров и короче (аудит 17.11.2026, S3).
-        `Комментарий: «${maskPhonesInFreeText((data.comment ?? "").replace(/\s+/g, " ")).slice(0, 60)}»`
-    );
-  }
-
-  const notesParts = [decision.label, data.comment, data.pageUrl ? `Со страницы: ${data.pageUrl}` : undefined].filter(
-    Boolean
-  );
-
-  // ОБЪЕКТ НАЗВАН ЯВНО (Пачка 1 п.5, 11.09.2026): заявка отправлена со страницы
-  // конкретного объекта — лид уходит его хозяину безусловно, выше показа бота
-  // и совпадения по описанию (см. lib/siteListingUrl.ts, LeadAssignContext.propertyId).
-  const pageUrlPropertyId = await resolvePropertyFromPageUrl(data.pageUrl);
-
   let clientId: string;
   let created: boolean;
+  // Отметка доставки уже стоит: любой сбой до конца обработки обязан её снять (26.12.2026). Поиск района и объекта
+  // раньше шёл мимо try, и после краткого сбоя базы повтор заявки от знакомого клиента считался дублем и терялся.
   try {
+    // Одно правило поиска района на все каналы (lib/districtLookup.ts, 24.09.2026).
+    const districtId = await findDistrictIdByName(data.districtName);
+
+    /**
+     * ТИП ЗАЯВКИ С САЙТА — С ТЕМИ ЖЕ ОТСЕЧКАМИ, ЧТО У БОТА (разбор 30.08.2026).
+     *
+     * `kind` здесь не передавался вовсе, и в services/leads/intake.ts срабатывало
+     * умолчание «покупатель»: форма сайта была вторым (после Telegram) путём в
+     * обход всех проверок — комментарий «продам участок в Вахдате» становился
+     * обычным лидом и уходил живому агенту.
+     *
+     * fallbackKind=BUYER, и это осознанно: форму подбора человек заполняет сам,
+     * никакой модели тут нет, и «намерение не определено» означало бы, что главный
+     * канал заявок перестал раздаваться агентам. Отсечки при этом работают — они
+     * читают комментарий клиента (ai/leadKind.ts).
+     */
+    // П-13 (18.09.2026): через intakePolicy.classifyInbound — channel:"site_form"
+    // сам даёт fallbackKind=BUYER (та же логика, что раньше передавалась явно).
+    const decision = classifyInbound({
+      clientText: data.comment ?? "",
+      budgetMin: data.budgetMin,
+      budgetMax: data.budgetMax,
+      channel: "site_form",
+    });
+    if (decision.kind === "OTHER" && decision.reason) {
+      void logSystemError(
+        "ai",
+        `Заявка с сайта заведена как «прочее обращение»: ${decision.reason}. Агенту не назначается. ` +
+          // Свободный текст клиента — с маской номеров и короче (аудит 17.11.2026, S3).
+          `Комментарий: «${maskPhonesInFreeText((data.comment ?? "").replace(/\s+/g, " ")).slice(0, 60)}»`
+      );
+    }
+
+    const notesParts = [decision.label, data.comment, data.pageUrl ? `Со страницы: ${data.pageUrl}` : undefined].filter(
+      Boolean
+    );
+
+    // ОБЪЕКТ НАЗВАН ЯВНО (Пачка 1 п.5, 11.09.2026): заявка отправлена со страницы
+    // конкретного объекта — лид уходит его хозяину безусловно, выше показа бота
+    // и совпадения по описанию (см. lib/siteListingUrl.ts, LeadAssignContext.propertyId).
+    const pageUrlPropertyId = await resolvePropertyFromPageUrl(data.pageUrl);
+
     ({ clientId, created } = await createLeadFromChannel({
       fullName: data.fullName,
       phone,
@@ -425,7 +428,8 @@ webhooksRouter.post("/website-lead", leadWebhookLimiter, async (req, res) => {
   } catch (err) {
     // Обработка сорвалась — снимаем замок немедленно, а не ждём STALE_AFTER_MS:
     // честный повтор (сайт или админ пришлют заявку снова) обязан пройти сразу.
-    void releaseProcessedMessage(WEBSITE_LEAD_CHANNEL, leadDeliveryKey);
+    // Ждём снятия до ответа: повтор, пришедший сразу за ошибкой, не должен застать старую отметку.
+    await releaseProcessedMessage(WEBSITE_LEAD_CHANNEL, leadDeliveryKey);
     throw err;
   }
 
@@ -621,7 +625,7 @@ webhooksRouter.post("/website-chat", websiteChatLimiter, async (req, res) => {
       void markProcessedMessageComplete(WEBSITE_CHAT_CHANNEL, chatDeliveryKey);
       return res.json({ ok: true, messages: [], botOff: true });
     } catch (err) {
-      void releaseProcessedMessage(WEBSITE_CHAT_CHANNEL, chatDeliveryKey);
+      await releaseProcessedMessage(WEBSITE_CHAT_CHANNEL, chatDeliveryKey);
       void logSystemError("api", `Чат на сайте: сообщение не записано: ${describeError(err)}`);
       return res.status(502).json({ error: "Не удалось принять сообщение" });
     }
@@ -737,6 +741,27 @@ function siteListingChangeDeliveryKey(externalId: string, action: string, change
   return createHash("sha256").update(JSON.stringify([externalId, action, changesData ?? null])).digest("hex");
 }
 
+/**
+ * ТА ЖЕ ПРАВКА, НО НЕ ПОВТОР ДОСТАВКИ (26.12.2026). Ключ выше — только содержимое, и второе настоящее удаление в те же
+ * трое суток («удалили на сайте → директор откатил → удалили снова») принималось за старый дубль: объявления нет, а в CRM
+ * оно «на сайте». Содержимое совпало, но это новое событие, если с прошлого раза на сайте что-то поменялось: объект после
+ * удаления снова опубликован, директор откатил последнюю правку этого вида или последней была другая (цена 100 → 120 → 100).
+ */
+async function siteChangeHappenedAgain(propertyId: string, action: "updated" | "deleted", changesData: unknown): Promise<boolean> {
+  if (action === "deleted") {
+    const now = await prisma.property.findUnique({ where: { id: propertyId }, select: { publishedOnSite: true } });
+    if (now?.publishedOnSite) return true;
+  }
+  const last = await prisma.siteEditNotification.findFirst({
+    where: { propertyId, action: action.toUpperCase() },
+    orderBy: { createdAt: "desc" },
+    select: { resolution: true, resolvedAt: true, changes: true },
+  });
+  if (!last) return false;
+  if (last.resolution === "REJECTED" && last.resolvedAt !== null) return true;
+  return !isDeepStrictEqual(last.changes, JSON.parse(JSON.stringify(changesData ?? null)));
+}
+
 webhooksRouter.post("/site-listing-changed", syncWebhookLimiter, async (req, res) => {
   const apiKey = process.env.WEBSITE_LEAD_API_KEY;
   if (!apiKey) return res.status(503).json({ error: "Не настроено" });
@@ -756,7 +781,9 @@ webhooksRouter.post("/site-listing-changed", syncWebhookLimiter, async (req, res
   const changesData = changes || editedBy ? { ...changes, editedBy } : undefined;
 
   const deliveryKey = siteListingChangeDeliveryKey(externalId, action, changesData);
-  if (await isDuplicateDelivery(SITE_LISTING_CHANGE_CHANNEL, deliveryKey)) {
+  if (await isDuplicateDelivery(SITE_LISTING_CHANGE_CHANNEL, deliveryKey, {
+    isNewEvent: () => siteChangeHappenedAgain(externalId, action, changesData),
+  })) {
     // Тот же ответ, что и у настоящей обработки: сайт получает 201 в обоих случаях
     // и не отличает повтор от первой доставки — ему это и не нужно знать.
     return res.status(201).json({ ok: true, duplicate: true });
@@ -773,12 +800,13 @@ webhooksRouter.post("/site-listing-changed", syncWebhookLimiter, async (req, res
 
       // Удалён на сайте — там объекта больше нет, флаг публикации в CRM должен это отражать,
       // иначе кнопка "Снять с публикации" вводит в заблуждение (нечего снимать).
-      if (action === "deleted" && property.publishedOnSite) {
-        await tx.property.update({ where: { id: property.id }, data: { publishedOnSite: false } });
+      // Условие — в самой записи, а не по снимку до отметки: объект могли вернуть на сайт между чтением и записью.
+      if (action === "deleted") {
+        await tx.property.updateMany({ where: { id: property.id, publishedOnSite: true }, data: { publishedOnSite: false } });
       }
     });
   } catch (err) {
-    void releaseProcessedMessage(SITE_LISTING_CHANGE_CHANNEL, deliveryKey);
+    await releaseProcessedMessage(SITE_LISTING_CHANGE_CHANNEL, deliveryKey);
     throw err;
   }
   void markProcessedMessageComplete(SITE_LISTING_CHANGE_CHANNEL, deliveryKey);
@@ -1025,7 +1053,7 @@ webhooksRouter.post("/site-listing-upserted", syncWebhookLimiter, async (req, re
         await closeTrashedPropertyWorkSatellites([existing.id]);
         void notifyDirectorsOfSiteEdit(existing.id, "DELETED");
       } catch (err) {
-        void releaseProcessedMessage("SITE_LISTING_DELETED", deliveryKey);
+        await releaseProcessedMessage("SITE_LISTING_DELETED", deliveryKey);
         throw err;
       }
       void markProcessedMessageComplete("SITE_LISTING_DELETED", deliveryKey);
@@ -3173,11 +3201,11 @@ webhooksRouter.post("/site-cover-image", coverImageLimiter, async (req, res) => 
   try {
     result = await generateCoverImage(parsed.data.topic);
   } catch (err) {
-    void releaseProcessedMessage(SITE_COVER_IMAGE_CHANNEL, deliveryKey);
+    await releaseProcessedMessage(SITE_COVER_IMAGE_CHANNEL, deliveryKey);
     throw err;
   }
   if (!result.ok || !result.image) {
-    void releaseProcessedMessage(SITE_COVER_IMAGE_CHANNEL, deliveryKey);
+    await releaseProcessedMessage(SITE_COVER_IMAGE_CHANNEL, deliveryKey);
     // Причину отдаём сайту дословно: она уже написана человеческим языком (см.
     // ai/coverImage.ts) и объясняет, что чинить — биллинг проекта, имя модели или ключ.
     // 502, а не 500: отказал внешний поставщик, а не мы.
@@ -3205,7 +3233,7 @@ webhooksRouter.post("/site-cover-image", coverImageLimiter, async (req, res) => 
     // нет, на диск ничего не легло и никто ничего не рисует. Платный вызов
     // рисующей модели при этом уже сделан и выброшен, а в CRM о сбое не знает
     // никто: ни записи в журнале, ни следа в ответе.
-    void releaseProcessedMessage(SITE_COVER_IMAGE_CHANNEL, deliveryKey);
+    await releaseProcessedMessage(SITE_COVER_IMAGE_CHANNEL, deliveryKey);
     void logSystemError(
       "api",
       `Обложка статьи нарисована, но не записалась на диск (${coversDir}): ${describeError(err)}`
@@ -3222,7 +3250,7 @@ webhooksRouter.post("/site-cover-image", coverImageLimiter, async (req, res) => 
     // на чужом домене ведёт в никуда. Честный отказ лучше битой картинки в статье.
     // Картинка уже нарисована и лежит на диске — снимаем замок, чтобы повтор ПОСЛЕ
     // того, как владелец настроит CRM_PUBLIC_URL, не считался дублем навсегда.
-    void releaseProcessedMessage(SITE_COVER_IMAGE_CHANNEL, deliveryKey);
+    await releaseProcessedMessage(SITE_COVER_IMAGE_CHANNEL, deliveryKey);
     return res.status(503).json({ error: "Не настроен публичный адрес CRM (CRM_PUBLIC_URL)" });
   }
   void markProcessedMessageComplete(SITE_COVER_IMAGE_CHANNEL, deliveryKey);

@@ -2,7 +2,7 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 835,
-  "forks": 4889,
+  "forks": 4890,
   "mounts": 93,
   "cron": 176,
   "jobs": 40,
@@ -9590,6 +9590,21 @@
      ]
     },
     {
+     "k": "if",
+     "t": "stepUpMethod(agent) === \"totp\"",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(409).json({ error: \"У вас включён код из приложения-аутентификатора. Введите его, СМС не ну…",
+       "a": [
+        "ответ 409 — «У вас включён код из приложения-аутентификатора. Введите его, СМС не…»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
      "k": "do",
      "t": "const issued = await issueLoginCode(agent, parsed.data.channel, { purpose: \"step-up\", excludePushEndpoint: pa…",
      "a": [
@@ -9665,7 +9680,7 @@
    "tree": [
     {
      "k": "do",
-     "t": "const agent = await prisma.agent.findUnique({ where: { id: req.agent!.id }, select: { totpEnabled: true, role…",
+     "t": "const agent = await prisma.agent.findUnique({ where: { id: req.agent!.id }, select: { totpEnabled: true, totp…",
      "a": [
       "читает в базе: agent"
      ],
@@ -9681,7 +9696,7 @@
     },
     {
      "k": "do",
-     "t": "res.json({ elevated: until !== null || stepUpExemptRole(agent?.role), method: agent?.totpEnabled ? \"totp\" : \"…",
+     "t": "res.json({ elevated: until !== null || stepUpExemptRole(agent?.role), method: stepUpMethod(agent), expiresAt:…",
      "a": [
       "ответ 200"
      ],
@@ -9829,7 +9844,7 @@
     },
     {
      "k": "if",
-     "t": "agent.totpEnabled && agent.totpSecret",
+     "t": "stepUpMethod(agent) === \"totp\"",
      "a": [],
      "c": [
       {
@@ -9847,9 +9862,9 @@
        "c": [
         {
          "k": "do",
-         "t": "return res.status(401).json({ error: \"Неверный код из приложения-аутентификатора\" });",
+         "t": "return rejectWrongCode(res, \"Неверный код из приложения-аутентификатора\");",
          "a": [
-          "ответ 401 — «Неверный код из приложения-аутентификатора»"
+          "зовёт rejectWrongCode()"
          ],
          "c": []
         }
@@ -9877,9 +9892,9 @@
        "c": [
         {
          "k": "do",
-         "t": "return res.status(401).json({ error: checked.error });",
+         "t": "return rejectWrongCode(res, checked.error);",
          "a": [
-          "ответ 401"
+          "зовёт rejectWrongCode()"
          ],
          "c": []
         }
@@ -44170,9 +44185,9 @@
      "c": [
       {
        "k": "do",
-       "t": "return res.status(401).json({ error: \"Неверный код — проверьте время на телефоне и попробуйте снова\" });",
+       "t": "return rejectWrongCode(res, \"Неверный код — проверьте время на телефоне и попробуйте снова\");",
        "a": [
-        "ответ 401 — «Неверный код — проверьте время на телефоне и попробуйте снова»"
+        "зовёт rejectWrongCode()"
        ],
        "c": []
       }
@@ -44299,9 +44314,9 @@
      "c": [
       {
        "k": "do",
-       "t": "return res.status(401).json({ error: \"Неверный код\" });",
+       "t": "return rejectWrongCode(res, \"Неверный код\");",
        "a": [
-        "ответ 401 — «Неверный код»"
+        "зовёт rejectWrongCode()"
        ],
        "c": []
       }
@@ -46964,6 +46979,21 @@
    "handlerRef": null,
    "tree": [
     {
+     "k": "if",
+     "t": "req.params.id === req.agent!.sid",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(409).json({ error: \"Это устройство, с которого вы сейчас работаете. Чтобы выйти, нажмите «В…",
+       "a": [
+        "ответ 409 — «Это устройство, с которого вы сейчас работаете. Чтобы выйти, нажмите…»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
      "k": "do",
      "t": "const ok = await revokeSession(req.agent!.id, req.params.id);",
      "a": [
@@ -47031,7 +47061,7 @@
     },
     {
      "k": "do",
-     "t": "res.json({ maxDevices: MAX_DEVICES, sessions: sessions.map((s)",
+     "t": "res.json({ maxDevices: MAX_DEVICES, inactivityDays: Math.round(SESSION_INACTIVITY_MS / (24 * 60 * 60 * 1000))…",
      "a": [
       "ответ 200"
      ],
@@ -82192,34 +82222,11 @@
     },
     {
      "k": "do",
-     "t": "const updated = await prisma.smsMessage.updateMany({ where: { provider: \"payom\", providerMessageId: id, OR: […",
+     "t": "await applySmsReceipt(id);",
      "a": [
-      "меняет в базе: smsMessage"
+      "зовёт applySmsReceipt()"
      ],
      "c": []
-    },
-    {
-     "k": "if",
-     "t": "updated.count > 0 && PAYOM_NOT_DELIVERED.includes(status)",
-     "a": [],
-     "c": [
-      {
-       "k": "do",
-       "t": "const row = await prisma.smsMessage.findFirst({ where: { provider: \"payom\", providerMessageId: id }, select: …",
-       "a": [
-        "читает в базе: smsMessage"
-       ],
-       "c": []
-      },
-      {
-       "k": "do",
-       "t": "void logSystemError( \"sms\", `СМС не доставлено (${PURPOSE_LABELS[row?.purpose ?? \"\"] ?? row?.purpose ?? \"?\"})…",
-       "a": [
-        "запись в журнал ошибок"
-       ],
-       "c": []
-      }
-     ]
     },
     {
      "k": "do",
@@ -89343,7 +89350,7 @@
        "c": [
         {
          "k": "do",
-         "t": "void releaseProcessedMessage(\"GOOGLE_BUDGET\", messageId);",
+         "t": "await releaseProcessedMessage(\"GOOGLE_BUDGET\", messageId);",
          "a": [
           "зовёт releaseProcessedMessage()"
          ],
@@ -91111,7 +91118,7 @@
      "c": [
       {
        "k": "do",
-       "t": "void releaseProcessedMessage(SITE_COVER_IMAGE_CHANNEL, deliveryKey);",
+       "t": "await releaseProcessedMessage(SITE_COVER_IMAGE_CHANNEL, deliveryKey);",
        "a": [
         "зовёт releaseProcessedMessage()"
        ],
@@ -91134,7 +91141,7 @@
      "c": [
       {
        "k": "do",
-       "t": "void releaseProcessedMessage(SITE_COVER_IMAGE_CHANNEL, deliveryKey);",
+       "t": "await releaseProcessedMessage(SITE_COVER_IMAGE_CHANNEL, deliveryKey);",
        "a": [
         "зовёт releaseProcessedMessage()"
        ],
@@ -91163,7 +91170,7 @@
      "c": [
       {
        "k": "do",
-       "t": "void releaseProcessedMessage(SITE_COVER_IMAGE_CHANNEL, deliveryKey);",
+       "t": "await releaseProcessedMessage(SITE_COVER_IMAGE_CHANNEL, deliveryKey);",
        "a": [
         "зовёт releaseProcessedMessage()"
        ],
@@ -91202,7 +91209,7 @@
      "c": [
       {
        "k": "do",
-       "t": "void releaseProcessedMessage(SITE_COVER_IMAGE_CHANNEL, deliveryKey);",
+       "t": "await releaseProcessedMessage(SITE_COVER_IMAGE_CHANNEL, deliveryKey);",
        "a": [
         "зовёт releaseProcessedMessage()"
        ],
@@ -91490,7 +91497,7 @@
     },
     {
      "k": "if",
-     "t": "await isDuplicateDelivery(SITE_LISTING_CHANGE_CHANNEL, deliveryKey)",
+     "t": "await isDuplicateDelivery(SITE_LISTING_CHANGE_CHANNEL, deliveryKey, { isNewEvent: () => siteChangeHappenedAga…",
      "a": [],
      "c": [
       {
@@ -91527,12 +91534,12 @@
         },
         {
          "k": "if",
-         "t": "action === \"deleted\" && property.publishedOnSite",
+         "t": "action === \"deleted\"",
          "a": [],
          "c": [
           {
            "k": "do",
-           "t": "await tx.property.update({ where: { id: property.id }, data: { publishedOnSite: false } });",
+           "t": "await tx.property.updateMany({ where: { id: property.id, publishedOnSite: true }, data: { publishedOnSite: fa…",
            "a": [
             "меняет в базе: property"
            ],
@@ -91551,7 +91558,7 @@
      "c": [
       {
        "k": "do",
-       "t": "void releaseProcessedMessage(SITE_LISTING_CHANGE_CHANNEL, deliveryKey);",
+       "t": "await releaseProcessedMessage(SITE_LISTING_CHANGE_CHANNEL, deliveryKey);",
        "a": [
         "зовёт releaseProcessedMessage()"
        ],
@@ -91849,7 +91856,7 @@
          "c": [
           {
            "k": "do",
-           "t": "void releaseProcessedMessage(\"SITE_LISTING_DELETED\", deliveryKey);",
+           "t": "await releaseProcessedMessage(\"SITE_LISTING_DELETED\", deliveryKey);",
            "a": [
             "зовёт releaseProcessedMessage()"
            ],
@@ -92601,7 +92608,7 @@
          "c": [
           {
            "k": "do",
-           "t": "void releaseProcessedMessage(WEBSITE_CHAT_CHANNEL, chatDeliveryKey);",
+           "t": "await releaseProcessedMessage(WEBSITE_CHAT_CHANNEL, chatDeliveryKey);",
            "a": [
             "зовёт releaseProcessedMessage()"
            ],
@@ -92773,49 +92780,49 @@
      ]
     },
     {
-     "k": "do",
-     "t": "const districtId = await findDistrictIdByName(data.districtName);",
-     "a": [
-      "зовёт findDistrictIdByName()"
-     ],
-     "c": []
-    },
-    {
-     "k": "do",
-     "t": "const decision = classifyInbound({ clientText: data.comment ?? \"\", budgetMin: data.budgetMin, budgetMax: data…",
-     "a": [
-      "зовёт classifyInbound()"
-     ],
-     "c": []
-    },
-    {
-     "k": "if",
-     "t": "decision.kind === \"OTHER\" && decision.reason",
-     "a": [],
-     "c": [
-      {
-       "k": "do",
-       "t": "void logSystemError( \"ai\", `Заявка с сайта заведена как «прочее обращение»: ${decision.reason}. Агенту не наз…",
-       "a": [
-        "запись в журнал ошибок"
-       ],
-       "c": []
-      }
-     ]
-    },
-    {
-     "k": "do",
-     "t": "const pageUrlPropertyId = await resolvePropertyFromPageUrl(data.pageUrl);",
-     "a": [
-      "зовёт resolvePropertyFromPageUrl()"
-     ],
-     "c": []
-    },
-    {
      "k": "try",
      "t": "пробует",
      "a": [],
      "c": [
+      {
+       "k": "do",
+       "t": "const districtId = await findDistrictIdByName(data.districtName);",
+       "a": [
+        "зовёт findDistrictIdByName()"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "const decision = classifyInbound({ clientText: data.comment ?? \"\", budgetMin: data.budgetMin, budgetMax: data…",
+       "a": [
+        "зовёт classifyInbound()"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "decision.kind === \"OTHER\" && decision.reason",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "void logSystemError( \"ai\", `Заявка с сайта заведена как «прочее обращение»: ${decision.reason}. Агенту не наз…",
+         "a": [
+          "запись в журнал ошибок"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "const pageUrlPropertyId = await resolvePropertyFromPageUrl(data.pageUrl);",
+       "a": [
+        "зовёт resolvePropertyFromPageUrl()"
+       ],
+       "c": []
+      },
       {
        "k": "do",
        "t": "({ clientId, created } = await createLeadFromChannel({ fullName: data.fullName, phone, source: \"WEBSITE\", kin…",
@@ -92833,7 +92840,7 @@
      "c": [
       {
        "k": "do",
-       "t": "void releaseProcessedMessage(WEBSITE_LEAD_CHANNEL, leadDeliveryKey);",
+       "t": "await releaseProcessedMessage(WEBSITE_LEAD_CHANNEL, leadDeliveryKey);",
        "a": [
         "зовёт releaseProcessedMessage()"
        ],

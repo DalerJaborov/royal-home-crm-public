@@ -603,24 +603,24 @@ function formatSessionTime(iso: string) {
 
 /** Активные устройства (не история, только те, что сейчас реально авторизованы).
  * Лишнее вытесняется, автовыход сам сработает без единого входа с устройства
- * дольше 7 дней. «Выйти» для случая «старый телефон сдох, а сессия там осталась»
+ * дольше срока сервера (inactivityDays). «Выйти» для случая «старый телефон сдох, а сессия там осталась»
  * обрывает её удалённо. */
-function ActiveSessionsSection() {
+export function ActiveSessionsSection() {
   const qc = useQueryClient();
-  const { data } = useQuery<{ maxDevices: number; sessions: ActiveSession[] }>({
+  // «Это устройство» приходит вместе со списком (26.12.2026): отдельный запрос мог задержаться или упасть, и «Выйти»
+  // стояло у всех строк, включая текущую. Пока сервер его не назвал, кнопок отзыва нет ни у кого.
+  const { data, isError, isFetching, refetch } = useQuery<{
+    maxDevices: number;
+    inactivityDays?: number;
+    currentSessionId?: string | null;
+    sessions: ActiveSession[];
+  }>({
     queryKey: ["me", "sessions"],
     queryFn: () => api("/me/sessions"),
     staleTime: 30_000,
   });
-  // «Это устройство» точным сравнением id сессии из refresh-cookie (см. GET
-  // /auth/session), а не угадыванием по отпечатку браузера. Раньше угаданный
-  // отпечаток не совпадал с сессией, заведённой ДО раскатки этой фичи: своё же
-  // устройство не подсвечивалось, и кнопка «Выйти» была видна на нём тоже.
-  const { data: mySid } = useQuery<{ sid: string | null }>({
-    queryKey: ["auth", "session"],
-    queryFn: () => api("/auth/session"),
-    staleTime: 60_000,
-  });
+  // Известно, только если текущий сеанс есть в самом списке.
+  const currentId = data?.sessions.find((s) => s.id === data.currentSessionId)?.id ?? null;
   const revoke = useMutation({
     mutationFn: (id: string) => api(`/me/sessions/${id}`, { method: "DELETE" }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["me", "sessions"] }),
@@ -630,14 +630,26 @@ function ActiveSessionsSection() {
     <section className="card">
       <div className="sec-h stack">
         <h2>Активные устройства</h2>
-        <span className="note">Не больше {data?.maxDevices ?? 3} одновременно, лишнее вытесняется</span>
+        {data && <span className="note">Не больше {data.maxDevices} одновременно, лишнее вытесняется</span>}
       </div>
-      {!data?.sessions.length ? (
+      {!data ? (
+        isError ? (
+          <p className="state err" role="alert">
+            <span className="dot crit" />
+            Не удалось загрузить устройства.{" "}
+            <button className="lnk" type="button" disabled={isFetching} onClick={() => void refetch()}>
+              Повторить
+            </button>
+          </p>
+        ) : (
+          <p className="state">Загружаем устройства…</p>
+        )
+      ) : !data.sessions.length ? (
         <p className="state">Нет активных устройств.</p>
       ) : (
         <div className="list">
           {data.sessions.map((s) => {
-            const isCurrent = mySid?.sid != null && s.id === mySid.sid;
+            const isCurrent = s.id === currentId;
             return (
               <div className="row" key={s.id}>
                 <span className="av" style={{ background: "var(--soft)", color: "var(--muted)" }}>
@@ -663,7 +675,7 @@ function ActiveSessionsSection() {
                     серая»: нажать её было нельзя и раньше, зато на узком
                     экране она вместе с меткой «Вы сейчас здесь» сжимала
                     название устройства до одной буквы в строке. */}
-                {!isCurrent && (
+                {currentId !== null && !isCurrent && (
                   <div className="act">
                     <button className="pill ghost sm" type="button" disabled={revoke.isPending} onClick={() => revoke.mutate(s.id)}>
                       Выйти
@@ -675,7 +687,17 @@ function ActiveSessionsSection() {
           })}
         </div>
       )}
-      <p className="state">Устройство само отключится, если им не пользовались 7 дней подряд.</p>
+      {data && data.sessions.length > 0 && currentId === null && (
+        <p className="state">
+          Не удалось определить, какое из устройств ваше текущее, поэтому выйти на других пока нельзя.{" "}
+          <button className="lnk" type="button" disabled={isFetching} onClick={() => void refetch()}>
+            Проверить снова
+          </button>
+        </p>
+      )}
+      {data?.inactivityDays ? (
+        <p className="state">Устройство само отключится, если им не пользовались {data.inactivityDays} дней подряд.</p>
+      ) : null}
     </section>
   );
 }

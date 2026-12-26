@@ -103,6 +103,9 @@ const UNIQUE_VIOLATION = "P2002";
  */
 const STALE_AFTER_MS = 10 * 60 * 1000;
 
+/** Сколько раз пробуем снять отметку после сбоя (паузы 0,3 и 0,6 с). */
+const RELEASE_ATTEMPTS = 3;
+
 function systemErrorSourceFor(channel: string): SystemErrorSource {
   if (channel === "TELEGRAM") return "telegram";
   if (channel === "WHATSAPP" || channel === "INSTAGRAM" || channel === "FACEBOOK") return "meta";
@@ -132,7 +135,14 @@ async function reportStaleDeliveryReclaimed(
 export async function isDuplicateDelivery(
   channel: string,
   messageId?: string | null,
-  options?: { requireClaim?: boolean },
+  options?: {
+    requireClaim?: boolean;
+    /**
+     * Ключ без id события (по содержимому): то же содержимое может прийти и новым настоящим событием. Спрашивается только
+     * у ЗАВЕРШЁННОЙ отметки; «да» — отметка занимается заново, и из одновременных доставок проходит одна (26.12.2026).
+     */
+    isNewEvent?: () => Promise<boolean>;
+  },
 ): Promise<boolean> {
   // Без идентификатора отличить повтор не от чего: событие без mid (например, ответ
   // на историю) обрабатываем как раньше. Придумывать ключ из текста нельзя — клиент
@@ -160,7 +170,14 @@ export async function isDuplicateDelivery(
     // пробуем поставить отметку заново.
     return isDuplicateDelivery(channel, messageId, options);
   }
-  if (existing.completedAt) return true; // обработано успешно — настоящий дубль
+  if (existing.completedAt) {
+    if (!options?.isNewEvent || !(await options.isNewEvent())) return true; // обработано успешно — настоящий дубль
+    const reopened = await prisma.processedMessage.updateMany({
+      where: { channel, messageId, completedAt: existing.completedAt, createdAt: existing.createdAt },
+      data: { createdAt: new Date(), completedAt: null, claimedBy: PROCESS_INSTANCE_ID },
+    });
+    return reopened.count === 0;
+  }
 
   // Владелец другой (и не null — «безымянные» отметки старых строк до этой
   // правки считаем как раньше, только по возрасту) — это либо мёртвый
@@ -221,10 +238,19 @@ export async function markProcessedMessageComplete(channel: string, messageId?: 
  */
 export async function releaseProcessedMessage(channel: string, messageId?: string | null): Promise<void> {
   if (!messageId) return;
-  try {
-    await prisma.processedMessage.deleteMany({ where: { channel, messageId } });
-  } catch (err) {
-    console.error("[webhook] отметка обработки не снята после сбоя:", err instanceof Error ? err.message : err);
+  // Обработку чаще всего роняет тот же краткий сбой базы, что мешает и снять отметку: пробуем ещё, иначе честный
+  // повтор считался бы дублем до STALE_AFTER_MS (26.12.2026).
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await prisma.processedMessage.deleteMany({ where: { channel, messageId } });
+      return;
+    } catch (err) {
+      if (attempt >= RELEASE_ATTEMPTS) {
+        console.error("[webhook] отметка обработки не снята после сбоя:", err instanceof Error ? err.message : err);
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 300 * attempt));
+    }
   }
 }
 

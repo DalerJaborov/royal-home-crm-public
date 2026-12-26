@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { api, ApiError } from "../lib/api";
 import { useNow } from "../hooks/useNow";
 import { codeFieldLabel, effectiveChannel, deliveryText, resendChannel } from "../lib/codeDelivery";
-import { useStepUpCode, type StepUpMethod } from "../hooks/useStepUpCode";
+import { useStepUpCode, useStepUpStatus, type StepUpMethod } from "../hooks/useStepUpCode";
 import { Rh2Sheet } from "./rh2/Rh2Sheet";
 
 /**
@@ -36,19 +36,13 @@ export function StepUpDialog({
   onConfirmed: () => void;
   onCancel: () => void;
 }) {
-  const [method, setMethod] = useState<StepUpMethod | null>(null);
+  const { status, failed, retry } = useStepUpStatus<{ elevated: boolean; method: StepUpMethod }>();
+  const method = status?.method ?? null;
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const codeSend = useStepUpCode(setCode);
   const sendCode = codeSend.send;
-
-  useEffect(() => {
-    // Отказ читаем как «подтверждаем кодом из СМС»: самый частый случай.
-    api<{ elevated: boolean; method: StepUpMethod }>("/auth/step-up")
-      .then((s) => setMethod(s.method))
-      .catch(() => setMethod("code"));
-  }, []);
 
   useEffect(() => {
     if (method === "code") void sendCode();
@@ -57,7 +51,7 @@ export function StepUpDialog({
   const isTotp = method === "totp";
   const now = useNow(method === "code");
   const waitSec = Math.max(0, Math.ceil((codeSend.resendAt - now) / 1000));
-  const ready = code.length === 6;
+  const ready = method !== null && code.length === 6;
 
   async function submit() {
     if (!ready || submitting) return;
@@ -98,7 +92,17 @@ export function StepUpDialog({
       <p className="state">{description}</p>
 
       {method === null ? (
-        <p className="state">Проверяем, как подтвердить…</p>
+        failed ? (
+          <p className="state err" role="alert">
+            <span className="dot crit" />
+            Не удалось узнать, как подтвердить.{" "}
+            <button type="button" className="lnk" onClick={retry}>
+              Повторить
+            </button>
+          </p>
+        ) : (
+          <p className="state">Проверяем, как подтвердить…</p>
+        )
       ) : (
         <label className="field" style={{ marginTop: 12 }}>
           <span className="lab">{isTotp ? "Код подтверждения" : codeFieldLabel(effectiveChannel(codeSend.channel, codeSend.fallbackAt, now))}</span>

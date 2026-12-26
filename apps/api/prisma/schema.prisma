@@ -708,7 +708,7 @@ model LoginLog {
 /// логин: повторный вход с того же браузера обновляет ту же строку. Refresh-токен несёт
 /// id этой записи (sid) — так можно отозвать конкретное устройство (см. POST
 /// /me/sessions/:id/revoke) и ограничить число одновременных устройств на аккаунт
-/// (см. lib/sessions.ts). revokedAt=null и lastSeenAt моложе 7 дней — сессия активна;
+/// (см. lib/sessions.ts). revokedAt=null и lastSeenAt моложе SESSION_INACTIVITY_MS — сессия активна;
 /// иначе следующий /auth/refresh с её refresh-токеном отклоняется как истёкший.
 model Session {
   id         String    @id @default(uuid())
