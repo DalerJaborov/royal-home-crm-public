@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { chooseNarration, narrationCurrencyError, narrationFitsType, pickNarrationVoice, type NarrationFacts, type NarrationOptionsView, type NarrationWizardChoice } from "@royal-home/shared";
+import { chooseNarration, narrationCurrencyError, narrationFitsType, narrationTextNotice, pickNarrationVoice, type NarrationFacts, type NarrationOptionsView, type NarrationWizardChoice } from "@royal-home/shared";
 import { api } from "../../lib/api";
 import { NarrationComposer, narrationListenFresh, resolveNarrationDraft, type NarrationListened } from "../NarrationComposer";
 
@@ -84,6 +84,9 @@ export function NarrationChoice({ facts, value, onChange }: {
         {/* Свой текст с долларами сервер не примет (#348): сказать сразу, до сохранения, а не после. */}
         {value.script && narrationCurrencyError(value.script) && <p className="rounded-lg bg-[var(--warn-bg)] p-3 text-sm" role="alert">
           {narrationCurrencyError(value.script)}. Если сохранить так, озвучка соберётся по шаблону и придёт вам на прослушивание.</p>}
+        {/* Чужая цена в тексте (26.12.2026): красная строка с суммами — в самом редакторе, здесь — что будет, если сохранить. */}
+        {value.script && !narrationCurrencyError(value.script) && narrationTextNotice(value.script, shownFacts)?.block && <p className="rounded-lg bg-[var(--warn-bg)] p-3 text-sm" role="alert">
+          Если сохранить так, озвучка соберётся по шаблону с ценой карточки и придёт вам на прослушивание.</p>}
         {/* Правда о том, что будет (21.11.2026, владелец: «одобрение сразу там же»): «Сохранить» = одобрить, просьб потом нет. */}
         <p className="rounded-lg bg-blue/10 p-3 text-sm">
           {data?.autoGenerate

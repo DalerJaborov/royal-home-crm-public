@@ -1,15 +1,16 @@
 import { z } from "zod";
-import { formatPropertyCode, isReadOnlyRole, type NarrationConfig } from "@royal-home/shared";
+import { formatPropertyCode, isReadOnlyRole, narrationFactWarnings, narrationFactWarningsLine, type NarrationConfig } from "@royal-home/shared";
 import { prisma } from "../../../db.js";
 import { AssistantActionError, type AssistantActionActor, type AssistantActionExecutor, type AssistantActionSnapshot } from "../../../lib/assistantActions.js";
 import { dushanbeDateTimeString } from "../../../lib/dushanbeTime.js";
 import { afterNarrationApproved, approveNarrationVersion, isNarrationOwnerRole, narrationAwaitsHuman, narrationAutoEnabled, requestAutoNarration } from "../../../lib/narrationAutoFlow.js";
 import { loadNarrationConfiguration } from "../../../lib/narrationGeneration.js";
 import { clipCountsAsPublished } from "../../../lib/publishedClip.js";
-import { NARRATION_PRICE_NOT_IN_TJS_APPROVE_TEXT, narrationFactsCurrent, narrationScriptError } from "../../../lib/propertyNarration.js";
+import { NARRATION_PRICE_MISMATCH_APPROVE_TEXT, NARRATION_PRICE_NOT_IN_TJS_APPROVE_TEXT, narrationFactsCurrent, narrationPriceDoubt, narrationRate, narrationScriptError, narrationVersionPrice, narrationVoicePriceBlock } from "../../../lib/propertyNarration.js";
+import { afterApproval, narrationForecast } from "../../../lib/narrationForecast.js";
 import { logSystemError } from "../../../lib/systemError.js";
 import { matchByName, narrationAccessForAgent, narrationTemplatesFor, type NarrationClicker } from "../../../lib/staffNarration.js";
-import { narrationApprovedText, sendNarrationAudioToAgent } from "../../../telegram/assistantNarration.js";
+import { narrationApprovedReply, sendNarrationAudioToAgent } from "../../../telegram/assistantNarration.js";
 import type { AssistantActor } from "../actor.js";
 import { propertyHref } from "./propertyPresenter.js";
 import { resolveRefOrThrow } from "./propertyToolSupport.js";
@@ -186,10 +187,20 @@ const requestArgs = z.object({
   template: z.string().trim().min(1).max(120).optional(),
   reroll: z.boolean().optional(),
   script: z.string().trim().min(SCRIPT_MIN).max(5000).optional(),
-}).refine((a) => !!(a.voice || a.template || a.reroll || a.script), { message: "Скажите, что поменять: голос, шаблон или текст" });
+  /** «Озвучь и выложи» без правок (26.12.2026): озвучка по данным карточки, ролик выйдет после одобрения. */
+  release: z.boolean().optional(),
+}).refine((a) => !!(a.voice || a.template || a.reroll || a.script || a.release), { message: "Скажите, что поменять: голос, шаблон или текст" });
 type RequestArgs = z.infer<typeof requestArgs>;
 
 const numbersOf = (text: string) => new Set(text.match(/\d+/gu) ?? []);
+
+/** Что в тексте спорит с карточкой, но не запрещает озвучку: непонятная сумма, этаж, комнаты, площадь, район. */
+async function scriptDoubts(script: string, property: Subject["property"]): Promise<string | null> {
+  const rate = property.currency === "USD" ? await narrationRate() : null;
+  const districts = (await prisma.district.findMany({ select: { name: true } })).map((d) => d.name);
+  const facts = narrationFactWarningsLine(narrationFactWarnings(script, { rooms: property.rooms, floor: property.floor, areaSqm: Number(property.areaSqm) || null, district: property.district?.name ?? null }, districts));
+  return [narrationPriceDoubt(narrationVersionPrice({ script, factsSnapshot: { usdToTjs: rate } }, property)), facts].filter(Boolean).join(" ") || null;
+}
 
 /** Всё, что проверяется и на карточке «было → станет», и перед записью (состояние читается свежим). */
 async function prepareRequest(args: RequestArgs, agentId: string) {
@@ -212,11 +223,21 @@ async function prepareRequest(args: RequestArgs, agentId: string) {
     templateId = found.item.id;
   }
   if (args.script) {
-    const problem = narrationScriptError(args.script);
+    const rate = property.currency === "USD" ? await narrationRate() : null;
+    const card = { price: Number(property.price), currency: property.currency, usdToTjs: rate };
+    // Другая цена в тексте (26.12.2026: №211, 253, 268 вышли с чужой ценой) — отказ с подсказкой, что сделать первым.
+    const blocked = narrationVoicePriceBlock({ script: args.script, factsSnapshot: { usdToTjs: rate } }, property);
+    if (blocked) throw new AssistantActionError(409, blocked.code, blocked.code === "PRICE_MISMATCH" ? `${blocked.text} (Инструмент: change_property_price с renewVoice.)` : blocked.text);
+    const problem = narrationScriptError(args.script, card);
     if (problem) throw new AssistantActionError(400, "INVALID", problem);
   }
   return { ...subject, config, voiceId, templateId };
 }
+
+const forecastLine = async (propertyId: string): Promise<string> => {
+  const f = await narrationForecast(propertyId).catch(() => null);
+  return f ? (f.releases ? afterApproval(f.ru) : f.ru) : "";
+};
 
 export interface NarrationRequestSnap extends AssistantActionSnapshot {
   propertyId: string; shortId: number; revision: number; latestId: string | null; latestStatus: string | null;
@@ -237,6 +258,9 @@ export const requestNarrationExecutor: AssistantActionExecutor<RequestArgs> = {
     const lastScript = latest?.script ?? null;
     const newNumbers = args.script ? [...numbersOf(args.script)].filter((n) => !numbersOf(lastScript ?? "").has(n)) : [];
     const toOwner = ownerIdOf(property) !== actor.agentId;
+    const doubts = args.script ? await scriptDoubts(args.script, property) : null;
+    const attention = [doubts, newNumbers.length ? `в тексте появились числа, которых не было: ${newNumbers.slice(0, 6).join(", ")} — проверьте` : ""].filter(Boolean).join(" ");
+    const forecast = await narrationForecast(property.id);
     return {
       title: `🎙 Новая озвучка ${code}`,
       was: {
@@ -245,10 +269,12 @@ export const requestNarrationExecutor: AssistantActionExecutor<RequestArgs> = {
         ...(latest?.templateId ? { Шаблон: templateName(config, latest.templateId) ?? "—" } : {}),
       },
       becomes: {
-        Текст: args.script ?? (args.template || args.reroll ? "CRM соберёт новый текст по шаблону" : "тот же"),
+        Текст: args.script ?? (args.template || args.reroll || (args.release && !args.voice) ? "CRM соберёт новый текст по шаблону" : "тот же"),
         Голос: voiceName(config, voiceId) ?? voiceName(config, latest?.voiceId) ?? "по умолчанию",
         ...(templateId ? { Шаблон: templateName(config, templateId) ?? "—" } : args.reroll ? { Шаблон: "другой случайный" } : {}),
-        ...(newNumbers.length ? { Внимание: `в тексте появились числа, которых не было: ${newNumbers.slice(0, 6).join(", ")} — проверьте` } : {}),
+        ...(attention ? { Внимание: attention } : {}),
+        // Выйдет ли ролик после этой озвучки: то же решение, по которому CRM его потом собирает (26.12.2026).
+        Ролик: [forecast.releases ? afterApproval(forecast.ru) : forecast.ru, forecast.warning].filter(Boolean).join(" "),
       },
       risk: `Озвучка платная и готовится около минуты; прежняя остаётся в истории. ${toOwner ? "Готовую пришлю агенту объекта; вам — по просьбе «пришли озвучку»." : "Готовую пришлю сюда с кнопкой «Одобрить»."}`,
     };
@@ -267,7 +293,7 @@ export const requestNarrationExecutor: AssistantActionExecutor<RequestArgs> = {
           result: {
             versionId: outcome.versionId, revision: outcome.revision, status: "QUEUED", propertyShortId: property.shortId, href: propertyHref(property.shortId),
             deliversTo: ownerIdOf(property) === actor.agentId ? "you" : "owner",
-            message: "Заказала новую озвучку: когда будет готова, файл придёт карточкой с кнопкой «Одобрить».",
+            message: `Заказала новую озвучку: когда будет готова, файл придёт карточкой с кнопкой «Одобрить». ${await forecastLine(property.id)}`,
           },
           audit: { entityType: "Property", entityId: property.id },
         };
@@ -275,7 +301,8 @@ export const requestNarrationExecutor: AssistantActionExecutor<RequestArgs> = {
       case "BUSY": throw refuse(409, "BUSY", "Предыдущая озвучка ещё готовится. Попробуйте через минуту.");
       case "OFF": throw refuse(409, "OFF", "Автоозвучка выключена в настройках.");
       case "DISABLED": throw refuse(409, "DISABLED", "Для этого объекта выбрано «Без озвучки».");
-      case "UNCHANGED": throw refuse(409, "UNCHANGED", "Другого подходящего шаблона нет: текст остался бы тем же.");
+      case "UNCHANGED": if (args.release) throw refuse(409, "UNCHANGED", "Озвучка с этими данными уже готова, вторую не заказываю. Чтобы ролик вышел, её нужно одобрить (approve_narration).");
+        throw refuse(409, "UNCHANGED", "Другого подходящего шаблона нет: текст остался бы тем же.");
       default: throw refuse(409, "STALE", "Уже есть новая версия озвучки. Посмотрите её и скажите, что поменять.");
     }
   },
@@ -289,7 +316,9 @@ export const requestNarrationPlugin: AssistantWriteToolPlugin = {
     "или ПЕРЕПИСАННЫЙ ТЕКСТ (script — весь текст целиком; на карточке человек увидит «было → станет»). " +
     "Звать: «поставь мужской голос в 205», «другой шаблон», «убери про ремонт», «сделай короче». Для правки текста сначала возьми текущий из narration_status " +
     "и измени только то, что просили; ничего не выдумывай — ни цену, ни этаж, ни ремонт, ни район, которых нет в тексте или карточке. Цифры можно писать цифрами: при озвучке CRM сама превратит их в слова. Этаж называй без этажности дома («тринадцатый этаж», а не «тринадцатый из пятнадцати»). " +
-    "Если просят изменить сами данные объекта (этаж, цена) — это не озвучка: request_property_change / change_property_price. После вызова ответь одной фразой: «Подтвердите».",
+    "«Озвучь и выложи» без правок текста — release: true. " +
+    "Просьба с НОВОЙ ЦЕНОЙ («279-а 1 миллиону 290 ҳазор озвучка кунед, пост кунед») — это change_property_price с renewVoice: true, а не этот инструмент: цену в script не пиши, если она не та, что в карточке, — сервер откажет. " +
+    "Другие данные объекта (этаж, комнаты) — request_property_change. На карточке строка «Ролик» говорит, выйдет ли он заново; если не выйдет, перескажи причину. После вызова ответь одной фразой: «Подтвердите».",
   parameters: {
     type: "object",
     properties: {
@@ -297,6 +326,7 @@ export const requestNarrationPlugin: AssistantWriteToolPlugin = {
       voice: { type: "string", description: "Имя голоса из списка narration_status" },
       template: { type: "string", description: "Имя шаблона из списка narration_status" },
       reroll: { type: "boolean", description: "true — взять случайный другой шаблон и концовку" },
+      release: { type: "boolean", description: "true — человек просит озвучить и выложить ролик заново, ничего не меняя в тексте" },
       script: { type: "string", description: "Новый текст озвучки ЦЕЛИКОМ (не фрагмент), от 10 знаков" },
     },
     required: ["ref"],
@@ -323,6 +353,8 @@ async function checkApprovable(subject: Subject): Promise<NonNullable<Subject["l
   // Аудио по тексту маркетинга и самоодобренное на вышедшем ролике тоже ждут человека (ревью 18.11) — те же права.
   if (!await narrationAwaitsHuman(property.id, property, latest)) throw new AssistantActionError(409, "ALREADY", "Эту озвучку уже одобрили.");
   if (latest.source === "BACKFILL" && !isNarrationOwnerRole(access.role)) throw new AssistantActionError(403, "FORBIDDEN", "Эту озвучку одобряет владелец (директор).");
+  const priceBlock = narrationVoicePriceBlock(latest, property);
+  if (priceBlock) throw new AssistantActionError(409, priceBlock.code, `${priceBlock.text} Одобрить её нельзя.`);
   if (!narrationFactsCurrent(latest, property)) throw new AssistantActionError(409, "STALE", "Данные объекта изменились после подготовки озвучки. Нужна новая озвучка с актуальными данными.");
   return latest;
 }
@@ -346,11 +378,13 @@ export const approveNarrationExecutor: AssistantActionExecutor<ApproveArgs> = {
     const subject = await loadSubject(args.ref, actor.agentId);
     const latest = await checkApprovable(subject);
     const { config } = await loadNarrationConfiguration({ clones: { agentId: actor.agentId } });
+    const forecast = await narrationForecast(subject.property.id);
+    const doubts = await scriptDoubts(latest.script, subject.property);
     return {
       title: `✅ Одобрить озвучку ${codeOf(subject.property)}`,
       was: { Статус: "ждёт одобрения", Текст: latest.script, Голос: voiceName(config, latest.voiceId) ?? "—", Версия: latest.revision },
-      becomes: { Статус: "одобрена и идёт в работу" },
-      risk: "После одобрения озвучка идёт в ролик (монтажёру или CRM заменит в нём звук), а ролик выходит в соцсети. Отменить нельзя: поправить можно только новой озвучкой.",
+      becomes: { Статус: forecast.releases ? "одобрена и идёт в ролик" : "одобрена, но ролик не поменяется", Ролик: [forecast.ru, forecast.warning].filter(Boolean).join(" "), ...(doubts ? { Внимание: doubts } : {}) },
+      risk: "Одобрение отменить нельзя: поправить можно только новой озвучкой.",
       irreversible: true,
     };
   },
@@ -359,9 +393,10 @@ export const approveNarrationExecutor: AssistantActionExecutor<ApproveArgs> = {
     if (!snap.versionId) throw new AssistantActionError(409, "NO_VERSION", "Озвучки ещё нет");
     const clicker = await approveClicker(actor, snap.propertyId);
     // Одна функция одобрения с кнопкой «Одобрить» и маршрутом approve, затем та же передача дальше.
-    const approval = await approveNarrationVersion({ propertyId: snap.propertyId, versionId: snap.versionId, expectedRevision: snap.revision, actorId: clicker.agentId, isManager: clicker.isManager, actorRole: clicker.role });
+    const approval = await approveNarrationVersion({ propertyId: snap.propertyId, versionId: snap.versionId, expectedRevision: snap.revision, actorId: clicker.agentId, isManager: clicker.isManager, actorRole: clicker.role, releaseAsked: true });
     if (approval === "FORBIDDEN") throw new AssistantActionError(403, "FORBIDDEN", "Эту озвучку вам одобрять нельзя");
     if (approval === "PRICE_NOT_IN_TJS") throw new AssistantActionError(409, "PRICE_NOT_IN_TJS", NARRATION_PRICE_NOT_IN_TJS_APPROVE_TEXT);
+    if (approval === "PRICE_MISMATCH") throw new AssistantActionError(409, "PRICE_MISMATCH", NARRATION_PRICE_MISMATCH_APPROVE_TEXT);
     if (approval !== "AUDIO_APPROVED") throw new AssistantActionError(409, "STALE", "Уже есть новая версия озвучки или данные объекта изменились: посмотрите актуальную.");
     let delivery: Awaited<ReturnType<typeof afterNarrationApproved>> | null = null;
     try { delivery = await afterNarrationApproved(snap.propertyId, snap.versionId); }
@@ -372,7 +407,7 @@ export const approveNarrationExecutor: AssistantActionExecutor<ApproveArgs> = {
     return {
       result: {
         versionId: snap.versionId, revision: snap.revision, approved: true, delivery, propertyShortId: snap.shortId, href: propertyHref(snap.shortId),
-        message: delivery ? narrationApprovedText(delivery) : "Одобрено, но передать дальше сразу не вышло. Нажмите «Одобрить» под карточкой озвучки ещё раз или проверьте в CRM.",
+        message: delivery ? await narrationApprovedReply(snap.propertyId, delivery) : "Одобрено, но передать дальше сразу не вышло. Нажмите «Одобрить» под карточкой озвучки ещё раз или проверьте в CRM.",
       },
       audit: { entityType: "Property", entityId: snap.propertyId },
     };
@@ -383,7 +418,7 @@ export const approveNarrationPlugin: AssistantWriteToolPlugin = {
   name: TOOL_APPROVE,
   level: "C",
   description:
-    "Одобрить готовую озвучку объекта: после этого она идёт в ролик, а ролик выходит в соцсети. Звать: «выпускай», «одобряю озвучку 205», «всё хорошо, давай». " +
+    "Одобрить готовую озвучку объекта: после этого она идёт в ролик; выйдет ли ролик и когда — строка «Ролик» на карточке, перескажи её. Звать: «выпускай», «одобряю озвучку 205», «всё хорошо, давай». " +
     "Одобряется только готовая озвучка последней версии; если её ещё нет или она не готова — отказ с причиной, перескажи её. " +
     "Если человек не слышал файл и не видел текст — предложи сначала послушать (send_narration_audio). После вызова ответь одной фразой: «Подтвердите».",
   parameters: { type: "object", properties: { ref: { type: "string", description: "Номер объекта: «ОБ-205», «205» или id. Номер передавай так, как написал человек, с приставкой: «ПР-001299» не сокращай до «1299»" } }, required: ["ref"] },

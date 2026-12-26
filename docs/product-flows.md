@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **835**. Развилок в самих путях: **2702**; вместе с задачами по расписанию и фоновыми заданиями — **4892**. Модулей: **93**.
+Путей: **835**. Развилок в самих путях: **2704**; вместе с задачами по расписанию и фоновыми заданиями — **4898**. Модулей: **93**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -11536,10 +11536,18 @@
 - если outcome === "PRICE_NOT_IN_TJS"
   - return res.status(409).json({ error: NARRATION_PRICE_NOT_IN_TJS_APPROVE_TEXT });
     · ответ 409
+- если outcome === "PRICE_MISMATCH"
+  - return res.status(409).json({ error: NARRATION_PRICE_MISMATCH_APPROVE_TEXT });
+    · ответ 409
 - const delivery = outcome === "AUDIO_APPROVED" ? await afterNarrationApproved(p.id, versionId.data) : undefine…
   · зовёт afterNarrationApproved()
 - const publishAt = delivery === "CRM_REMIX" ? await estimateNarrationPublishAt(p.id).catch(()
   · зовёт estimateNarrationPublishAt()
+- const forecast = delivery === "CRM_REMIX" || delivery === "NOT_RELEASED" ? await narrationForecast(p.id).catc…
+  · зовёт narrationForecast()
+- если note
+  - return res.json({ ok: true, delivery, note });
+    · ответ 200
 - res.json({ ok: true, ...(delivery ? { delivery } : {}), ...(publishAt ? { publishAt: publishAt.toISOString() …
   · ответ 200
 
@@ -11913,6 +11921,8 @@
   · читает в базе: smsMessage
 - const latestAwaitsHuman = versions[0] ? await narrationAwaitsHuman(p.id, p, versions[0]) : false;
   · зовёт narrationAwaitsHuman()
+- const forecast = versions[0] && await clipCountsAsPublished(p.id, p) ? await narrationForecast(p.id).catch(()
+  · зовёт clipCountsAsPublished()
 - const latestAudioSec = versions[0]?.status === "READY" && versions[0].storageKey && versions[0].audioSec == n…
   · зовёт narrationAudioSec()
 - res.json({ versions: versions.map((v)
@@ -11957,7 +11967,9 @@
     · ответ 201
 - const facts = narrationFacts(p, config.liveWords === true);
   · зовёт narrationFacts()
-- const error = narrationScriptError(script);
+- const priced = withNarrationRate(facts, await narrationRate());
+  · зовёт withNarrationRate()
+- const error = narrationScriptError(script, priced);
   · зовёт narrationScriptError()
 - если error
   - return res.status(400).json({ error });
@@ -14082,8 +14094,10 @@
 - если addressChanged && !hasManualCoords && updated.address
   - geocodeInBackground(updated.id);
     · зовёт geocodeInBackground()
-- await runPostUpdateEffects({ existing: priceBefore, updated, changedFields, priceActuallyChanged: priceDelive…
+- const effects = await runPostUpdateEffects({ existing: priceBefore, updated, changedFields, priceActuallyChan…
   · зовёт runPostUpdateEffects()
+- const priceNote = priceDelivery ? { priceChangeNote: priceChangeText(stagedPriceDelivery(updated.publishedCha…
+  · зовёт priceChangeText()
 - const registryError = registryChoice.data.registry ? registryChoiceError(await applyRegistryChoice(updated.id…
   · зовёт registryChoiceError()
 - если !registryChoice.data.registry
@@ -14104,9 +14118,9 @@
 - publishPropertyUpdated({ propertyId: updated.id, agentId: updated.assignedAgentId, stage: updated.status, act…
   · зовёт publishPropertyUpdated()
 - если registryError
-  - return res.status(207).json({ ...presentProperty(updated, req), registryError });
+  - return res.status(207).json({ ...presentProperty(updated, req), ...priceNote, registryError });
     · ответ 207
-- res.json(presentProperty(updated, req));
+- res.json({ ...presentProperty(updated, req), ...priceNote });
   · ответ 200
 
 ### POST /api/v1/properties/bulk-sync
@@ -23963,6 +23977,15 @@
           - await prisma.pendingInstagramContainer.update({ where: { id: row.id }, data: { status: "CANCELLED", resolvedA…
             · меняет в базе: pendingInstagramContainer
           - void logSystemError("meta", `Instagram (объект ${row.propertyId}): отложенный контейнер отменён — ${statusBlo…
+            · запись в журнал ошибок
+          - continue;
+            · переходит к следующему
+        - const voicePrice = row.kind === "REEL" || (row.storyKind ?? "VIDEO") === "VIDEO" ? await clipVoicePriceProble…
+          · зовёт clipVoicePriceProblem()
+        - если voicePrice
+          - await prisma.pendingInstagramContainer.update({ where: { id: row.id }, data: { status: "CANCELLED", resolvedA…
+            · меняет в базе: pendingInstagramContainer
+          - void logSystemError("meta", `Instagram (объект ${row.propertyId}): отложенный ролик отменён — ${voicePrice}`);
             · запись в журнал ошибок
           - continue;
             · переходит к следующему
@@ -34694,6 +34717,12 @@
     - throw new Error("publishApprovedPost: нужно передать ровно одно из propertyId / freeVideoId");
       · ошибка Error — «publishApprovedPost: нужно передать ровно одно из propertyId / freeVid»
   - если owner.kind === "property"
+    - const problem = await clipVoicePriceProblem(owner.id);
+      · зовёт clipVoicePriceProblem()
+    - если problem
+      - void logSystemError("meta", `Объект ${owner.id}: ролик не опубликован — ${problem}`, { dedupKey: `clip-voice-…
+        · запись в журнал ошибок
+  - если owner.kind === "property"
     - params = { ...params, caption: await maskPropertyCaptionForPublish(owner.id, params.caption) };
       · дословно из кода
   - function metaFailureText(label: string, result: PublishResult): string { if (!result.retriable) return `Публи…
@@ -35131,6 +35160,11 @@
   - return;
     · дальше не идёт, ничего не меняя
 - если await blockDuplicateFinalBeforePublish(property.id, property.shortId, diskPath)
+  - await releaseQueueIfClear(property.id);
+    · зовёт releaseQueueIfClear()
+  - return;
+    · дальше не идёт, ничего не меняя
+- если await blockWrongVoicePriceBeforePublish(property.id, property.shortId)
   - await releaseQueueIfClear(property.id);
     · зовёт releaseQueueIfClear()
   - return;

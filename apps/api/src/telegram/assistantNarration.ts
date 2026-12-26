@@ -11,12 +11,12 @@ import { isCancelOnly } from "../ai/assistant/deletionRefusal.js";
  * что у маршрута approve), новая версия — requestAutoNarration (та же дверь
  * генерации и тот же дневной потолок).
  */
-import { formatPropertyCode, narrationCurrencyError, narrationVariants, type NarrationConfig } from "@royal-home/shared";
-import { NARRATION_PRICE_NOT_IN_TJS_APPROVE_TEXT } from "../lib/propertyNarration.js";
+import { formatPropertyCode, narrationVariants, type NarrationConfig } from "@royal-home/shared";
+import { NARRATION_PRICE_MISMATCH_APPROVE_TEXT, NARRATION_PRICE_NOT_IN_TJS_APPROVE_TEXT, narrationVoicePriceBlock } from "../lib/propertyNarration.js";
+import { afterApproval, narrationForecast, publishTimeWords, type NarrationForecast } from "../lib/narrationForecast.js";
 import { prisma } from "../db.js";
 import { localVideoFilePath } from "../lib/localVideoStorage.js";
 import { afterNarrationApproved, approveNarrationVersion, NARRATION_OWNER_ROLES, UNAPPROVED_AWAITS_HUMAN_WHERE, requestAutoNarration, type NarrationDeliveryStart } from "../lib/narrationAutoFlow.js";
-import { estimateNarrationPublishAt } from "../lib/videoHandoff.js";
 import { isWithinDushanbeWindow } from "../lib/dushanbeTime.js";
 import { narrationLastChoiceFor } from "../lib/narrationLastChoice.js";
 import { loadNarrationConfiguration, readyVoiceSamples } from "../lib/narrationGeneration.js";
@@ -52,7 +52,7 @@ const copy = {
     remadeCrm: "Ролик уже вышел со старой озвучкой. После одобрения ролик с новой озвучкой сразу уйдёт в соцсети (ночью утром в 09:00), старые посты CRM снимет сама.",
     samples: "Образцы голосов: одна и та же фраза. Послушайте и выберите ниже.",
     b: { approve: "✅ Одобрить", edit: "✏️ Править текст", voice: "🎙 Другой голос", template: "📝 Другой шаблон", randomTemplate: "🎲 Случайный другой шаблон" },
-    approved: (d: NarrationDeliveryStart) => `✅ Одобрено. ${d === "CRM_REMIX" ? "CRM накладывает новую озвучку, ролик сразу уйдёт в соцсети (ночью утром в 09:00). Время выхода видно в карточке объекта, старые посты CRM снимет сама." : d === "SOUND_REMAKE" ? "Ролик уже вышел: монтажёр заменит в нём только голос, старые посты снимутся, когда выйдет новый." : d === "ADD_VOICE" ? "Ролик уже смонтирован: монтажёр вклеит в него голос, потом ролик выйдет." : d === "QUEUED" ? "Аудио уходит монтажёру." : d === "WAITING_FOR_MONTAGE" ? "Монтажёр получит аудио, когда объект попадёт в монтаж." : d === "PREVIEW" ? "Отправка монтажёру пока выключена в настройках." : d === "DISABLED" ? "Для объекта выбрано «Без озвучки», монтажёру ничего не уходит." : "Монтажёр уже получил эту версию."}`,
+    approved: (d: NarrationDeliveryStart) => `✅ Одобрено. ${d === "CRM_REMIX" ? "CRM накладывает новую озвучку, ролик сразу уйдёт в соцсети (ночью утром в 09:00). Время выхода видно в карточке объекта, старые посты CRM снимет сама." : d === "SOUND_REMAKE" ? "Ролик уже вышел: монтажёр заменит в нём только голос, старые посты снимутся, когда выйдет новый." : d === "ADD_VOICE" ? "Ролик уже смонтирован: монтажёр вклеит в него голос, потом ролик выйдет." : d === "QUEUED" ? "Аудио уходит монтажёру." : d === "WAITING_FOR_MONTAGE" ? "Монтажёр получит аудио, когда объект попадёт в монтаж." : d === "NOT_RELEASED" ? "Ролик в соцсетях останется прежним." : d === "PREVIEW" ? "Отправка монтажёру пока выключена в настройках." : d === "DISABLED" ? "Для объекта выбрано «Без озвучки», монтажёру ничего не уходит." : "Монтажёр уже получил эту версию."}`,
     backfill: "Ролик уже в монтаже. Озвучка собрана по шаблону и голосу по умолчанию; после вашего одобрения mp3 уйдёт монтажёру.",
     remind: (code: string) => `🎙 Озвучка для ${code} ждёт вашего одобрения уже три часа. Монтажёр без неё не вклеит голос.`,
     publishAt: (when: string) => `Выйдет примерно ${when}.`,
@@ -77,7 +77,7 @@ const copy = {
     remadeCrm: "Видео аллакай бо овози кӯҳна баромадааст. Баъди тасдиқи шумо видео бо овози нав дарҳол ба шабакаҳои иҷтимоӣ меравад (шабона, пагоҳӣ соати 09:00), постҳои кӯҳнаро CRM худаш нест мекунад.",
     samples: "Намунаи овозҳо: ҳамон як ҷумла. Гӯш кунед ва дар поён интихоб кунед.",
     b: { approve: "✅ Тасдиқ", edit: "✏️ Ислоҳи матн", voice: "🎙 Овози дигар", template: "📝 Қолаби дигар", randomTemplate: "🎲 Қолаби тасодуфии дигар" },
-    approved: (d: NarrationDeliveryStart) => `✅ Тасдиқ шуд. ${d === "CRM_REMIX" ? "CRM овози навро мегузорад, видео дарҳол ба шабакаҳои иҷтимоӣ меравад (шабона, пагоҳӣ соати 09:00). Вақти баромадан дар саҳифаи объект аст, постҳои кӯҳнаро CRM худаш нест мекунад." : d === "SOUND_REMAKE" ? "Видео аллакай баромадааст: монтажёр танҳо овозашро иваз мекунад, постҳои кӯҳна вақти баромадани видеои нав гирифта мешаванд." : d === "ADD_VOICE" ? "Видео аллакай монтаж шудааст: монтажёр овозро ба он мегузорад, баъд видео мебарояд." : d === "QUEUED" ? "Овоз ба монтажёр меравад." : d === "WAITING_FOR_MONTAGE" ? "Вақте ки объект ба монтаж мерасад, овоз ба монтажёр меравад." : d === "PREVIEW" ? "Фиристодан ба монтажёр ҳоло дар танзимот хомӯш аст." : d === "DISABLED" ? "Барои ин объект «Бе овоз» интихоб шудааст, ба монтажёр чизе намеравад." : "Монтажёр ин версияро аллакай гирифтааст."}`,
+    approved: (d: NarrationDeliveryStart) => `✅ Тасдиқ шуд. ${d === "CRM_REMIX" ? "CRM овози навро мегузорад, видео дарҳол ба шабакаҳои иҷтимоӣ меравад (шабона, пагоҳӣ соати 09:00). Вақти баромадан дар саҳифаи объект аст, постҳои кӯҳнаро CRM худаш нест мекунад." : d === "SOUND_REMAKE" ? "Видео аллакай баромадааст: монтажёр танҳо овозашро иваз мекунад, постҳои кӯҳна вақти баромадани видеои нав гирифта мешаванд." : d === "ADD_VOICE" ? "Видео аллакай монтаж шудааст: монтажёр овозро ба он мегузорад, баъд видео мебарояд." : d === "QUEUED" ? "Овоз ба монтажёр меравад." : d === "WAITING_FOR_MONTAGE" ? "Вақте ки объект ба монтаж мерасад, овоз ба монтажёр меравад." : d === "NOT_RELEASED" ? "Видео дар шабакаҳо ҳамон мемонад." : d === "PREVIEW" ? "Фиристодан ба монтажёр ҳоло дар танзимот хомӯш аст." : d === "DISABLED" ? "Барои ин объект «Бе овоз» интихоб шудааст, ба монтажёр чизе намеравад." : "Монтажёр ин версияро аллакай гирифтааст."}`,
     backfill: "Видео аллакай дар монтаж аст. Овоз аз рӯи қолаб ва овози асосӣ тайёр шуд; баъди тасдиқи шумо mp3 ба монтажёр меравад.",
     remind: (code: string) => `🎙 Овози видео барои ${code} се соат боз тасдиқи шуморо интизор аст. Бе он монтажёр овозро гузошта наметавонад.`,
     publishAt: (when: string) => `Тахминан ${when} мебарояд.`,
@@ -105,8 +105,19 @@ async function sendVersionAudioFile(chatId: string, path: string, code: string, 
   await sendDocumentFile(chatId, { path }, `${code}-ovoz-v${revision}.mp3`, `${code} · v${revision}`, 60_000, true);
 }
 
-/** Что произошло после одобрения, бытовыми словами (та же фраза, что под кнопкой «Одобрить»). */
-export const narrationApprovedText = (delivery: NarrationDeliveryStart, lang: Lang = "ru"): string => copy[lang].approved(delivery);
+/**
+ * Что произошло после одобрения, бытовыми словами — одна фраза для кнопки «Одобрить» и одобрения словами. Ролик без
+ * голоса CRM и ролик, который не выйдет (26.12.2026), — по решению narrationForecast: когда выйдет или почему нет.
+ */
+export async function narrationApprovedReply(propertyId: string, delivery: NarrationDeliveryStart, lang: Lang = "ru"): Promise<string> {
+  const forecast = delivery === "CRM_REMIX" || delivery === "NOT_RELEASED" ? await narrationForecast(propertyId).catch(() => null) : null;
+  if (forecast && (forecast.voiceless || !forecast.releases || delivery === "NOT_RELEASED")) return `${lang === "tg" ? "✅ Тасдиқ шуд." : "✅ Одобрено."} ${forecast[lang]}`;
+  const when = delivery === "CRM_REMIX" ? forecast?.publishAt : null;
+  return `${copy[lang].approved(delivery)}${when ? ` ${copy[lang].publishAt(publishTimeWords(when, lang))}` : ""}`;
+}
+/** Строка под карточкой «прослушайте и одобрите» у ролика, вышедшего без голоса CRM: что даст одобрение. null — прежние строки. */
+const voicelessLine = (f: NarrationForecast | null, lang: Lang): string | null => !f || (!f.voiceless && f.releases) ? null
+  : [f.releases ? (lang === "tg" ? `Баъди тасдиқ: ${f.tg}` : afterApproval(f.ru)) : f[lang], f.warning && lang === "ru" ? f.warning : ""].filter(Boolean).join(" ");
 
 // Сразу к блоку озвучки (#rh-narration, 20.11.2026): блок стоит ниже фото и цены, карточка прокручивает к нему сама.
 const crmUrl = (propertyId: string) => `${process.env.CRM_PUBLIC_URL?.trim().replace(/\/+$/, "") || "https://crm.royalhome.tj"}/properties/${propertyId}#rh-narration`;
@@ -157,11 +168,13 @@ async function notifyNarrationApprovalTo(versionId: string, recipientId: string 
   // Мастер машины и чистая картинка своей музыки — не ролик без голоса от монтажёра (ревью 18.11).
   const editorMaster = !!p.videoMasterStorageKey && p.videoMasterSource !== "MACHINE" && p.videoMasterSource !== "MUSIC_BASE";
   const crmVoice = editorMaster || (isPublishedClip(p) && await ownMusicReady(config));
+  // Ролик вышел без голоса CRM или заново не выйдет: говорим это до одобрения, а не после (26.12.2026).
+  const forecast = isPublishedClip(p) ? await narrationForecast(p.id).catch(() => null) : null;
   const ownerName = reason === "escalate" && ownerAgentId ? (await prisma.agent.findUnique({ where: { id: ownerAgentId }, select: { fullName: true } }))?.fullName ?? "Агент" : "Агент";
   const feed = {
     // Вид «Задачи»: агент может выключить такие пуши в своих настройках уведомлений.
     kind: "task" as const, level: "APPROVAL" as const, title: "Озвучка ролика готова",
-    body: `${code}: прослушайте и одобрите озвучку.${remade ? (crmVoice ? " После одобрения CRM сама заменит звук в вышедшем ролике." : " После одобрения монтажёр заменит звук в вышедшем ролике.") : ""}`,
+    body: `${code}: прослушайте и одобрите озвучку.${voicelessLine(forecast, "ru") ? ` ${voicelessLine(forecast, "ru")}` : remade ? (crmVoice ? " После одобрения CRM сама заменит звук в вышедшем ролике." : " После одобрения монтажёр заменит звук в вышедшем ролике.") : ""}`,
     // Один тег на объект: новая версия обновляет ту же строку, а не добавляет вторую.
     url: `/properties/${p.id}#rh-narration`, tag: `narration-approval:${p.id}`,
   };
@@ -181,7 +194,7 @@ async function notifyNarrationApprovalTo(versionId: string, recipientId: string 
     if (reason === "ready" || reason === "backfill" || reason === "escalate") {
       await sendVersionAudioFile(agent.telegramChatId, path, code, version.revision);
     }
-    const text = [head, reason === "backfill" ? c.backfill : "", "", `${c.text}: ${version.script}`, voice ? `${c.voice}: ${voice}` : "", remade ? `\n${crmVoice ? c.remadeCrm : c.remade}` : ""].filter((line) => line !== "").join("\n");
+    const text = [head, reason === "backfill" ? c.backfill : "", "", `${c.text}: ${version.script}`, voice ? `${c.voice}: ${voice}` : "", voicelessLine(forecast, lang) ? `\n${voicelessLine(forecast, lang)}` : remade ? `\n${crmVoice ? c.remadeCrm : c.remade}` : ""].filter((line) => line !== "").join("\n");
     await sendMessageWithButtons(agent.telegramChatId, text.slice(0, 3800), [...approvalButtons(version.id, lang), [{ text: `CRM ${code}`, url: crmUrl(p.id) }]]);
     if (reason === "ready" || reason === "backfill") await prisma.propertyNarrationVersion.updateMany({ where: { id: version.id }, data: { approvalChatId: agent.telegramChatId } });
     if (askVia !== "TELEGRAM") await createNotification({ agentId: agent.id, ...feed });
@@ -190,14 +203,6 @@ async function notifyNarrationApprovalTo(versionId: string, recipientId: string 
     await sendPushToAgent(agent.id, feed);
   }
   return true;
-}
-
-/** «в 14:15», «завтра в 09:00» (рус.) / «соати 14:15», «пагоҳ соати 09:00» (тадж.) — по Душанбе. */
-function publishTimeWords(at: Date, lang: Lang, now: Date = new Date()): string {
-  const day = (x: Date) => x.toLocaleDateString("ru-RU", { timeZone: "Asia/Dushanbe" });
-  const time = at.toLocaleTimeString("ru-RU", { timeZone: "Asia/Dushanbe", hour: "2-digit", minute: "2-digit" });
-  const tomorrow = day(at) !== day(now);
-  return lang === "tg" ? `${tomorrow ? "пагоҳ " : ""}соати ${time}` : `${tomorrow ? "завтра " : ""}в ${time}`;
 }
 
 const REMIND_AFTER_MS = 3 * 3_600_000;
@@ -229,7 +234,7 @@ export async function remindPendingNarrationApprovals(now: Date = new Date()): P
       property: { deletedAt: null, narrationOff: false, status: { notIn: ["SOLD", "WITHDRAWN"] } } },
     orderBy: { approvalNotifiedAt: "asc" }, take: 40,
     select: { id: true, propertyId: true, source: true, script: true, approvalRemindedAt: true, approvalNotifiedAt: true, status: true, storageKey: true, approvedAt: true,
-      property: { select: { shortId: true, publishedChannels: true, instagramUrl: true } } },
+      factsSnapshot: true, property: { select: { shortId: true, publishedChannels: true, instagramUrl: true, price: true, currency: true } } },
   });
   let sent = 0;
   const ownerCodes: string[] = [];
@@ -237,8 +242,8 @@ export async function remindPendingNarrationApprovals(now: Date = new Date()): P
     const latest = await prisma.propertyNarrationVersion.findFirst({ where: { propertyId: row.propertyId }, orderBy: { revision: "desc" }, select: { id: true } });
     // Устаревшая версия напоминаний больше не получит никогда — отметка, чтобы не стоять в голове очереди (четвёртое ревью).
     if (latest?.id !== row.id) { await prisma.propertyNarrationVersion.updateMany({ where: { id: row.id, approvalEscalatedAt: null }, data: { approvalEscalatedAt: now } }); continue; }
-    // Озвучка с ценой в долларах (ревью #348): одобрить её нельзя — не напоминаем, отметка снимает строку с очереди.
-    if (narrationCurrencyError(row.script)) { await prisma.propertyNarrationVersion.updateMany({ where: { id: row.id, approvalEscalatedAt: null }, data: { approvalEscalatedAt: now } }); continue; }
+    // Озвучка с ценой в долларах (ревью #348) или с чужой ценой (26.12.2026): одобрить её нельзя — не напоминаем, отметка снимает строку с очереди.
+    if (narrationVoicePriceBlock(row, row.property)) { await prisma.propertyNarrationVersion.updateMany({ where: { id: row.id, approvalEscalatedAt: null }, data: { approvalEscalatedAt: now } }); continue; }
     // Ролик уже вышел: новая озвучка ждёт «Утвердить и выпустить» — одно напоминание через сутки, и всё.
     if (await clipCountsAsPublished(row.propertyId, row.property)) {
       if (row.approvalRemindedAt || !row.approvalNotifiedAt || now.getTime() - row.approvalNotifiedAt.getTime() < REMIND_PUBLISHED_AFTER_MS) continue;
@@ -361,22 +366,22 @@ export async function handleNarrationCallback(query: TelegramCallbackQuery): Pro
     if (latest?.id !== version.id) { await answer(c.stale); return true; }
     const action = match[1];
     if (action === "a") {
-      const result = await approveNarrationVersion({ propertyId: version.propertyId, versionId: version.id, expectedRevision: version.revision, actorId: clicker.agentId, isManager: clicker.isManager, actorRole: clicker.role });
-      if (result === "PRICE_NOT_IN_TJS") {
+      const result = await approveNarrationVersion({ propertyId: version.propertyId, versionId: version.id, expectedRevision: version.revision, actorId: clicker.agentId, isManager: clicker.isManager, actorRole: clicker.role, releaseAsked: true });
+      if (result === "PRICE_NOT_IN_TJS" || result === "PRICE_MISMATCH") {
         // Честная причина под самой карточкой озвучки (правкой сообщения — не новым сообщением).
-        await answer(lang === "tg" ? "Нарх бо доллар аст" : "Цена в долларах: не одобряем");
+        const wrong = result === "PRICE_MISMATCH";
+        await answer(lang === "tg" ? (wrong ? "Нарх бо корт якхела нест" : "Нарх бо доллар аст") : wrong ? "Цена не та, что в карточке" : "Цена в долларах: не одобряем");
         const messageId = query.message?.message_id;
         if (messageId) await editMessageText(chatId, messageId, `${query.message?.text ?? ""}
 
-${NARRATION_PRICE_NOT_IN_TJS_APPROVE_TEXT}`, null).catch(() => {});
+${wrong ? NARRATION_PRICE_MISMATCH_APPROVE_TEXT : NARRATION_PRICE_NOT_IN_TJS_APPROVE_TEXT}`, null).catch(() => {});
         return true;
       }
       if (result !== "AUDIO_APPROVED") { await answer(result === "FORBIDDEN" ? c.forbidden : c.stale); return true; }
       const delivery = await afterNarrationApproved(version.propertyId, version.id);
       await answer(lang === "tg" ? "Тасдиқ шуд" : "Одобрено");
       // Ролик уже вышел: когда выйдет новый (примерно; точное время — в карточке, когда голос наложен).
-      const when = delivery === "CRM_REMIX" ? await estimateNarrationPublishAt(version.propertyId).catch(() => null) : null;
-      const reply = `${c.approved(delivery)}${when ? ` ${c.publishAt(publishTimeWords(when, lang))}` : ""}`;
+      const reply = await narrationApprovedReply(version.propertyId, delivery, lang);
       const messageId = query.message?.message_id;
       if (messageId) await editMessageText(chatId, messageId, `${query.message?.text ?? ""}\n\n${reply}`, null).catch(() => {});
       else await sendMessage(chatId, reply);

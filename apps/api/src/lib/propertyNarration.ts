@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { narrationCurrencyError, narrationPriceProblem, narrationTtsOptions, type NarrationConfig, type NarrationFacts, type NarrationLang } from "@royal-home/shared";
+import { narrationCurrencyError, narrationPriceMismatchText, narrationPriceProblem, narrationSpokenPrice, narrationTtsOptions, type NarrationConfig, type NarrationFacts, type NarrationLang, type NarrationPriceCard, type NarrationPriceVerdict } from "@royal-home/shared";
 import { loadUsdRateInfo } from "./money.js";
 import { logSystemError } from "./systemError.js";
 export { suggestedNarration } from "@royal-home/shared";
@@ -79,15 +79,48 @@ function factsMatch(version: { factsHash: string; factsSnapshot?: unknown }, fac
 function narrationScriptLengthError(text: string): string | null {
   return text.length > 5000 ? "Текст длиннее 5000 символов — сократите его перед подтверждением." : null;
 }
-/** Текст озвучки ОБЪЕКТА (шаблон, текст агента, Шабнам). Озвучка своего текста и образцы голосов читают слово в слово. */
-export function narrationScriptError(text: string): string | null {
+/**
+ * Текст озвучки ОБЪЕКТА (шаблон, текст агента, Шабнам). Озвучка своего текста и образцы голосов читают слово в слово.
+ * `card` — цена карточки, с которой сверяется цена в тексте (26.12.2026). Параметр обязателен, чтобы ни один вызов не
+ * пропустил сверку молча: null — карточки ещё нет вовсе (проверка шаблона в Настройках).
+ */
+export function narrationScriptError(text: string, card: NarrationPriceCard | null): string | null {
   const length = narrationScriptLengthError(text);
   if (length) return length;
   // Пустоту не озвучиваем (ревью #348): шаблон из одной фразы про цену пустеет, когда цену сказать нельзя.
   if (!text.trim()) return "Текст озвучки пустой: в шаблоне не осталось ни одного предложения (цену сказать нельзя: нет курса доллара или валюта под сомнением). Выберите другой шаблон";
   // Price may be spoken since 11.11.2026 (owner: «Да, говорить цену»), only in somoni since 21.11.2026:
   // no dollars ever reach ElevenLabs, from a template or from a hand-written text.
-  return narrationCurrencyError(text);
+  const currency = narrationCurrencyError(text);
+  if (currency || !card) return currency;
+  const price = narrationSpokenPrice(text, card);
+  return price.status === "MISMATCH" ? narrationPriceMismatchText(price as MismatchVerdict) : null;
+}
+type MismatchVerdict = Extract<NarrationPriceVerdict, { status: "MISMATCH" | "UNSURE" }>;
+
+/** Код версии и отказа (26.12.2026): голос называет не ту цену, что в карточке. */
+export const NARRATION_PRICE_MISMATCH = "PRICE_MISMATCH";
+export const NARRATION_PRICE_MISMATCH_APPROVE_TEXT = "В этой озвучке цена не та, что в карточке: такую не одобряем и в ролик не ставим. Если цена новая, поменяйте её в карточке: озвучка соберётся заново сама. Если верна карточка, закажите озвучку с её ценой.";
+export type NarrationVoicePriceBlock = { code: typeof NARRATION_PRICE_NOT_IN_TJS | typeof NARRATION_PRICE_MISMATCH; text: string };
+type PricedVersion = { script: string; factsSnapshot?: unknown };
+type PricedCard = { price?: { toString(): string } | number | null; currency?: string | null };
+/** Что говорит о цене текст версии против карточки СЕЙЧАС; доллары — по курсу из снимка версии (с ним текст и собирали). */
+export function narrationVersionPrice(version: PricedVersion, card: PricedCard): NarrationPriceVerdict {
+  return narrationSpokenPrice(version.script, { price: card.price == null ? null : card.price.toString(), currency: card.currency, usdToTjs: snapshotNarrationRate(version.factsSnapshot) });
+}
+/**
+ * ГОЛОС С ЧУЖОЙ ЦЕНОЙ В СЕТЬ НЕ ВЫХОДИТ (26.12.2026) — одна дверь для ВСЕХ мест, где версия озвучки едет дальше: оплата,
+ * одобрение, монтажёр, сведение CRM, замена ролика, публикация. Доллары в тексте — прежний отказ, другая сумма — новый.
+ * Сторож tests/narration-price-door-guard.test.ts не даёт сверять цену мимо неё. null — можно.
+ */
+export function narrationVoicePriceBlock(version: PricedVersion, card: PricedCard): NarrationVoicePriceBlock | null {
+  if (narrationCurrencyError(version.script)) return { code: NARRATION_PRICE_NOT_IN_TJS, text: NARRATION_PRICE_NOT_IN_TJS_TEXT };
+  const price = narrationVersionPrice(version, card);
+  return price.status === "MISMATCH" ? { code: NARRATION_PRICE_MISMATCH, text: narrationPriceMismatchText(price as MismatchVerdict) } : null;
+}
+/** Сумма в тексте есть, но цена ли это — непонятно: строка человеку на карточку подтверждения и на экран. */
+export function narrationPriceDoubt(verdict: NarrationPriceVerdict): string | null {
+  return verdict.status === "UNSURE" ? narrationPriceMismatchText(verdict as MismatchVerdict) : null;
 }
 export const NARRATION_QUOTA_EXCEEDED = "PROVIDER_QUOTA_EXCEEDED";
 /** Код версии, отклонённой сторожем валюты (21.11.2026): в тексте цена в долларах, в ElevenLabs не ушла, денег нет. */

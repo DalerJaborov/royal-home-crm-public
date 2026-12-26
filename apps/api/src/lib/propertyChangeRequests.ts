@@ -149,14 +149,15 @@ export type CardPatchResult =
   | { ok: false; error: string; /** true — менять уже нечего (не отказ, а холостой ход) */ noop?: true };
 
 /**
- * ПРАВКА ДАННЫХ ИЗ ЗАЯВКИ: только поля фактов подписи (`CAPTION_FACT_FIELDS`; цена едет своей
- * заявкой), форма и значения — те же, что у PATCH карточки (propertyUpdateSchema).
+ * ПРАВКА ДАННЫХ ИЗ ЗАЯВКИ: поля фактов подписи (`CAPTION_FACT_FIELDS`) и описание (26.12.2026: через
+ * Шабнам его поменять было нельзя, просьба уходила руководителю «Другим»); цена едет своей заявкой. Форма и значения — те же, что у PATCH карточки (propertyUpdateSchema).
  *
  * Схема правки с проверкой связей полей не принимает `.pick` (Zod 4: refine), поэтому набор
  * ключей режется ЗДЕСЬ, а типы и значения проверяет сама схема на урезанном объекте.
  * Из результата берутся только присланные ключи: `.partial()` не снимает дефолты полей, и
  * «разобранный» объект иначе нёс бы лишнее — а оно легло бы в карточку.
  */
+export const CARD_REQUEST_FIELDS = [...CAPTION_FACT_FIELDS, "description"] as const;
 export function parseCardPatch(
   input: Record<string, unknown>,
   existing: Record<string, unknown> & { floor?: number | null; totalFloors?: number | null }
@@ -166,12 +167,12 @@ export function parseCardPatch(
   // с остатком маски («[текст скрыт], кв 5», «•••») — отказ.
   const raw = Object.fromEntries(Object.entries(input).filter(([, v]) => !isHiddenTextEcho(v)));
   if (maskedTextField(raw, existing)) return { ok: false, error: MASKED_TEXT_ERROR };
-  const allowed = CAPTION_FACT_FIELDS as readonly string[];
+  const allowed = CARD_REQUEST_FIELDS as readonly string[];
   const foreign = Object.keys(raw).filter((k) => !allowed.includes(k));
   if (foreign.length > 0) {
     return {
       ok: false,
-      error: `Через заявку меняются только данные карточки, которые видны в подписи (не: ${foreign.join(", ")}). Цена — отдельной кнопкой.`,
+      error: `Через заявку меняются только данные карточки: факты и описание (не: ${foreign.join(", ")}). Цена — отдельной кнопкой.`,
     };
   }
   const parsed = propertyUpdateSchema.safeParse(raw);

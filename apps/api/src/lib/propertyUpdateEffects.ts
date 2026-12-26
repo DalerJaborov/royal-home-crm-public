@@ -13,7 +13,7 @@
  *  — «после обновления»: автоподбор покупателей на снижение цены, досылка на сайт,
  *    точечная перепись подписи в базе, цена в посты соцсетей.
  */
-import type { PropertyRecord } from "../db.js";
+import { prisma, type PropertyRecord } from "../db.js";
 import { generateSeoFields, type SeoFields } from "../ai/seoGenerator.js";
 import { notifyWaitingBuyersOfNewProperty } from "./propertyMatchFilter.js";
 import { addKnownOwnerPhone } from "./phoneTextMask.js";
@@ -22,6 +22,7 @@ import { resyncPhotosIfPublished } from "./siteSync.js";
 import { reportPublishedPriceChange, type PriceCaptionStage, type PriceSyncResult } from "./publishedListingSync.js";
 import { CAPTION_FACT_FIELDS, rewriteStoredCaptionAfterEdit } from "./publishedVideoFix.js";
 import { logSystemError } from "./systemError.js";
+import type { EditNarrationPlan } from "./narrationForecast.js";
 
 /** Поля объекта, от которых зависит автосгенерированный SEO-текст — при их изменении
  * текст пересобирается заново, чтобы не разъезжаться с фактическими параметрами. */
@@ -118,6 +119,8 @@ export interface PostUpdateEffectsInput {
   priceCaptionStage?: PriceCaptionStage;
   /** Кто правил (21.11.2026): новая озвучка после правки фактов одобряется им сразу. Нет — ждёт человека, как раньше. */
   actorId?: string;
+  /** Просили и озвучить, и выложить ролик (26.12.2026): озвучки у объекта ещё не было — создаётся первая. */
+  renewVoice?: boolean;
 }
 
 export interface PostUpdateEffectsResult {
@@ -126,6 +129,8 @@ export interface PostUpdateEffectsResult {
   /** Блок фактов в подписи нашёлся и переписан (true), не нашёлся — подпись правили руками (false),
    *  null — факты не менялись. */
   captionRewritten: boolean | null;
+  /** Что будет с голосом и роликом после смены цены, словами человеку (26.12.2026); null — цена не менялась. */
+  narration: EditNarrationPlan | null;
 }
 
 /**
@@ -166,8 +171,18 @@ export async function runPostUpdateEffects(input: PostUpdateEffectsInput): Promi
   // через минуту обхода; карточка тут же показывает «Готовим озвучку». Ремонт, ориентир, документы ролик не трогают:
   // хэш фактов озвучки от них не зависит. Импорт динамический — без цикла через ролики и публикацию.
   // Ждём (это одна запись в базу): ответ на правку возвращается, когда черновик уже есть, и карточка его видит.
-  await import("./narrationAutoFlow.js").then((m) => m.requestNarrationAfterEdit(updated.id, new Date(), input.actorId)).catch((err) =>
+  const firstVoice = !!input.renewVoice && !(await prisma.propertyNarrationVersion.count({ where: { propertyId: updated.id } }));
+  const voiced = await import("./narrationAutoFlow.js").then((m) => m.requestNarrationAfterEdit(updated.id, new Date(), input.actorId, { first: input.renewVoice })).catch((err) =>
     console.error("[озвучка] черновик после правки:", err instanceof Error ? err.message : err));
+  const voiceProblem = voiced?.status === "INVALID" ? voiced.error : voiced === undefined ? "сбой, попробуйте ещё раз" : null;
+  // Итог словами — тем же решением, по которому ролик потом собирается (раньше исход правки здесь терялся молча).
+  const narration = priceActuallyChanged
+    ? await import("./narrationForecast.js").then((m) => m.narrationPlanAfterPrice(updated.id, { actorId: input.actorId, renewVoice: input.renewVoice, firstVoice })).catch(async (err) => {
+      await logSystemError("api", `Объект ${updated.id}: прогноз ролика после смены цены — ${err instanceof Error ? err.message : String(err)}`, { dedupKey: "narration-plan-after-price" });
+      return null;
+    }) : null;
+  // Обещали озвучку, а текст не собрался (модель, голоса, длина ролика) — говорим это, а не обещание.
+  if (narration && voiceProblem) Object.assign(narration, { willVoice: false, releases: false, warning: null, text: `Новой озвучки не будет: ${voiceProblem}. Ролик остался прежним.` });
 
   // новый контакт собственника — сразу во вторую сетку маски номеров (не ждать обновления списка).
   if (updated.ownerContact && updated.ownerContact !== existing.ownerContact) addKnownOwnerPhone(updated.ownerContact);
@@ -190,5 +205,5 @@ export async function runPostUpdateEffects(input: PostUpdateEffectsInput): Promi
     else void run;
   }
 
-  return { priceSync, captionRewritten };
+  return { priceSync, captionRewritten, narration };
 }

@@ -11,6 +11,7 @@ import {
   HANDOFF_PUBLISHABLE_STATUSES,
   handoffSkippedByStatusReason,
   blockDuplicateFinalBeforePublish,
+  blockWrongVoicePriceBeforePublish,
 } from "../lib/videoHandoff.js";
 import { finishOldPostsAfterRemakePublish, prepareOldPostsBeforeRemakePublish } from "../lib/remakeOldPosts.js";
 import type { JobHandler } from "./registry.js";
@@ -135,6 +136,12 @@ export const videoHandoffPublishJob: JobHandler<Payload> = {
     // «один и тот же ролик у двух квартир») — не публикуем; журнал, пуш маркетингу
     // и причина на объекте — внутри. Место монтажёра к этому моменту уже свободно.
     if (await blockDuplicateFinalBeforePublish(property.id, property.shortId, diskPath)) {
+      await releaseQueueIfClear(property.id);
+      return;
+    }
+
+    // Голос называет не ту цену, что в карточке сейчас (26.12.2026) — ни в одну сеть.
+    if (await blockWrongVoicePriceBeforePublish(property.id, property.shortId)) {
       await releaseQueueIfClear(property.id);
       return;
     }

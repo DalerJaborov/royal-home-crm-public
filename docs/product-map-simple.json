@@ -16,9 +16,9 @@
   "paths": 835,
   "cron": 176,
   "jobs": 40,
-  "conditions": 4853,
-  "untranslatedUnique": 610,
-  "untranslatedTotal": 760,
+  "conditions": 4859,
+  "untranslatedUnique": 611,
+  "untranslatedTotal": 761,
   "partialUnique": 1290,
   "translatedShare": 84
  },
@@ -270,6 +270,7 @@
   "await agentHasCascadeHistory(targetId)",
   "await alertExpenseOverrun()",
   "await blockDuplicateFinalBeforePublish(property.id, property.shortId, diskPath)",
+  "await blockWrongVoicePriceBeforePublish(property.id, property.shortId)",
   "await claimForPublishing(row, [\"SCHEDULED\"], parseDestinations(row.destinations, row.channels), [])",
   "await currentTurnHasCustomerOutbox(payload.conversationId)",
   "await defaultInstagramAccountHasToken()",
@@ -42324,6 +42325,32 @@
      "c": [
       {
        "t": "отказ: такое уже есть",
+       "k": "do",
+       "a": [],
+       "c": []
+      }
+     ]
+    },
+    {
+     "t": "если ответ — «PRICE_MISMATCH»",
+     "k": "if",
+     "a": [],
+     "c": [
+      {
+       "t": "отказ: такое уже есть",
+       "k": "do",
+       "a": [],
+       "c": []
+      }
+     ]
+    },
+    {
+     "t": "если есть заметка",
+     "k": "if",
+     "a": [],
+     "c": [
+      {
+       "t": "всё хорошо, отвечает данными",
        "k": "do",
        "a": [],
        "c": []
@@ -95940,6 +95967,26 @@
        "t": "если вид (владелец) — «property»",
        "k": "if",
        "a": [],
+       "c": [
+        {
+         "t": "если есть проблема",
+         "k": "if",
+         "a": [],
+         "c": [
+          {
+           "t": "запись в журнал ошибок",
+           "k": "do",
+           "a": [],
+           "c": []
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "t": "если вид (владелец) — «property»",
+       "k": "if",
+       "a": [],
        "c": []
       },
       {
@@ -96771,6 +96818,13 @@
      "a": [],
      "c": [],
      "raw": "await blockDuplicateFinalBeforePublish(property.id, property.shortId, diskPath)"
+    },
+    {
+     "t": "если await blockWrongVoicePriceBeforePublish(property.id, property.shortId)",
+     "k": "if",
+     "a": [],
+     "c": [],
+     "raw": "await blockWrongVoicePriceBeforePublish(property.id, property.shortId)"
     },
     {
      "t": "запись в журнал ошибок",

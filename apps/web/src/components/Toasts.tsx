@@ -9,6 +9,8 @@ import { useToastStack } from "./rh2/useToastStack";
  *  зрением, и мало, чтобы не мешать следующему действию. Ошибка живёт дольше:
  *  её нужно успеть прочитать, а не просто увидеть. */
 const LIFETIME_MS = { success: 2200, error: 5000 } as const;
+/** Длинный ответ (где обновилась цена, выйдет ли ролик) нужно успеть прочитать: около 55 мс на знак, не дольше 20 секунд. */
+export const toastLifetimeMs = (t: Pick<Toast, "kind" | "text">): number => Math.min(20_000, Math.max(LIFETIME_MS[t.kind], t.text.length * 55));
 
 function ToastCard({
   toast,
@@ -23,9 +25,9 @@ function ToastCard({
   const isError = toast.kind === "error";
 
   useEffect(() => {
-    const timer = setTimeout(() => dismiss(toast.id), LIFETIME_MS[toast.kind]);
+    const timer = setTimeout(() => dismiss(toast.id), toastLifetimeMs(toast));
     return () => clearTimeout(timer);
-  }, [toast.id, toast.kind, dismiss]);
+  }, [toast, dismiss]);
 
   /**
    * ВИБРО-ОТКЛИК НА РЕЗУЛЬТАТ — здесь, а не в каждой кнопке приложения.

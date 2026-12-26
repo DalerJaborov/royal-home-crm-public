@@ -9,7 +9,7 @@ import {
 import { AssistantActionError } from "../../../lib/assistantActions.js";
 import { makeChangeRequestExecutor } from "./changeRequestTool.js";
 import { plainField } from "./safeField.js";
-import type { CAPTION_FACT_FIELDS } from "../../../lib/publishedVideoFix.js";
+import type { CARD_REQUEST_FIELDS } from "../../../lib/propertyChangeRequests.js";
 import { assertAddressIsNotDistrict, districtPatch } from "./districtPatch.js";
 import type { AssistantWriteToolPlugin } from "./types.js";
 import { previewPropertyField } from "./propertyText.js";
@@ -83,6 +83,12 @@ export const requestPropertyChangeExecutor = makeChangeRequestExecutor<z.infer<t
           becomes["Район"] = district.becomes;
           continue;
         }
+        if (field === "description") {
+          // Длинный текст не влез бы в сообщение Telegram: показываем начало, пишется весь.
+          was["Описание"] = previewPropertyField(existing.description as string | null, 900) ?? "нет";
+          becomes["Описание"] = plainField(String(value ?? ""), 900) || "пусто";
+          continue;
+        }
         was[field] = plainValue(existing[field]);
         becomes[field] = plainValue(value);
       }
@@ -105,11 +111,11 @@ export const requestPropertyChangeExecutor = makeChangeRequestExecutor<z.infer<t
 /**
  * Поля patch для Gemini. Пустую схему объекта (`{type:"object"}` без свойств) Gemini
  * отвергает с 400 — и падал бы ВЕСЬ запрос помощника, а не только этот инструмент
- * (поймано тестом реестра при сборке П3). Ключи — подмножество CAPTION_FACT_FIELDS
+ * (поймано тестом реестра при сборке П3). Ключи — подмножество CARD_REQUEST_FIELDS
  * (проверяется типом); набор и значения всё равно проверяет сервер заявок
  * (`parseCardPatch`). Район модель называет словом (district), в id его переводит код; детали и удобства — через kind=OTHER.
  */
-const CARD_PATCH_PROPERTIES: Partial<Record<(typeof CAPTION_FACT_FIELDS)[number] | "district", Record<string, unknown>>> = {
+const CARD_PATCH_PROPERTIES: Partial<Record<(typeof CARD_REQUEST_FIELDS)[number] | "district", Record<string, unknown>>> = {
   type: { type: "string", enum: [...PROPERTY_TYPES], description: "Тип объекта" },
   rooms: { type: "integer", description: "Комнат" },
   areaSqm: { type: "number", description: "Площадь, м²" },
@@ -121,6 +127,7 @@ const CARD_PATCH_PROPERTIES: Partial<Record<(typeof CAPTION_FACT_FIELDS)[number]
   district: { type: "string", description: "Район города — названием. «Район Сино» — это сюда, а не в адрес" },
   address: { type: "string", description: "Адрес: улица, дом, ориентир. Не район" },
   documents: { type: "string", description: "Документы" },
+  description: { type: "string", description: "Описание объекта для сайта — новый текст ЦЕЛИКОМ, словами человека, без выдумок. Цена, телефон и район сюда не нужны" },
 };
 
 export const requestPropertyChangePlugin: AssistantWriteToolPlugin = {
@@ -128,7 +135,7 @@ export const requestPropertyChangePlugin: AssistantWriteToolPlugin = {
   level: "C",
   description:
     "Изменить данные карточки объекта (своему — сразу, в том числе пока он на подготовке; чужому опубликованному — заявкой руководителю), " +
-    "убрать ролик из соцсетей или передать другую просьбу заявкой «Другое». Звать: «поправь этаж в ОБ-88», «попроси директора поменять…». " +
+    "убрать ролик из соцсетей или передать другую просьбу заявкой «Другое». Звать: «поправь этаж в ОБ-88», «поменяй описание 88 на …» (patch.description), «попроси директора поменять…». " +
     "Для цены, статуса и перемонтажа есть отдельные инструменты. После подготовки коротко предложи подтвердить.",
   parameters: {
     type: "object",

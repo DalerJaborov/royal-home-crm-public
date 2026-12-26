@@ -55,7 +55,8 @@ import { generateStoryCard, generateStoryCardOverlay, pickStoryLanguage, type Ge
 import { enqueueBackgroundJob } from "../jobs/enqueue.js";
 import { describeError } from "./describeError.js";
 import { clipHasPriceInFrame } from "./clipPriceInFrame.js";
-import { narrationFactsCurrent } from "./propertyNarration.js";
+import { clipVoicePriceProblem, clipVoiceVersion } from "./clipVoicePrice.js";
+import { narrationFactsCurrent, narrationVoicePriceBlock } from "./propertyNarration.js";
 
 /** Meta принимает в историю ролик не длиннее 60 секунд. */
 const MAX_STORY_PART_SEC = 60;
@@ -145,6 +146,9 @@ export async function publishPropertyInstagramStories(
   const empty: StoriesPublishSummary = { attempted: false, publishedParts: 0, totalParts: 0 };
   const blocked = await storyPublicationBlock(propertyId);
   if (blocked) return { ...empty, error: blocked };
+  // Ролик-история звучит тем же голосом: с чужой ценой не выходит и она (26.12.2026).
+  const voicePrice = await clipVoicePriceProblem(propertyId);
+  if (voicePrice) return { ...empty, error: `Историю не публикуем: ${voicePrice}.` };
   const settings = await prisma.settings.findUnique({
     where: { id: "singleton" },
     select: { instagramStoriesEnabled: true, facebookStoriesEnabled: true },
@@ -545,18 +549,7 @@ export async function priceDropVoiceCheck(propertyId: string): Promise<PriceDrop
   });
   if (!property) return "STALE";
   if (property.narrationOff) return "OK";
-  const versionSelect = { id: true, revision: true, factsHash: true, factsSnapshot: true } as const;
-  let voice = property.videoMasterNarrationVersionId
-    ? await prisma.propertyNarrationVersion.findUnique({ where: { id: property.videoMasterNarrationVersionId }, select: versionSelect })
-    : null;
-  if (!voice) {
-    const delivered = await prisma.propertyNarrationDelivery.findFirst({
-      where: { propertyId, status: "SENT" },
-      orderBy: { createdAt: "desc" },
-      select: { version: { select: versionSelect } },
-    });
-    voice = delivered?.version ?? null;
-  }
+  const voice = await clipVoiceVersion({ id: propertyId, videoMasterNarrationVersionId: property.videoMasterNarrationVersionId });
   const newer = await prisma.propertyNarrationVersion.findFirst({
     where: { propertyId, status: { not: "FAILED" }, ...(voice ? { revision: { gt: voice.revision } } : {}) },
     select: { id: true },
@@ -564,7 +557,7 @@ export async function priceDropVoiceCheck(propertyId: string): Promise<PriceDrop
   // Есть версия новее звучащей (или звучащую не установить, а версии есть) — она ещё может лечь в ролик: ждём.
   if (newer) return "WAIT_NEWER";
   if (!voice) return "OK"; // озвучек у объекта нет — голоса с ценой в ролике нет
-  return narrationFactsCurrent(voice, property) ? "OK" : "STALE";
+  return narrationFactsCurrent(voice, property) && !narrationVoicePriceBlock(voice, property) ? "OK" : "STALE";
 }
 
 /** Вертикальный кадр 9:16 с допуском: карточка рисуется под него, на горизонтальный ролик её не наложить. */
@@ -598,6 +591,8 @@ async function publishCardVideoStory(p: {
   const clipPath = property?.videoHandoffFinalPath;
   if (!property || !clipPath || !clipPath.startsWith("/uploads/")) return null;
   if (property.videoHandoffStatus !== "RECEIVED" || property.clipReviewStatus === "PENDING") return null;
+  // Любая история-карточка поверх ролика несёт его голос: цена чужая — уходит фото-карточка (26.12.2026).
+  if (await clipVoicePriceProblem(propertyId)) return null;
   if (kind === PRICE_DROP_STORY_KIND) {
     // Старый ролик с ценой, набранной в кадр (до 25.11.2026): карточка её не прячет — под «цена снижена» была бы
     // видна прежняя сумма. Для «продано» цена в кадре не мешает.

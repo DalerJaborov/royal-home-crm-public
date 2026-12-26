@@ -3,7 +3,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Pause, Play } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  chooseNarration, narrationAudioLengthCheck, narrationCurrencyError, narrationPriceProblem, narrationChangesLine, narrationLengthCheck, narrationLengthLine, narrationRemovesOldPosts, pickNarrationVoice,
+  chooseNarration, narrationAudioLengthCheck, narrationCurrencyError, narrationPriceProblem, narrationChangesLine, narrationSpokenPrice, narrationTextNotice, narrationLengthCheck, narrationLengthLine, narrationRemovesOldPosts, pickNarrationVoice,
   type NarrationReleaseChannel, type PropertyNarrationView,
 } from "@royal-home/shared";
 import { api } from "../lib/api";
@@ -33,6 +33,8 @@ const QUOTA_EXCEEDED = "PROVIDER_QUOTA_EXCEEDED";
 const TEXT_TOO_LONG = "TEXT_LONGER_THAN_CLIP";
 /** Код «в тексте цена в долларах, не озвучено» (apps/api/src/lib/propertyNarration.ts, NARRATION_PRICE_NOT_IN_TJS). */
 const PRICE_NOT_IN_TJS = "PRICE_NOT_IN_TJS";
+/** Код «в тексте не та цена, что в карточке» (NARRATION_PRICE_MISMATCH, 26.12.2026). */
+const PRICE_MISMATCH = "PRICE_MISMATCH";
 /** После скольких минут «готовим» и «накладываем» честно говорят «дольше обычного». Наложение: метку сведения
  *  старше 15 минут сервер считает брошенной (NARRATION_MIX_CLAIM_STALE_MS) и берёт ролик заново. */
 const SLOW_GENERATION_MIN = 5;
@@ -103,7 +105,7 @@ export function narrationReleaseMoving(data: PropertyNarrationView | undefined):
  * карточке нечего (старый объект: озвучки нет, ролик давно вышел). «noAudio» — версия READY, а файла нет;
  * «unknown» — сочетание, которого блок не ждал: нейтральная строка, а не «✓ утверждена» (ревью #334).
  */
-export type NarrationCardState = "off" | "hidden" | "none" | "pending" | "uncertain" | "failed" | "tooLong" | "usdPrice" | "awaiting" | "marketingReview"
+export type NarrationCardState = "off" | "hidden" | "none" | "pending" | "uncertain" | "failed" | "tooLong" | "usdPrice" | "priceMismatch" | "awaiting" | "marketingReview"
   | "draftSaved" | "noAudio" | "stale" | "mixing" | "scheduled" | "publishing" | "done" | "mixFailed" | "approved" | "unknown";
 export function narrationCardState(data: PropertyNarrationView): NarrationCardState {
   const latest = data.versions[0];
@@ -111,9 +113,11 @@ export function narrationCardState(data: PropertyNarrationView): NarrationCardSt
   if (!latest) return data.published ? "hidden" : "none";
   if (narrationIsPending(latest)) return "pending";
   if (latest.status === "UNKNOWN" || (latest.status === "GENERATING" && latest.canReconcile)) return "uncertain";
-  if (latest.status === "FAILED") return latest.errorCode === TEXT_TOO_LONG ? "tooLong" : latest.errorCode === PRICE_NOT_IN_TJS ? "usdPrice" : "failed";
+  if (latest.status === "FAILED") return latest.errorCode === TEXT_TOO_LONG ? "tooLong" : latest.errorCode === PRICE_NOT_IN_TJS ? "usdPrice" : latest.errorCode === PRICE_MISMATCH ? "priceMismatch" : "failed";
   // Голос с ценой в долларах (собран до 21.11.2026): монтажёру не уходит и в ролик не сводится — агенту честная причина.
   if (latest.status === "READY" && narrationCurrencyError(latest.script)) return "usdPrice";
+  // Голос называет не ту цену, что в карточке (26.12.2026): сервер такую не одобрит и в ролик не положит.
+  if (latest.status === "READY" && !latest.stale && data.facts && narrationSpokenPrice(latest.script, data.facts).status === "MISMATCH") return "priceMismatch";
   if (data.release) return data.release.stage === "MIXING" ? "mixing" : data.release.stage === "SCHEDULED" ? "scheduled" : data.release.stage === "PUBLISHING" ? "publishing" : "done";
   if (latest.stale) return "stale";
   if (latest.status === "DRAFT") return "draftSaved";
@@ -366,7 +370,7 @@ export function PropertyNarrationManager({ propertyId, placement = "media", fact
   const endings = data.config.endings ?? [];
   const facts = data.facts;
   // Почему цена не звучит в голосе (ревью #348): агент видит причину, а не «цена куда-то пропала».
-  const priceProblem = facts && state !== "off" && state !== "usdPrice" ? narrationPriceProblem(facts) : null;
+  const priceProblem = facts && state !== "off" && state !== "usdPrice" && state !== "priceMismatch" ? narrationPriceProblem(facts) : null;
   const pricePlainNote = priceProblem === "NO_RATE" ? "Цена в озвучке не звучит: в Настройках не задан курс доллара, а цену говорим только в сомони."
     : priceProblem === "CURRENCY_SUSPECT" ? "Цена в озвучке не звучит: валюта цены похожа на перепутанную. Проверьте цену и валюту в карточке." : null;
   const canEdit = data.canDraft !== false;
@@ -396,6 +400,9 @@ export function PropertyNarrationManager({ propertyId, placement = "media", fact
   const release = data.release ?? null;
   const removesOld = narrationRemovesOldPosts(data.config);
   const composerOpen = editing && canEdit && !!facts;
+  const textBlocked = !!resolved && !!facts && !!narrationTextNotice(resolved.text, facts)?.block;
+  // Ролик вышел без голоса CRM или заново не выйдет: одобрение значит другое — говорим словами сервера (26.12.2026).
+  const forecast = data.forecast && (data.forecast.voiceless || !data.forecast.releases) ? data.forecast : null;
   const hasAudioToReturnTo = !!latest?.hasAudio && latest.status === "READY";
   const openEditor = () => { setDraft({}); setEditing(true); setConfirmSame(false); setMessage(""); };
   const closeEditor = () => { setDraft({}); setEditing(false); setConfirmSame(false); };
@@ -411,12 +418,13 @@ export function PropertyNarrationManager({ propertyId, placement = "media", fact
     requestKey.current = crypto.randomUUID(); setDraft({}); setEditing(false); setConfirmSame(false);
     // «Озвучить» = одобрить (21.11.2026, владелец: «сверх быстро»): просьбы «прослушайте» потом не будет.
     setMessage(!generate ? "Текст сохранён. Аудио по нему подготовит маркетинг."
+      : forecast?.voiceless ? "Озвучка готовится (обычно минута-две). Прослушайте её здесь и утвердите: ролик без этого не выйдет."
       : listenedFresh ? "Озвучка одобрена вами и уходит монтажёру." : "Озвучка одобрена вами: уйдёт монтажёру, как только будет готова (обычно минута-две).");
   });
   const approve = () => void run(async () => {
     if (!latest) return;
-    const result = await api<{ delivery?: string; publishAt?: string }>(`/properties/${propertyId}/narration/${latest.id}/approve`, { method: "POST", body: { expectedRevision: latest.revision, confirmed: true } });
-    setMessage(`${approvedMessage(result.delivery)}${result.publishAt ? ` Выйдет примерно ${narrationReleaseTime(result.publishAt)}.` : ""}`);
+    const result = await api<{ delivery?: string; publishAt?: string; note?: string }>(`/properties/${propertyId}/narration/${latest.id}/approve`, { method: "POST", body: { expectedRevision: latest.revision, confirmed: true } });
+    setMessage(result.note ?? `${approvedMessage(result.delivery)}${result.publishAt ? ` Выйдет примерно ${narrationReleaseTime(result.publishAt)}.` : ""}`);
   });
   const setMode = (off: boolean) => void run(async () => {
     const result = await api<{ message: string }>(`/properties/${propertyId}/narration/mode`, { method: "POST", body: { off } });
@@ -450,9 +458,11 @@ export function PropertyNarrationManager({ propertyId, placement = "media", fact
         line: latest?.errorCode === QUOTA_EXCEEDED ? "Закончились кредиты ElevenLabs. Руководство уже видит это." : "Попробуйте ещё раз: проверьте голос и текст и нажмите «Озвучить»." };
       case "usdPrice": return { title: "В озвучке цена в долларах", tone: "warn",
         line: "Такой голос не одобряем и монтажёру не отправляем: цену говорим только в сомони. Нажмите «Исправить и озвучить»: текст соберётся с ценой в сомони." };
+      case "priceMismatch": return { title: "В озвучке не та цена", tone: "warn",
+        line: `${latest && facts ? narrationTextNotice(latest.script, facts)?.text ?? "" : ""} Такую озвучку не одобряем и в ролик не ставим.`.trim() };
       case "tooLong": return { title: "Текст длиннее ролика", line: "Озвучку не заказывали, кредиты не потрачены. Сократите текст и нажмите «Озвучить».", tone: "warn" };
       // Заголовок зовёт послушать, строка говорит, что будет после одобрения: два раза одно и то же не пишем (владелец 20.11).
-      case "awaiting": return { title: "Послушайте новую озвучку", line: published ? "Если всё верно, утвердите: ролик с ней сразу выйдет." : "Если всё верно, одобрите: монтажёр получит её вместе с заданием на ролик." };
+      case "awaiting": return { title: "Послушайте новую озвучку", line: forecast ? [forecast.text, forecast.warning].filter(Boolean).join(" ") : published ? "Если всё верно, утвердите: ролик с ней сразу выйдет." : "Если всё верно, одобрите: монтажёр получит её вместе с заданием на ролик." };
       case "marketingReview": return { title: "Аудио готово", line: "Его проверяет маркетинг." };
       case "draftSaved": return data.autoGenerate
         ? { title: "Текст сохранён", line: "Озвучки по нему ещё нет. Откройте и нажмите «Озвучить»." }
@@ -474,7 +484,7 @@ export function PropertyNarrationManager({ propertyId, placement = "media", fact
         ? { title: "Озвучка длиннее ролика", tone: "warn", line: "Обрезать голос мы не стали. Ролик ушёл монтажёру: он удлинит его под голос. Быстрее: сократить текст и озвучить заново." }
         : { title: "Озвучка не легла на ролик", tone: "warn", line: "Наложить новую озвучку не получилось, в соцсетях пока прежний ролик. Руководство видит ошибку." };
       case "approved": return { title: "✓ Озвучка утверждена", tone: "ok",
-        line: data.mix?.note ?? (data.mix?.hasMaster ? "Озвучку на ролик накладываем мы: данные поменяются, а звук обновится после вашего утверждения." : published ? undefined : "Монтажёр получит её вместе с заданием на ролик.") };
+        line: (forecast && !forecast.releases ? forecast.text : data.mix?.note) ?? (data.mix?.hasMaster ? "Озвучку на ролик накладываем мы: данные поменяются, а звук обновится после вашего утверждения." : published ? undefined : "Монтажёр получит её вместе с заданием на ролик.") };
       default: return { title: "Озвучка ролика", line: "Состояние озвучки уточняется. Обновите карточку через минуту." };
     }
   })();
@@ -486,9 +496,9 @@ export function PropertyNarrationManager({ propertyId, placement = "media", fact
   // «Без озвучки» — только во вкладке ролика (не на главном пути), в том числе пока озвучка готовится, накладывается или
   // её сверяют (ревью #334); когда ролик с ней уже вышел или выходит — уже поздно.
   const canTurnOff = placement === "media" && canEdit && state !== "off" && state !== "scheduled" && state !== "publishing" && state !== "done";
-  const editLabel = state === "none" || state === "hidden" ? "Выбрать голос и текст" : state === "failed" || state === "tooLong" || state === "usdPrice" ? "Исправить и озвучить"
+  const editLabel = state === "none" || state === "hidden" ? "Выбрать голос и текст" : state === "failed" || state === "tooLong" || state === "usdPrice" || state === "priceMismatch" ? "Исправить и озвучить"
     : state === "stale" || state === "noAudio" ? "Озвучить заново" : state === "draftSaved" ? "Открыть текст" : awaiting ? "Изменить голос или текст" : "Изменить озвучку";
-  const editIsMain = state === "none" || state === "hidden" || state === "failed" || state === "tooLong" || state === "usdPrice" || state === "noAudio" || state === "draftSaved" || (state === "stale" && !data.autoGenerate);
+  const editIsMain = state === "none" || state === "hidden" || state === "failed" || state === "tooLong" || state === "usdPrice" || state === "priceMismatch" || state === "noAudio" || state === "draftSaved" || (state === "stale" && !data.autoGenerate);
 
   return (
     <section className={`card space-y-3 ${placement === "card" ? "p-4" : "p-4 sm:p-6"}`} aria-label="Озвучка ролика" data-narration-state={composerOpen ? "editing" : state}>
@@ -524,10 +534,10 @@ export function PropertyNarrationManager({ propertyId, placement = "media", fact
           {length.fits ? "✓ " : ""}{narrationLengthLine(length)}</p>}
         {data.canApproveAudio
           ? <button type="button" className="pill min-h-14! w-full justify-center bg-blue! text-lg! font-bold text-on-accent!" disabled={busy || approveTooLong} onClick={approve}>
-              {approveTooLong ? "Сократите текст" : busy ? "Сохраняем…" : published ? "✓ Утвердить и выпустить" : "✓ Одобрить"}
+              {approveTooLong ? "Сократите текст" : busy ? "Сохраняем…" : published && data.forecast?.releases !== false ? "✓ Утвердить и выпустить" : "✓ Одобрить"}
             </button>
           : <p className="text-base text-[var(--muted)]">Эту озвучку одобряет владелец.</p>}
-        {published && data.canApproveAudio && !approveTooLong && <p className="text-center text-[15px] text-[var(--muted)]">{removesOld
+        {published && !forecast && data.canApproveAudio && !approveTooLong && <p className="text-center text-[15px] text-[var(--muted)]">{removesOld
           ? "Ролик сразу уйдёт в соцсети, где он уже был. Старые посты CRM снимет сама."
           : "Ролик сразу уйдёт в соцсети. Старые посты останутся рядом: так задано в настройках."}</p>}
       </div>}
@@ -565,10 +575,10 @@ export function PropertyNarrationManager({ propertyId, placement = "media", fact
                   </div>
                 </div>
               : <button type="button" className="pill min-h-14! w-full justify-center bg-blue! text-lg! font-bold text-on-accent!"
-                  disabled={busy || !resolved?.voiceId || !textOk || draftTooLong} onClick={() => sameAsReady ? setConfirmSame(true) : submit(true)}>
-                  {draftTooLong ? "Сократите текст" : busy ? "Отправляем…" : latest && latest.status !== "FAILED" && latest.status !== "DRAFT" ? "Озвучить заново" : "Озвучить"}
+                  disabled={busy || !resolved?.voiceId || !textOk || draftTooLong || textBlocked} onClick={() => sameAsReady ? setConfirmSame(true) : submit(true)}>
+                  {draftTooLong ? "Сократите текст" : textBlocked ? "Исправьте цену в тексте" : busy ? "Отправляем…" : latest && latest.status !== "FAILED" && latest.status !== "DRAFT" ? "Озвучить заново" : "Озвучить"}
                 </button>
-            : <button type="button" className="pill min-h-12! text-base! w-full justify-center" disabled={busy || !textOk} onClick={() => submit(false)}>Сохранить текст</button>}
+            : <button type="button" className="pill min-h-12! text-base! w-full justify-center" disabled={busy || !textOk || textBlocked} onClick={() => submit(false)}>Сохранить текст</button>}
           {!hasAudioToReturnTo && <button type="button" className="pill min-h-12! text-base! w-full justify-center ghost" disabled={busy} onClick={closeEditor}>Отмена</button>}
         </div>
       </div>}

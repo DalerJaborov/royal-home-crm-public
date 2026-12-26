@@ -91,6 +91,7 @@ import { dropNarrationMaster, mixFromStoredMaster, planCrmMixOnReceive, storeNar
 import { narrationNextMessageLine, narrationNoteForMontajer, voicelessCopyHint } from "./narrationMontajerNote.js";
 import { currentMontajerTexts, LEGACY_MONTAJER_TEXTS, type MontajerTexts } from "./montajerTexts.js";
 import { propertyOwnerAgentId } from "./propertyOwner.js";
+import { CLIP_VOICE_PRICE_HINT, clipVoicePriceProblem } from "./clipVoicePrice.js";
 import { NARRATION_PREVIEW_CLEARED } from "./narrationPreviewFields.js";
 
 /**
@@ -2120,6 +2121,17 @@ export const HANDOFF_PUBLISH_RUNNING_ERROR = "Сейчас идёт публик
 /** Все пять сетей автопубликации (socialPublish.ts::publishApprovedPost). */
 const AUTO_PUBLISH_CHANNELS = ["INSTAGRAM", "FACEBOOK", "TELEGRAM", "YOUTUBE", "TIKTOK"] as const;
 
+/** Перевыпуск с новой озвучкой упрётся в то же, во что и любая публикация (26.12.2026, lib/narrationForecast.ts): бронь,
+ *  снятие с продажи или выключенная автопубликация. null — препятствий нет. */
+export async function republishBlockCode(propertyId: string): Promise<"STATUS" | "AUTOPUBLISH_OFF" | null> {
+  const [p, settings] = await Promise.all([
+    prisma.property.findUnique({ where: { id: propertyId }, select: { status: true } }),
+    prisma.settings.findUnique({ where: { id: "singleton" }, select: { autoPublishEnabled: true } }),
+  ]);
+  if (p && handoffStatusBlockReason(p.status)) return "STATUS";
+  return settings?.autoPublishEnabled ? null : "AUTOPUBLISH_OFF";
+}
+
 /**
  * Уйдёт ли принятый ролик в сети сам — и если нет, почему. `null` — уйдёт.
  * Те же три причины, по которым задание публикации отработало бы вхолостую
@@ -2757,6 +2769,26 @@ export async function blockDuplicateFinalBeforePublish(propertyId: string, short
   return true;
 }
 
+/**
+ * ГОЛОС НАЗЫВАЕТ НЕ ТУ ЦЕНУ (26.12.2026, владелец: №211, 253, 268 вышли с одной ценой в голосе и другой в карточке) —
+ * задание публикации останавливается до первой сети: причина на объекте и в «Расписании», пуш хозяину и маркетингу.
+ * Новая озвучка снимет причину сама: наложенный ролик заново встаёт в расписание (lib/narrationPreview.ts).
+ */
+export async function blockWrongVoicePriceBeforePublish(propertyId: string, shortId: number): Promise<boolean> {
+  const problem = await clipVoicePriceProblem(propertyId);
+  if (!problem) return false;
+  void logSystemError("video-handoff", `Публикация остановлена: объект №${shortId}, ${problem}`, { dedupKey: `clip-voice-price:${propertyId}` });
+  const p = await prisma.property.update({ where: { id: propertyId }, data: { scheduledPublishReason: `Не опубликован: ${problem}` }, select: { assignedAgentId: true, intakeAgentId: true, createdById: true } })
+    .catch((err) => { void logSystemError("video-handoff", `Объект №${shortId}: причина остановки публикации не записалась: ${describeError(err)}`); return null; });
+  const staff = await prisma.agent.findMany({ where: { role: { in: ["MARKETING", "DIRECTOR", "ADMIN"] }, isActive: true }, select: { id: true } });
+  const recipients = [...new Set([...(p && propertyOwnerAgentId(p) ? [propertyOwnerAgentId(p)!] : []), ...staff.map((a) => a.id)])];
+  if (recipients.length > 0) {
+    await sendPushToAgents(recipients, { kind: "task", level: "CRITICAL", title: `Объект №${shortId}: ролик не вышел`, body: `${problem.charAt(0).toUpperCase()}${problem.slice(1)}. ${CLIP_VOICE_PRICE_HINT}`,
+      url: `/properties/${shortId}#rh-narration`, tag: `clip-voice-price-${propertyId}` }).catch((err) => console.error("[video-handoff] пуш о цене в голосе:", describeError(err)));
+  }
+  return true;
+}
+
 /** md5 ПОТОКОМ, не readFile целиком: сырые видео и присланные монтажёром
  *  файлы бывают по 100-500 МБ (объект №121, OOM от буфера в памяти). null — файл
  *  прочитать не удалось (исходник унесли/переименовали мимо базы), сравнение
@@ -3078,6 +3110,8 @@ export async function publishHandoffNow(propertyId: string): Promise<{ ok: true 
   if (!HANDOFF_PUBLISHABLE_STATUSES.includes(property.status)) {
     return { ok: false, error: "Объект снят с продажи, продан или забронирован — в сети его ролик не публикуем." };
   }
+  const voicePrice = await clipVoicePriceProblem(propertyId);
+  if (voicePrice) return { ok: false, error: `Ролик не публикуем: ${voicePrice}. ${CLIP_VOICE_PRICE_HINT}` };
   // Автопубликация выключена — задание отработает и никуда не опубликует
   // (publishHandoffResult смотрит тот же флаг). Сказать это честно, а не
   // ответить «поставлено» на кнопку, после которой ничего не выйдет.

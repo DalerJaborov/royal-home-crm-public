@@ -17,6 +17,15 @@ export function clipHasPriceInFrame(p: { videoHandoffLastFactsText: string | nul
   return /^Цена:/m.test(p.videoHandoffLastFactsText);
 }
 
+/** Сумма, набранная в кадр (26.12.2026): число в сомони; «none» — цены в кадре нет, «unknown» — фактов нет или вид строки
+ *  не «Цена: 890 000 с.» (доллары, диапазон): не угадываем. */
+export function framePriceTjs(p: { videoHandoffLastFactsText: string | null }): number | "none" | "unknown" {
+  if (p.videoHandoffLastFactsText == null) return "unknown";
+  if (!/^Цена:/m.test(p.videoHandoffLastFactsText)) return "none";
+  const amount = Number(/^Цена:[ \t]*(\d[\d \u00a0\u202f]*)(?:с\.|сом|TJS)/imu.exec(p.videoHandoffLastFactsText)?.[1]?.replace(/\D/gu, "") || NaN);
+  return Number.isFinite(amount) && amount > 0 ? amount : "unknown";
+}
+
 /** Строка «Цена: …» из сохранённых фактов — чтобы обновление фактов не стёрло признак «цена в кадре». */
 export function priceLineInFrame(factsText: string | null): string | null {
   return factsText?.match(/^Цена:.*$/m)?.[0] ?? null;

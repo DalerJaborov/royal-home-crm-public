@@ -2,7 +2,7 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 835,
-  "forks": 4892,
+  "forks": 4898,
   "mounts": 93,
   "cron": 176,
   "jobs": 40,
@@ -51503,6 +51503,21 @@
      ]
     },
     {
+     "k": "if",
+     "t": "outcome === \"PRICE_MISMATCH\"",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(409).json({ error: NARRATION_PRICE_MISMATCH_APPROVE_TEXT });",
+       "a": [
+        "ответ 409"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
      "k": "do",
      "t": "const delivery = outcome === \"AUDIO_APPROVED\" ? await afterNarrationApproved(p.id, versionId.data) : undefine…",
      "a": [
@@ -51517,6 +51532,29 @@
       "зовёт estimateNarrationPublishAt()"
      ],
      "c": []
+    },
+    {
+     "k": "do",
+     "t": "const forecast = delivery === \"CRM_REMIX\" || delivery === \"NOT_RELEASED\" ? await narrationForecast(p.id).catc…",
+     "a": [
+      "зовёт narrationForecast()"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "note",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.json({ ok: true, delivery, note });",
+       "a": [
+        "ответ 200"
+       ],
+       "c": []
+      }
+     ]
     },
     {
      "k": "do",
@@ -53155,6 +53193,14 @@
     },
     {
      "k": "do",
+     "t": "const forecast = versions[0] && await clipCountsAsPublished(p.id, p) ? await narrationForecast(p.id).catch(()",
+     "a": [
+      "зовёт clipCountsAsPublished()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
      "t": "const latestAudioSec = versions[0]?.status === \"READY\" && versions[0].storageKey && versions[0].audioSec == n…",
      "a": [
       "зовёт narrationAudioSec()"
@@ -53359,7 +53405,15 @@
     },
     {
      "k": "do",
-     "t": "const error = narrationScriptError(script);",
+     "t": "const priced = withNarrationRate(facts, await narrationRate());",
+     "a": [
+      "зовёт withNarrationRate()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "const error = narrationScriptError(script, priced);",
      "a": [
       "зовёт narrationScriptError()"
      ],
@@ -62894,9 +62948,17 @@
     },
     {
      "k": "do",
-     "t": "await runPostUpdateEffects({ existing: priceBefore, updated, changedFields, priceActuallyChanged: priceDelive…",
+     "t": "const effects = await runPostUpdateEffects({ existing: priceBefore, updated, changedFields, priceActuallyChan…",
      "a": [
       "зовёт runPostUpdateEffects()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "const priceNote = priceDelivery ? { priceChangeNote: priceChangeText(stagedPriceDelivery(updated.publishedCha…",
+     "a": [
+      "зовёт priceChangeText()"
      ],
      "c": []
     },
@@ -62992,7 +63054,7 @@
      "c": [
       {
        "k": "do",
-       "t": "return res.status(207).json({ ...presentProperty(updated, req), registryError });",
+       "t": "return res.status(207).json({ ...presentProperty(updated, req), ...priceNote, registryError });",
        "a": [
         "ответ 207"
        ],
@@ -63002,7 +63064,7 @@
     },
     {
      "k": "do",
-     "t": "res.json(presentProperty(updated, req));",
+     "t": "res.json({ ...presentProperty(updated, req), ...priceNote });",
      "a": [
       "ответ 200"
      ],
@@ -107560,6 +107622,45 @@
               {
                "k": "do",
                "t": "void logSystemError(\"meta\", `Instagram (объект ${row.propertyId}): отложенный контейнер отменён — ${statusBlo…",
+               "a": [
+                "запись в журнал ошибок"
+               ],
+               "c": []
+              },
+              {
+               "k": "do",
+               "t": "continue;",
+               "a": [
+                "переходит к следующему"
+               ],
+               "c": []
+              }
+             ]
+            },
+            {
+             "k": "do",
+             "t": "const voicePrice = row.kind === \"REEL\" || (row.storyKind ?? \"VIDEO\") === \"VIDEO\" ? await clipVoicePriceProble…",
+             "a": [
+              "зовёт clipVoicePriceProblem()"
+             ],
+             "c": []
+            },
+            {
+             "k": "if",
+             "t": "voicePrice",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "await prisma.pendingInstagramContainer.update({ where: { id: row.id }, data: { status: \"CANCELLED\", resolvedA…",
+               "a": [
+                "меняет в базе: pendingInstagramContainer"
+               ],
+               "c": []
+              },
+              {
+               "k": "do",
+               "t": "void logSystemError(\"meta\", `Instagram (объект ${row.propertyId}): отложенный ролик отменён — ${voicePrice}`);",
                "a": [
                 "запись в журнал ошибок"
                ],
@@ -157713,6 +157814,36 @@
        "c": [
         {
          "k": "do",
+         "t": "const problem = await clipVoicePriceProblem(owner.id);",
+         "a": [
+          "зовёт clipVoicePriceProblem()"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "problem",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "void logSystemError(\"meta\", `Объект ${owner.id}: ролик не опубликован — ${problem}`, { dedupKey: `clip-voice-…",
+           "a": [
+            "запись в журнал ошибок"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "owner.kind === \"property\"",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
          "t": "params = { ...params, caption: await maskPropertyCaptionForPublish(owner.id, params.caption) };",
          "a": [
           "дословно из кода"
@@ -159780,6 +159911,29 @@
     {
      "k": "if",
      "t": "await blockDuplicateFinalBeforePublish(property.id, property.shortId, diskPath)",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "await releaseQueueIfClear(property.id);",
+       "a": [
+        "зовёт releaseQueueIfClear()"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "return;",
+       "a": [
+        "дальше не идёт, ничего не меняя"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "if",
+     "t": "await blockWrongVoicePriceBeforePublish(property.id, property.shortId)",
      "a": [],
      "c": [
       {

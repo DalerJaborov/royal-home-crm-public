@@ -1,3 +1,5 @@
+import { foldTajikLetters } from "./geoText.js";
+
 /**
  * ЧИСЛА СЛОВАМИ — ДЛЯ ГОЛОСА (03.10.2026, починка робота по аудиту).
  *
@@ -302,6 +304,27 @@ const SPOKEN_SCALES: [RegExp, number][] = [
 
 function scaleOf(word: string): number | null {
   for (const [re, value] of SPOKEN_SCALES) if (re.test(word)) return value;
+  return null;
+}
+
+/** Те же слова без таджикских букв и «ё» («панч», «хазор», «трех»): так пишут с русской клавиатуры. */
+const FOLDED_WORD_VALUES = new Map([...SPOKEN_WORD_VALUES].map(([w, v]) => [foldTajikLetters(w.replace(/ё/g, "е")), v] as const));
+for (const [w, v] of [["якуним", 1.5], ["ним", 0.5], ["нисф", 0.5], ["сездах", 13], ["яздах", 11], ["чахор", 4]] as const) FOLDED_WORD_VALUES.set(w, v);
+
+/**
+ * ОДНО СЛОВО-ЧИСЛО (26.12.2026, сверка цены в озвучке): значение или множитель; не число — null. Понимает таджикскую связку
+ * («дусаду», «сиву», «ҳазору») и написание без таджикских букв. `spokenNumbersToDigits` ниже этого намеренно не делает:
+ * он переписывает чужой текст, а здесь слово только читают.
+ */
+export function spokenNumeralWord(raw: string): { value: number } | { scale: number } | null {
+  const word = foldTajikLetters(raw.toLowerCase().replace(/ё/g, "е"));
+  if (/^(?:миллиард(?:а|ов|у)?|млрд)$/u.test(word)) return { scale: 1_000_000_000 };
+  if (/^(?:мил+[иь]?[ое]н(?:а|ов|ы|у|ю)?|млн)$/u.test(word)) return { scale: 1_000_000 };
+  if (/^(?:тысяч\p{L}{0,3}|тыс|тыщ\p{L}{0,2}|хазору?)$/u.test(word)) return { scale: 1_000 };
+  for (const form of [word, word.replace(/иву$/u, "и"), word.replace(/[ую]$/u, "")]) {
+    const value = FOLDED_WORD_VALUES.get(form);
+    if (value !== undefined) return { value };
+  }
   return null;
 }
 
