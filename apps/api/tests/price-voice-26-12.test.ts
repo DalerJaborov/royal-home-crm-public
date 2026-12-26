@@ -11,13 +11,13 @@ import type { PermissionId } from "@royal-home/shared";
  *
  * База настоящая (стенд). Telegram, push, соцсети, сайт и голос подменены: наружу не уходит ничего (fetch падает).
  */
-const out = vi.hoisted(() => ({ push: vi.fn(async () => 1), captions: vi.fn(async () => ({ caption: "", updated: [], failed: [], manual: [] })), sendBack: vi.fn(async () => ({ ok: true as const, queued: false })) }));
+const out = vi.hoisted(() => ({ push: vi.fn(async () => 1), pushMany: vi.fn(async (_ids: string[], _message: unknown) => 0), captions: vi.fn(async () => ({ caption: "", updated: [], failed: [], manual: [] })), sendBack: vi.fn(async () => ({ ok: true as const, queued: false })) }));
 vi.mock("../src/telegram/api.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/telegram/api.js")>()),
   sendMessage: vi.fn(async () => ({ message_id: 1 })), sendDocumentFile: vi.fn(async () => ({ message_id: 2 })), isTelegramEnabled: () => false,
 }));
 vi.mock("../src/push.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../src/push.js")>()), sendPushToAgent: out.push, sendPushToAgents: vi.fn(async () => 0),
+  ...(await importOriginal<typeof import("../src/push.js")>()), sendPushToAgent: out.push, sendPushToAgents: out.pushMany,
 }));
 vi.mock("../src/lib/publishedVideoFix.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/lib/publishedVideoFix.js")>()), refreshPublishedCaptions: out.captions, sendBackToMontajer: out.sendBack,
@@ -43,6 +43,8 @@ const { publishApprovedPost } = await import("../src/lib/socialPublish.js");
 const { publishPropertyInstagramStories } = await import("../src/lib/instagramStories.js");
 const { publishHandoffNow, blockWrongVoicePriceBeforePublish } = await import("../src/lib/videoHandoff.js");
 const { videoHandoffDir } = await import("../src/upload.js");
+const { narrationRenewal } = await import("../src/lib/narrationPlan.js");
+const { clipVoicePriceAlarmJob } = await import("../src/jobs/clipVoicePriceAlarm.js");
 const { cleanupAssistantActionAgents } = await import("./helpers/assistantActionFixture.js");
 
 const runId = Date.now();
@@ -294,5 +296,112 @@ describe("ролик без голоса CRM: только по просьбе �
     const pending = await createPendingAssistantAction(act, "request_narration", { ref: String(p.shortId), release: true });
     expect(text(pending.preview)).toMatch(/картинк|кадр/u);
     expect(text(pending.preview)).toMatch(/После одобрения/u);
+  });
+});
+
+describe("ревью 9a3d70f98: чужая цена рядом с ремонтом, прежняя озвучка в работе, та же цена, пуш не вовремя", () => {
+  const OLD_TEXT = "Хонаи дуҳуҷрагӣ бо таъмири хуб, нархаш 1 миллиону 290 ҳазор сомонӣ. Ипотека ҳаст.";
+  it("«бо таъмири хуб, нархаш 1 миллиону 290 ҳазор» не проходит ни заказ, ни одобрение, ни последнюю дверь", async () => {
+    const p = await seedProperty();
+    expect(await flow.requestAutoNarration({ propertyId: p.id, actorId: agentId, source: "AGENT", script: OLD_TEXT })).toMatchObject({ status: "INVALID", error: expect.stringContaining("1 290 000") });
+    const v = await seedVersion(p.id, OLD_TEXT);
+    expect(await approve(v)).toBe("PRICE_MISMATCH");
+    await prisma.property.update({ where: { id: p.id }, data: { videoMasterNarrationVersionId: v.id } });
+    expect(await clipVoicePriceProblem(p.id)).toMatch(/1 290 000.*1 292 000/u);
+  });
+  it("прежняя цена карточки из снимка версии держит и там, где сама сумма сомнительна", async () => {
+    const p = await seedProperty({ price: 400000 });
+    const v = await seedVersion(p.id, "В продаже квартира. Взнос 400 000 сомони. Звоните.");
+    expect(narrationVoicePriceBlock(v, { price: 1292000, currency: "TJS" })?.code).toBe("PRICE_MISMATCH");
+    expect(narrationVoicePriceBlock({ script: v.script }, { price: 1292000, currency: "TJS" })).toBeNull();
+  });
+
+  it("цену сменили, пока прежний голос готовится: новая версия стоит сразу, обещание честное", async () => {
+    const p = await seedProperty();
+    const running = await seedVersion(p.id, "В продаже квартира. Цена 1 292 000 сомони.", { status: "GENERATING", storageKey: null, generationStartedAt: new Date() });
+    const pending = await createPendingAssistantAction(act, "change_property_price", { ref: String(p.shortId), newPrice: 1290000, renewVoice: true });
+    expect(text(pending.preview)).toMatch(/ещё готовится прежняя/u);
+    await confirmAssistantAction(pending.id, act);
+    const next = await prisma.propertyNarrationVersion.findFirstOrThrow({ where: { propertyId: p.id }, orderBy: { revision: "desc" } });
+    expect(next).toMatchObject({ revision: running.revision + 1, status: "DRAFT", source: "AUTO" });
+    expect(next.script).toMatch(/миллион двести девяносто тысяч/u);
+    // Не раньше, чем освободится сервис: иначе очередь получила бы отказ и ждала десять минут.
+    expect(next.generateAfter!.getTime()).toBeGreaterThanOrEqual(running.generationStartedAt!.getTime() + 60_000);
+    expect(await narrationRenewal(p.id)).toBe("PREPARING");
+  });
+  it.each([["UNKNOWN", {}], ["GENERATING", { generationStartedAt: new Date(Date.now() - 10 * 60_000) }]] as const)("прежний голос завис (%s): не обещаем, а говорим, кто и где это снимет", async (status, extra) => {
+    const p = await seedProperty();
+    const stuck = await seedVersion(p.id, "В продаже квартира. Цена 1 292 000 сомони.", { status, storageKey: null, ...extra });
+    const pending = await createPendingAssistantAction(act, "change_property_price", { ref: String(p.shortId), newPrice: 1290000, renewVoice: true });
+    for (const card of [text(pending.preview), text((await confirmAssistantAction(pending.id, act)).action.result)]) {
+      expect(card).toMatch(/зависла/u);
+      expect(card).toMatch(/Проверка неизвестного результата/u);
+      expect(card).not.toMatch(/соберётся сама/u);
+    }
+    expect(Number((await prisma.property.findUniqueOrThrow({ where: { id: p.id } })).price)).toBe(1290000);
+    await expect(createPendingAssistantAction(act, "request_narration", { ref: String(p.shortId), release: true })).rejects.toMatchObject({ code: "BUSY", message: expect.stringMatching(/зависла/u) });
+    // Руководство сверило — обещание сбывается: обход ставит версию с новой ценой.
+    await prisma.propertyNarrationVersion.update({ where: { id: stuck.id }, data: { status: "FAILED", errorCode: "MANUALLY_RECONCILED" } });
+    expect(await flow.requestNarrationAfterEdit(p.id)).toMatchObject({ status: "QUEUED" });
+  });
+
+  it("цена уже такая: «поставь 1 290 000, озвучь и выложи» сразу предлагает озвучку, цену не трогает", async () => {
+    const p = await seedProperty({ price: 1290000 });
+    const pending = await createPendingAssistantAction(act, "change_property_price", { ref: String(p.shortId), newPrice: 1290000, renewVoice: true });
+    expect(text(pending.preview)).toMatch(/уже 1.290.000/u);
+    expect(text(pending.preview)).toMatch(/После одобрения/u);
+    const { action } = await confirmAssistantAction(pending.id, act);
+    expect(text(action.result)).toMatch(/Заказала новую озвучку/u);
+    const v = await prisma.propertyNarrationVersion.findFirstOrThrow({ where: { propertyId: p.id } });
+    expect(narrationSpokenPrice(v.script, { price: "1290000", currency: "TJS" }).status).toBe("MATCH");
+    expect(await prisma.propertyChangeRequest.count({ where: { propertyId: p.id } })).toBe(0);
+    // Без просьбы озвучить — прежний ответ; готовый голос с этой ценой второй раз не продаём.
+    await expect(createPendingAssistantAction(act, "change_property_price", { ref: String(p.shortId), newPrice: 1290000 })).rejects.toThrow(/совпадает/u);
+    await prisma.propertyNarrationVersion.update({ where: { id: v.id }, data: { status: "READY", storageKey: `${p.id}/v.mp3` } });
+    await expect(createPendingAssistantAction(act, "change_property_price", { ref: String(p.shortId), newPrice: 1290000, renewVoice: true })).rejects.toThrow(/одобрить/u);
+  });
+
+  describe("публикация между сменой цены и новым голосом", () => {
+    const critical = () => out.pushMany.mock.calls.filter(([, m]) => (m as { tag?: string }).tag?.startsWith("clip-voice-price"));
+    async function caught(extra: Record<string, unknown> = {}) {
+      const p = await seedProperty({ price: 1290000 });
+      const v = await seedVersion(p.id, VOICE_1290[2]!, { approvedAt: new Date(), approvedById: agentId });
+      await prisma.property.update({ where: { id: p.id }, data: { videoMasterNarrationVersionId: v.id, price: 1292000, ...extra } });
+      return p;
+    }
+    it("CRM собирает новый голос: ролик задержан без срочного пуша, проверка поставлена; не собрала — пуш", async () => {
+      const p = await caught();
+      expect(await flow.requestNarrationAfterEdit(p.id, new Date(), agentId)).toMatchObject({ status: "QUEUED" });
+      expect(await blockWrongVoicePriceBeforePublish(p.id, p.shortId)).toBe(true);
+      expect(critical()).toHaveLength(0);
+      expect((await prisma.property.findUniqueOrThrow({ where: { id: p.id } })).scheduledPublishReason).toMatch(/CRM уже готовит/u);
+      const job = await prisma.backgroundJob.findFirstOrThrow({ where: { dedupeKey: `clip-voice-price-alarm:${p.id}` } });
+      expect(job.runAt.getTime()).toBeGreaterThan(Date.now() + 5 * 60_000);
+      await prisma.backgroundJob.deleteMany({ where: { id: job.id } });
+      await expect(clipVoicePriceAlarmJob.run({ propertyId: p.id }, { attempt: 1 })).rejects.toThrow(/собирается/u);
+      expect(critical()).toHaveLength(0);
+      const latest = await prisma.propertyNarrationVersion.findFirstOrThrow({ where: { propertyId: p.id }, orderBy: { revision: "desc" } });
+      // Собрана и ждёт одобрения — человека уже попросили карточкой.
+      await prisma.propertyNarrationVersion.update({ where: { id: latest.id }, data: { status: "READY", storageKey: `${p.id}/n.mp3` } });
+      await clipVoicePriceAlarmJob.run({ propertyId: p.id }, { attempt: 1 });
+      expect(critical()).toHaveLength(0);
+      await prisma.propertyNarrationVersion.update({ where: { id: latest.id }, data: { status: "FAILED", storageKey: null, errorCode: "PROVIDER_HTTP_500" } });
+      await clipVoicePriceAlarmJob.run({ propertyId: p.id }, { attempt: 2 });
+      expect(critical()).toHaveLength(1);
+      expect(critical()[0]![1]).toMatchObject({ level: "CRITICAL" });
+    });
+    it("сама не соберёт (автоозвучка выключена) — срочный пуш сразу, как раньше", async () => {
+      await setConfig({ autoGenerate: false });
+      const p = await caught();
+      expect(await blockWrongVoicePriceBeforePublish(p.id, p.shortId)).toBe(true);
+      expect(critical()).toHaveLength(1);
+      expect(await prisma.backgroundJob.count({ where: { dedupeKey: `clip-voice-price-alarm:${p.id}` } })).toBe(0);
+    });
+    it("последняя проверка не ждёт бесконечно: голос так и не собрался — пуш", async () => {
+      const p = await caught();
+      await flow.requestNarrationAfterEdit(p.id, new Date(), agentId);
+      await clipVoicePriceAlarmJob.run({ propertyId: p.id }, { attempt: 4 });
+      expect(critical()).toHaveLength(1);
+    });
   });
 });

@@ -1,7 +1,7 @@
 import { narrationRemovesOldPosts } from "@royal-home/shared";
 import { prisma } from "../db.js";
 import { mediaExecutionMode } from "./mediaExecution.js";
-import { loadNarrationConfiguration } from "./narrationGeneration.js";
+import { loadNarrationConfiguration, NARRATION_STUCK_TEXT, unresolvedNarration } from "./narrationGeneration.js";
 import { narrationClipRoute, type NarrationClipRoute, type NarrationRouteRefusal, type PicturePrice } from "./narrationClipRoute.js";
 import { narrationPlannerOpen } from "./narrationPlan.js";
 import { clipCountsAsPublished } from "./publishedClip.js";
@@ -101,10 +101,13 @@ export async function narrationPlanAfterPrice(propertyId: string, input: { actor
   if (p.narrationOff) return none("Ролик останется прежним: у объекта выбрано «Без озвучки». Включить можно в карточке объекта.");
   const { config, key } = await loadNarrationConfiguration({ clones: "all" });
   if (!narrationPlannerOpen(config, key)) return none(published || input.renewVoice ? "Новой озвучки и ролика не будет: автоозвучка сейчас выключена. Включает её руководство (Настройки, Озвучка)." : null);
+  // Прежняя озвучка зависла (26.12.2026): новая сама не соберётся, пока её не сверят. Обещать нельзя — говорим, что сделать.
+  const held = await unresolvedNarration(propertyId, now);
+  if (held === "STUCK") return none(`Новая озвучка пока не соберётся, ролик останется прежним. ${NARRATION_STUCK_TEXT} После проверки CRM соберёт озвучку с новой ценой и пришлёт её на одобрение.`);
   const forecast = await narrationForecast(propertyId, input.card, now);
   const approver = !!input.actorId && !!(await narrationAccessForAgent(input.actorId, propertyId));
   // Поменявший цену одобряет новую озвучку сразу (21.11.2026); перевыпуск ролика без голоса CRM и первую озвучку — слушает.
   const needsApproval = forecast.voiceless || !hasVoice || !!input.firstVoice || !approver;
   return { willVoice: true, needsApproval, releases: forecast.releases, warning: forecast.warning,
-    text: `Озвучка с новой ценой соберётся сама примерно за минуту. ${needsApproval ? `Её нужно прослушать и одобрить: пришлю карточку с кнопкой. ${forecast.releases ? afterApproval(forecast.ru) : forecast.ru}` : `Одобрять отдельно не нужно. ${forecast.ru}`}` };
+    text: `Озвучка с новой ценой соберётся сама ${held ? "минуты через две: сейчас ещё готовится прежняя, со старой ценой она никуда не выйдет" : "примерно за минуту"}. ${needsApproval ? `Её нужно прослушать и одобрить: пришлю карточку с кнопкой. ${forecast.releases ? afterApproval(forecast.ru) : forecast.ru}` : `Одобрять отдельно не нужно. ${forecast.ru}`}` };
 }

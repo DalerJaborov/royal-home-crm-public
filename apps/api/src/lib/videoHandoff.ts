@@ -84,7 +84,8 @@ import { updatePublishedMarks, type PublishedMarks } from "./publishedMarks.js";
 import { stageLatePublishedPriceCaption } from "./priceCaptionDelivery.js";
 import { loadPublishScheduleRules } from "./publishScheduleRules.js";
 import { narrationPublishGapMin, PROPERTY_PIPELINE_STATUSES, PUBLISH_AT_MAX_DAYS, VIDEO_REMAKE_REASON_LABELS, type VideoRemakeReason } from "@royal-home/shared";
-import { loadNarrationConfiguration } from "./narrationGeneration.js";
+import { loadNarrationConfiguration, NARRATION_STUCK_TEXT } from "./narrationGeneration.js";
+import { narrationRenewal } from "./narrationPlan.js";
 import { sendAgentSharePost } from "./agentSharePost.js";
 import { requestPultSnapshot } from "./pultCacheHook.js";
 import { dropNarrationMaster, mixFromStoredMaster, planCrmMixOnReceive, storeNarrationMaster } from "./narrationMaster.js";
@@ -2772,21 +2773,37 @@ export async function blockDuplicateFinalBeforePublish(propertyId: string, short
 /**
  * ГОЛОС НАЗЫВАЕТ НЕ ТУ ЦЕНУ (26.12.2026, владелец: №211, 253, 268 вышли с одной ценой в голосе и другой в карточке) —
  * задание публикации останавливается до первой сети: причина на объекте и в «Расписании», пуш хозяину и маркетингу.
- * Новая озвучка снимет причину сама: наложенный ролик заново встаёт в расписание (lib/narrationPreview.ts).
+ * Новая озвучка снимет причину сама: наложенный ролик заново встаёт в расписание (lib/narrationPreview.ts). Пока CRM её
+ * собирает (цену только что сменили), пуш «закажите озвучку» не шлём: через десять минут проверит jobs/clipVoicePriceAlarm.ts.
  */
+export const CLIP_VOICE_PRICE_ALARM_JOB_TYPE = "clip-voice-price-alarm";
+export const CLIP_VOICE_PRICE_ALARM_STEP_MS = 10 * 60_000;
+export const CLIP_VOICE_PRICE_ALARM_MAX_ATTEMPTS = 4;
 export async function blockWrongVoicePriceBeforePublish(propertyId: string, shortId: number): Promise<boolean> {
   const problem = await clipVoicePriceProblem(propertyId);
   if (!problem) return false;
+  const renewal = await narrationRenewal(propertyId).catch(() => "NONE" as const);
+  const crmIsOnIt = renewal === "PREPARING" || renewal === "READY";
+  await prisma.property.update({ where: { id: propertyId }, data: { scheduledPublishReason: `Не опубликован: ${problem}${crmIsOnIt ? ". Озвучку с ценой карточки CRM уже готовит" : ""}` } })
+    .catch((err) => { void logSystemError("video-handoff", `Объект №${shortId}: причина остановки публикации не записалась: ${describeError(err)}`); });
+  if (crmIsOnIt) {
+    const queued = await enqueueBackgroundJob({ type: CLIP_VOICE_PRICE_ALARM_JOB_TYPE, payload: { propertyId }, maxAttempts: CLIP_VOICE_PRICE_ALARM_MAX_ATTEMPTS,
+      dedupeKey: `${CLIP_VOICE_PRICE_ALARM_JOB_TYPE}:${propertyId}`, runAt: new Date(Date.now() + CLIP_VOICE_PRICE_ALARM_STEP_MS) });
+    // Проверить потом некому — говорим сейчас: лишний пуш лучше молчания о невышедшем ролике.
+    if (queued.enqueued) return true;
+  }
+  await notifyWrongVoicePrice(propertyId, shortId, problem, renewal);
+  return true;
+}
+/** Срочный пуш хозяину объекта и маркетингу: ролик задержан, и сама CRM его не выпустит. */
+export async function notifyWrongVoicePrice(propertyId: string, shortId: number, problem: string, renewal: Awaited<ReturnType<typeof narrationRenewal>>): Promise<void> {
   void logSystemError("video-handoff", `Публикация остановлена: объект №${shortId}, ${problem}`, { dedupKey: `clip-voice-price:${propertyId}` });
-  const p = await prisma.property.update({ where: { id: propertyId }, data: { scheduledPublishReason: `Не опубликован: ${problem}` }, select: { assignedAgentId: true, intakeAgentId: true, createdById: true } })
-    .catch((err) => { void logSystemError("video-handoff", `Объект №${shortId}: причина остановки публикации не записалась: ${describeError(err)}`); return null; });
+  const p = await prisma.property.findUnique({ where: { id: propertyId }, select: { assignedAgentId: true, intakeAgentId: true, createdById: true } });
   const staff = await prisma.agent.findMany({ where: { role: { in: ["MARKETING", "DIRECTOR", "ADMIN"] }, isActive: true }, select: { id: true } });
   const recipients = [...new Set([...(p && propertyOwnerAgentId(p) ? [propertyOwnerAgentId(p)!] : []), ...staff.map((a) => a.id)])];
-  if (recipients.length > 0) {
-    await sendPushToAgents(recipients, { kind: "task", level: "CRITICAL", title: `Объект №${shortId}: ролик не вышел`, body: `${problem.charAt(0).toUpperCase()}${problem.slice(1)}. ${CLIP_VOICE_PRICE_HINT}`,
-      url: `/properties/${shortId}#rh-narration`, tag: `clip-voice-price-${propertyId}` }).catch((err) => console.error("[video-handoff] пуш о цене в голосе:", describeError(err)));
-  }
-  return true;
+  if (!recipients.length) return;
+  await sendPushToAgents(recipients, { kind: "task", level: "CRITICAL", title: `Объект №${shortId}: ролик не вышел`, body: `${problem.charAt(0).toUpperCase()}${problem.slice(1)}. ${renewal === "STUCK" ? NARRATION_STUCK_TEXT : CLIP_VOICE_PRICE_HINT}`,
+    url: `/properties/${shortId}#rh-narration`, tag: `clip-voice-price-${propertyId}` }).catch((err) => console.error("[video-handoff] пуш о цене в голосе:", describeError(err)));
 }
 
 /** md5 ПОТОКОМ, не readFile целиком: сырые видео и присланные монтажёром

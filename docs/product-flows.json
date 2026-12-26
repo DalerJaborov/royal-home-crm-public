@@ -2,10 +2,10 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 835,
-  "forks": 4898,
+  "forks": 4911,
   "mounts": 93,
   "cron": 176,
-  "jobs": 40,
+  "jobs": 41,
   "hidden": 0
  },
  "hidden": [],
@@ -52194,7 +52194,7 @@
       },
       {
        "k": "if",
-       "t": "!current || (current.status !== \"UNKNOWN\" && !(current.status === \"GENERATING\" && current.generationStartedAt…",
+       "t": "!current || !narrationGenerationStuck(current)",
        "a": [],
        "c": [
         {
@@ -53369,7 +53369,7 @@
        "c": [
         {
          "k": "do",
-         "t": "return res.status(409).json({ error: outcome.status === \"BUSY\" ? \"Предыдущая озвучка ещё готовится. Попробуйт…",
+         "t": "return res.status(409).json({ error: outcome.status === \"BUSY\" ? (outcome.stuck ? NARRATION_STUCK_TEXT : NARR…",
          "a": [
           "ответ 409"
          ],
@@ -141700,6 +141700,325 @@
        ]
       }
      ]
+    }
+   ]
+  },
+  {
+   "kind": "clipVoicePriceAlarmJob",
+   "file": "apps/api/src/jobs/clipVoicePriceAlarm.ts",
+   "tree": [
+    {
+     "k": "do",
+     "t": "const p = await prisma.property.findUnique({ where: { id: propertyId }, include: { narrationVersions: { order…",
+     "a": [
+      "читает в базе: property"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "!p || p.deletedAt || (NARRATION_CLOSED_STATUSES as readonly string[]).includes(p.status)",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return;",
+       "a": [
+        "дальше не идёт, ничего не меняя"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "const problem = await clipVoicePriceProblem(propertyId);",
+     "a": [
+      "зовёт clipVoicePriceProblem()"
+     ],
+     "c": [
+      {
+       "k": "do",
+       "t": "const p = await prisma.property.findUnique({ where: { id: propertyId }, select: { id: true, price: true, curr…",
+       "a": [
+        "читает в базе: property"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "!p || (p.narrationOff && !p.videoMasterNarrationVersionId)",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return null;",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "const voice = await clipVoiceVersion(p);",
+       "a": [
+        "зовёт clipVoiceVersion()"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "!voice || !narrationVoicePriceBlock(voice, p)",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return null;",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "const price = narrationVersionPrice(voice, p);",
+       "a": [
+        "зовёт narrationVersionPrice()"
+       ],
+       "c": []
+      }
+     ],
+     "from": "clipVoicePriceProblem() — apps/api/src/lib/clipVoicePrice.ts"
+    },
+    {
+     "k": "if",
+     "t": "!problem",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return;",
+       "a": [
+        "дальше не идёт, ничего не меняя"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "const renewal = await narrationRenewal(propertyId);",
+     "a": [
+      "зовёт narrationRenewal()"
+     ],
+     "c": [
+      {
+       "k": "do",
+       "t": "const p = await prisma.property.findUnique({ where: { id: propertyId }, include: { district: true, narrationV…",
+       "a": [
+        "читает в базе: property"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "!p || p.deletedAt || p.narrationOff || !latest",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return \"NONE\";",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "await unresolvedNarration(propertyId, now) === \"STUCK\"",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return \"STUCK\";",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "latest.status === \"READY\" && narrationFactsCurrent(latest, p) && !narrationVoicePriceBlock(latest, p)",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return \"READY\";",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "const { config, key } = await loadNarrationConfiguration({ clones: \"all\" });",
+       "a": [
+        "зовёт loadNarrationConfiguration()"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "!narrationPlannerOpen(config, key) || (NARRATION_CLOSED_STATUSES as readonly string[]).includes(p.status)",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return \"NONE\";",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "!narrationFactsCurrent(latest, p)",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return now.getTime() - p.updatedAt.getTime() < 3 * DAY_MS ? \"PREPARING\" : \"NONE\";",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "narrationVoicePriceBlock(latest, p)",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return \"NONE\";",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      }
+     ],
+     "from": "narrationRenewal() — apps/api/src/lib/narrationPlan.ts"
+    },
+    {
+     "k": "if",
+     "t": "renewal === \"READY\" && latest && await narrationAwaitsHuman(propertyId, p, latest)",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return;",
+       "a": [
+        "дальше не идёт, ничего не меняя"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "if",
+     "t": "(renewal === \"PREPARING\" || renewal === \"READY\") && (context?.attempt ?? 1) < CLIP_VOICE_PRICE_ALARM_MAX_ATTE…",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "throw new Error(\"Новая озвучка ещё собирается\");",
+       "a": [
+        "ошибка Error — «Новая озвучка ещё собирается»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "await notifyWrongVoicePrice(propertyId, p.shortId, problem, renewal);",
+     "a": [
+      "зовёт notifyWrongVoicePrice()"
+     ],
+     "c": [
+      {
+       "k": "do",
+       "t": "void logSystemError(\"video-handoff\", `Публикация остановлена: объект №${shortId}, ${problem}`, { dedupKey: `c…",
+       "a": [
+        "запись в журнал ошибок"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "const p = await prisma.property.findUnique({ where: { id: propertyId }, select: { assignedAgentId: true, inta…",
+       "a": [
+        "читает в базе: property"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "const staff = await prisma.agent.findMany({ where: { role: { in: [\"MARKETING\", \"DIRECTOR\", \"ADMIN\"] }, isActi…",
+       "a": [
+        "читает в базе: agent"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "const recipients = [...new Set([...(p && propertyOwnerAgentId(p) ? [propertyOwnerAgentId(p)!] : []), ...staff…",
+       "a": [
+        "зовёт propertyOwnerAgentId()"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "!recipients.length",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return;",
+         "a": [
+          "дальше не идёт, ничего не меняя"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "await sendPushToAgents(recipients, { kind: \"task\", level: \"CRITICAL\", title: `Объект №${shortId}: ролик не вы…",
+       "a": [
+        "push-уведомление"
+       ],
+       "c": []
+      }
+     ],
+     "from": "notifyWrongVoicePrice() — apps/api/src/lib/videoHandoff.ts"
     }
    ]
   },

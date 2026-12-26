@@ -55,7 +55,7 @@ describe("цена в голосе и ролик без нашей озвучк�
   it("голос называет не ту цену: одобрить нельзя, обе суммы на экране, главная кнопка «Исправить и озвучить»", () => {
     expect(narrationCardState(view({ facts: priced, versions: [wrong] }))).toBe("priceMismatch");
     const html = render({ facts: priced, versions: [wrong], published: true });
-    expect(html).toContain("В озвучке не та цена"); expect(html).toContain("1 290 000 сомони"); expect(html).toContain("1 292 000 сомони");
+    expect(html).toContain("В озвучке не та цена"); expect(html).toContain("1\u00a0290\u00a0000 сомони"); expect(html).toContain("1\u00a0292\u00a0000 сомони");
     expect(html).toContain("Исправить и озвучить"); expect(html).not.toContain("Утвердить и выпустить");
     expect(narrationCardState(view({ facts: { ...priced, price: "1290000" }, versions: [wrong] }))).toBe("awaiting");
     expect(narrationCardState(view({ facts: priced, versions: [version({ status: "FAILED", errorCode: "PRICE_MISMATCH", script: "Квартира." })] }))).toBe("priceMismatch");
@@ -64,7 +64,7 @@ describe("цена в голосе и ролик без нашей озвучк�
     mount({ facts: priced, versions: [version({ status: "READY" })] });
     fireEvent.click(screen.getByRole("button", { name: /Изменить голос или текст/u }));
     fireEvent.change(screen.getByLabelText("Текст озвучки"), { target: { value: "В продаже квартира. Цена 1 290 000 сомони." } });
-    expect(screen.getByTestId("narration-text-notice").textContent).toContain("1 292 000");
+    expect(screen.getByTestId("narration-text-notice").textContent).toContain("1\u00a0292\u00a0000");
     expect((screen.getByRole("button", { name: "Исправьте цену в тексте" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(screen.getByLabelText("Текст озвучки"), { target: { value: "В продаже квартира. Цена 1 292 000 сомони." } });
     expect(screen.queryByTestId("narration-text-notice")).toBeNull();

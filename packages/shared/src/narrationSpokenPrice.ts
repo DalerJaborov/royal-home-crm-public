@@ -17,6 +17,8 @@ export type NarrationPriceCard = {
   price?: string | number | null; currency?: string | null;
   /** Курсы, по которым долларовая карточка могла прозвучать в сомони: из снимка версии и нынешний. */
   usdToTjs?: number | null | ReadonlyArray<number | null | undefined>;
+  /** Цена карточки, когда версию заказывали (снимок фактов). Она звучит, а карточка уже другая — стоп без «сомнений». */
+  snapshot?: { price?: string | number | null; currency?: string | null; usdToTjs?: number | null } | null;
 };
 export type NarrationPriceVerdict =
   | { status: "NONE" }
@@ -24,7 +26,8 @@ export type NarrationPriceVerdict =
   | { status: "MISMATCH" | "UNSURE"; spoken: number; card: number | null };
 
 type Token = { raw: string; word: string; kind: "digits" | "word" | "gap" };
-type Amount = { values: number[]; from: number; to: number; scaled: boolean; digitsOnly: string | null };
+/** `decimal` — «1,02 млн»: записано коротко, до сотых, а не вся сумма. */
+type Amount = { values: number[]; from: number; to: number; scaled: boolean; decimal: boolean; digitsOnly: string | null };
 
 /** Одинаковое написание: строчные, без «ё» и таджикских букв, пробелы обычные. */
 const normal = (text: string) => foldTajikLetters(text.toLowerCase().replace(/ё/g, "е").replace(/[\u00a0\u202f\u2009]/g, " "));
@@ -32,7 +35,9 @@ const normal = (text: string) => foldTajikLetters(text.toLowerCase().replace(/ё
 function tokenize(text: string): Token[] {
   // Группы по три («1 290 000», «1.290.000») — одно число; дальше число с дробью, слово и всё между ними.
   // Слитно («1миллиону», «290тыс», «ҳазорсомона») разделяем: иначе «1» прочиталась бы отдельной суммой.
-  const spaced = normal(text).replace(/(\d)(?=мил|млн|млрд|тыс|тыщ|хазор)/gu, "$1 ").replace(/хазор(?=сомон)/gu, "хазор ");
+  // «1мл 363ҳазор», «290т» и «полмиллиона» — чат пишет и так; миллилитров в объявлении о квартире не бывает.
+  const spaced = normal(text).replace(/(\d) ?мл(?!\p{L})/gu, "$1 млн").replace(/(\d)т(?!\p{L})/gu, "$1 тыс").replace(/(\d)(?=мил|млн|млрд|тыс|тыщ|хазор|лям)/gu, "$1 ")
+    .replace(/хазор(?=сомон)/gu, "хазор ").replace(/(^|[^\p{L}])пол(?=миллион|тысяч)/gu, "$1ним ");
   const parts = spaced.match(/\d{1,3}(?:([ .,'’])\d{3})(?:\1\d{3})*(?!\d)|\d+(?:[.,]\d+)?|\p{L}+|[^\p{L}\d]+/gu) ?? [];
   return parts.map((raw) => ({ raw, word: raw, kind: /^\d/u.test(raw) ? "digits" : /^\p{L}/u.test(raw) ? "word" : "gap" }));
 }
@@ -47,7 +52,8 @@ const isSpace = (t: Token | undefined) => !!t && t.kind === "gap" && /^ +$/u.tes
 const isJoin = (t: Token | undefined) => !!t && t.kind === "gap" && /^(?: +|\. *)$/u.test(t.raw);
 
 function numeral(t: Token | undefined): { value: number } | { scale: number } | null {
-  return t?.kind === "word" ? spokenNumeralWord(t.word) : null;
+  if (t?.kind !== "word") return null;
+  return /^лям(?:а|ов)?$/u.test(t.word) ? { scale: 1_000_000 } : spokenNumeralWord(t.word);
 }
 function scaleAt(tokens: Token[], i: number): number | null {
   // «850к» — буква сразу за цифрами; «850 тыс» и «1 миллион» — через пробел.
@@ -60,6 +66,7 @@ function scaleAt(tokens: Token[], i: number): number | null {
 /** Одно число с места `start`: цифры, слова или смесь («1 миллиону 290 ҳазор»). Несколько прочтений — несколько значений. */
 function readAmount(tokens: Token[], start: number): Amount | null {
   let total = 0, current = 0, place = 1000, lastScale = Infinity, seen = false, scaled = false, digits = 0, words = 0, end = start, i = start;
+  let decimal = false;
   let tail = false; // после миллионов идёт группа без «тысяч»: «миллион двести»
   for (;;) {
     const t = tokens[i];
@@ -68,11 +75,14 @@ function readAmount(tokens: Token[], start: number): Amount | null {
       if (current !== 0 || place !== 1000) break;
       const value = digitValue(t.raw, scaleAt(tokens, i + 1));
       if (value >= lastScale) break;
+      if (!Number.isInteger(value)) decimal = true;
       current = value; place = 1; digits++; seen = true; tail = lastScale !== Infinity;
       if (tokens[i + 1]?.kind === "word" && /^[кk]$/u.test(tokens[i + 1]!.word)) { total += current * 1000; current = 0; place = 1000; lastScale = 1000; scaled = true; tail = false; end = i + 1; break; }
     } else if (n && "value" in n) {
       const value = n.value;
       if (value === 0.5) { // «яку ним миллион» = 1,5; «ним миллион» = 0,5
+        // «ду миллиону ним» = 2,5 млн: половина от уже названного множителя, если своего у неё нет.
+        if (current === 0 && lastScale !== Infinity && scaleAt(tokens, i + 1) === null) { total += lastScale / 2; words++; end = i; break; }
         current += 0.5; place = 0;
       } else if (value === 100 && place === 1 && current % 100 >= 1 && current % 100 <= 9 && digits === 0) { // «панҷ сад»
         current = current - (current % 100) + (current % 100) * 100; place = 100;
@@ -97,6 +107,8 @@ function readAmount(tokens: Token[], start: number): Amount | null {
     next++;
     // «як миллион ва 290 ҳазор» — союз внутри числа, только после множителя.
     if (n && "scale" in n && /^(?:ва|и|у)$/u.test(tokens[next]?.word ?? "") && isSpace(tokens[next + 1]) && (numeral(tokens[next + 2]) || tokens[next + 2]?.kind === "digits")) next += 2;
+    // «ду ва ним миллион» — половина к только что названному числу.
+    else if (/^(?:ва|у)$/u.test(tokens[next]?.word ?? "") && isSpace(tokens[next + 1]) && /^(?:ним|нисф)$/u.test(tokens[next + 2]?.word ?? "")) next += 2;
     if (tokens[next]?.kind !== "digits" && !numeral(tokens[next])) break;
     if (tokens[i + 1]!.raw.includes(".") && !(n && "scale" in n)) break;
     i = next;
@@ -105,42 +117,63 @@ function readAmount(tokens: Token[], start: number): Amount | null {
   const values = [total + current];
   // «Миллион двести» в живой речи — 1 200 000, буквально — 1 000 200: годится любое прочтение.
   if (tail && lastScale >= 1_000_000 && current > 0 && current < 1000) values.unshift(total + current * (lastScale / 1000));
-  return { values: values.map((v) => Math.round(v)), from: start, to: end, scaled, digitsOnly: digits === 1 && words === 0 && !scaled ? tokens[start]!.raw : null };
+  return { values: values.map((v) => Math.round(v)), from: start, to: end, scaled, decimal: decimal && scaled, digitsOnly: digits === 1 && words === 0 && !scaled ? tokens[start]!.raw : null };
 }
 
 const PRICE_WORD = /^(?:цен(?!тр)\p{L}*|стоимост\p{L}*|стоит|стоят|нарх\p{L}*|арзиш\p{L}*|кимат\p{L}*|бахо(?:и|яш|аш)?)$/u;
-const MONEY_AFTER = /^(?:сомон\p{L}*|сом|смн|с|tjs|somon\p{L}*)$/u;
+const MONEY_AFTER = /^(?:сомон\p{L}*|сом|смн|tjs|somon\p{L}*)$/u;
 /** Единица сразу за числом: это не деньги. */
-const UNIT_AFTER = /^(?:м|м2|кв|метр\p{L}*|квадрат\p{L}*|сот\p{L}*|этаж\p{L}*|ошен\p{L}*|комнат\p{L}*|хучра\p{L}*|хона\p{L}*|год\p{L}*|сол\p{L}*|процент\p{L}*|фоиз\p{L}*|минут\p{L}*|дакика\p{L}*|км|километр\p{L}*|шаг\p{L}*|балкон\p{L}*|квартир\p{L}*|дом\p{L}*|раз|бор|нафар|человек\p{L}*)$/u;
-/** Рядом с такими словами сумма — взнос, платёж, скидка, комиссия, а не цена объекта. */
-const OTHER_MONEY = /^(?:взнос\p{L}*|рассрочк\p{L}*|пешпардохт\p{L}*|пардохт\p{L}*|насия\p{L}*|карз\p{L}*|ипотек\p{L}*|кредит\p{L}*|месяц\p{L}*|ежемесячн\p{L}*|мох\p{L}*|моха\p{L}*|скидк\p{L}*|тахфиф\p{L}*|комисси\p{L}*|коммунал\p{L}*|аренд\p{L}*|ичора\p{L}*|задат\p{L}*|аванс\p{L}*|байъона\p{L}*|залог\p{L}*|ремонт\p{L}*|таъмир\p{L}*)$/u;
-const OLD_PRICE = /^(?:было|была|раньше|прежн\p{L}*|вместо|сниж\p{L}*|пеш|пештар\p{L}*|пешина|буд|чои|чойи|арзон\p{L}*|подешев\p{L}*|от|аз)$/u;
+const UNIT_AFTER = /^(?:м|м2|кв|метр\p{L}*|квадрат\p{L}*|сот\p{L}*|этаж\p{L}*|ошен\p{L}*|комнат\p{L}*|хучра\p{L}*|хона\p{L}*|санузел|санузл\p{L}*|год\p{L}*|г|сол\p{L}*|процент\p{L}*|фоиз\p{L}*|минут\p{L}*|дакика\p{L}*|км|километр\p{L}*|шаг\p{L}*|кадам\p{L}*|балкон\p{L}*|квартир\p{L}*|дом\p{L}*|раз|бор|нафар|человек\p{L}*)$/u;
+/** Часть суммы или другой платёж: рядом с таким словом сумма меньше цены — это не цена объекта. */
+const PART_MONEY = /^(?:взнос\p{L}*|пешпардохт\p{L}*|пардохт\p{L}*|задат\p{L}*|аванс\p{L}*|байъона\p{L}*|залог\p{L}*|гарав\p{L}*|остат\p{L}*|остальн\p{L}*|бокимонда\p{L}*)$/u;
+/** Условия и траты: «с ремонтом» и «ипотека» говорят и рядом с самой ценой, поэтому решает размер суммы. */
+const SIDE_MONEY = /^(?:рассрочк\p{L}*|насия\p{L}*|карз\p{L}*|ипотек\p{L}*|кредит\p{L}*|месяц\p{L}*|мес|ежемесячн\p{L}*|мох|мохи|моха\p{L}*|скидк\p{L}*|тахфиф\p{L}*|комисси\p{L}*|коммунал\p{L}*|аренд\p{L}*|ичора\p{L}*|\p{L}*ремонт\p{L}*|таъмир\p{L}*)$/u;
+/** «Код 12345», «тел 555666»: одно число сразу за таким словом — не деньги. */
+const CODE_WORD = /^(?:тел|телефон\p{L}*|ракам\p{L}*|номер\p{L}*|whatsapp|ватсап\p{L}*|код|id|лот|об)$/u;
+const CUT_WORD = /^(?:сниж\p{L}*|сниз\p{L}*|упал\p{L}*|\p{L}*дешев\p{L}*|\p{L}*дешевле|уступ\p{L}*|скин\p{L}*|арзон\p{L}*|паст|кам)$/u;
+/** Прежняя и новая цена: ближайшее из этих слов решает, какая из двух сумм звучит нынешней. */
+const OLD_BEFORE = /^(?:было|была|был|раньше|прежн\p{L}*|стар(?:ая|ой|ую)|вместо|пештар\p{L}*|пешина|кухна|собик\p{L}*)$/u;
+const NEW_BEFORE = /^(?:нов(?:ая|ой|ую)|стало|стала|теперь|сейчас|ныне|хозир\p{L}*|холо|акнун|нав)$/u;
+const OLD_AFTER = /^(?:буд|будааст|было|была|раньше|прежде)$/u;
+/** «Почти», «қариб»: число названо приблизительно и сверяется с допуском, а не до сомони. */
+const ABOUT = /^(?:почти|около|примерно|приблизительно|порядка|чуть|более|больше|менее|меньше|свыше|кариб\p{L}*|такриб\p{L}*|такрибан|зиеда|зиед|беш|камтар|наздик\p{L}*)$/u;
 const SENTENCE_END = /[!?;\n]|\.(?: |$)/u;
 
-/** Слова вокруг числа в пределах предложения. */
-function around(tokens: Token[], from: number, step: 1 | -1, count: number): Token[] {
+/** Слова вокруг числа в пределах предложения; `clause` — ещё и до запятой. */
+function around(tokens: Token[], from: number, step: 1 | -1, count: number, clause = false): Token[] {
   const found: Token[] = [];
   for (let i = from + step; i >= 0 && i < tokens.length && found.length < count; i += step) {
     const t = tokens[i]!;
     if (t.kind === "gap") {
       const abbreviation = step === 1 ? t.raw.startsWith(".") && /^(?:тыс|млн|млрд|кв)$/u.test(tokens[i - 1]?.word ?? "") : /^(?:тыс|млн|млрд|кв|сом|с)$/u.test(tokens[i - 1]?.word ?? "");
-      if (SENTENCE_END.test(t.raw) && !abbreviation) break;
+      if ((SENTENCE_END.test(t.raw) && !abbreviation) || (clause && /[,:()—–]/u.test(t.raw))) break;
       continue;
     }
     found.push(t);
   }
   return found;
 }
-/** Соседнее число вплотную («92 777 00 11») — это телефон или код, а не сумма. */
-function touchesNumber(tokens: Token[], a: Amount): boolean {
-  const near = (gap: Token | undefined, other: Token | undefined) => !!gap && gap.kind === "gap" && /^[ \-–—()/:]*$/u.test(gap.raw) && other?.kind === "digits";
-  return near(tokens[a.from - 1], tokens[a.from - 2]) || near(tokens[a.to + 1], tokens[a.to + 2]) || /\+ *$/u.test(tokens[a.from - 1]?.raw ?? "");
+/** Телефон: 9–12 цифр подряд группами («92 777 00 11», «927 770 011») или с «+». Сумма с «сомонӣ» телефоном не бывает. */
+function phoneLike(tokens: Token[], a: Amount): boolean {
+  if (/\+ *$/u.test(tokens[a.from - 1]?.raw ?? "")) return true;
+  const count = (t: Token) => t.raw.replace(/\D/gu, "").length;
+  const joined = (gap: Token | undefined, other: Token | undefined) => gap?.kind === "gap" && /^[ \-–—()/]*$/u.test(gap.raw) && other?.kind === "digits";
+  if (tokens[a.from]!.kind !== "digits" || a.scaled) return false;
+  let total = count(tokens[a.from]!), lone = true;
+  for (let i = a.from; joined(tokens[i - 1], tokens[i - 2]); i -= 2) { total += count(tokens[i - 2]!); lone = false; }
+  for (let i = a.to; joined(tokens[i + 1], tokens[i + 2]); i += 2) { total += count(tokens[i + 2]!); lone = false; }
+  // Рядом с готовой суммой может стоять метраж («1 290 000 - 64 м²»): телефон начинается с короткой группы.
+  return total >= 9 && total <= 12 && (lone || count(tokens[a.from]!) < 6);
 }
 
-type Mention = { values: number[]; sure: boolean; oldPrice: boolean };
+/** `named` — слово цены стоит прямо к этой сумме; `sure` — уверены, что это цена объекта; `old` — названа прежней; `part` — взнос или остаток. */
+type Mention = { values: number[]; sure: boolean; old: boolean; part: boolean; about: boolean; decimal: boolean };
 function priceMentions(text: string, cards: number[]): Mention[] {
   const tokens = tokenize(text);
   const found: Mention[] = [];
+  const low = Math.min(...cards), high = Math.max(...cards);
+  /** Похожа ли сумма на цену ЭТОЙ карточки: опечатка и новая цена рядом, взнос и ремонт — нет. Цены нет — судить не с чем. */
+  const near = (v: number, from: number, to: number) => cards.length > 0 && v >= low * from && v <= high * to;
   let priceWordUsed = -1; // слово «цена» относится к первому подходящему числу после него
   for (let i = 0; i < tokens.length; i++) {
     if (tokens[i]!.kind === "gap") continue;
@@ -150,55 +183,107 @@ function priceMentions(text: string, cards: number[]): Mention[] {
     const value = a.values[0]!;
     if (!(value > 0)) continue;
     const next = around(tokens, a.to, 1, 6), before = around(tokens, a.from, -1, 6);
-    // «сомонӣ» — сразу за числом; «Исмоили Сомонӣ» — улица, она стоит не после числа.
-    const money = MONEY_AFTER.test(next[0]?.word ?? "");
-    if (!money && UNIT_AFTER.test(next[0]?.word ?? "")) continue;
-    if (!money && tokens[a.to + 1]?.raw.startsWith("²")) continue;
-    if (!money && tokens[a.to + 1]?.raw.trimStart().startsWith("%")) continue;
-    if (!money && /^[-–—]$/u.test(tokens[a.to + 1]?.raw ?? "") && tokens[a.to + 2]?.kind === "word" && value < 10_000) continue; // «2-комнатная», «279-а»
-    let priceWord = false;
-    const wordAt = lastPriceWord(tokens, a.from);
-    if (wordAt > priceWordUsed) { priceWord = true; }
-    const phoneLike = touchesNumber(tokens, a) || (a.digitsOnly !== null && a.digitsOnly.length >= 9 && /^\d+$/u.test(a.digitsOnly));
-    if (phoneLike && !money) continue;
-    // Без слова «цена» и без «сомони» деньгами считаем только крупную сумму: у квартиры, дома и участка других таких чисел нет.
-    if (!money && !priceWord && value < 10_000) continue;
-    if (priceWord) priceWordUsed = wordAt;
-    const nearby = [...before.slice(0, 5), ...next.slice(0, 5)].map((t) => t.word);
-    const perMeter = /^(?:за|барои|хар|1|як|один|кв)$/u.test(next[money ? 1 : 0]?.word ?? "") && next.slice(1, 5).some((t) => /^(?:м|м2|метр\p{L}*|квадрат\p{L}*|сот\p{L}*)$/u.test(t.word))
-      || before.slice(0, 4).some((t, k) => /^(?:метр\p{L}*|квадрат\p{L}*|квадратура\p{L}*)$/u.test(t.word) && before.slice(k + 1, k + 3).some((b) => /^(?:за|хар|як|один|1)$/u.test(b.word)));
-    const other = perMeter || nearby.some((w) => OTHER_MONEY.test(w));
-    // «200 сомони» рядом с ценой в сотни тысяч — не цена, если её так не назвали.
-    const tiny = !priceWord && cards.length > 0 && value < Math.min(...cards) / 10;
-    found.push({ values: a.values, sure: !other && !tiny, oldPrice: before.slice(0, 5).some((t) => OLD_PRICE.test(t.word)) });
+    const after = tokens[a.to + 1];
+    // «сомонӣ» — сразу за числом; «Исмоили Сомонӣ» — улица, она стоит не после числа. «1 290 000 с.» — сокращение, «2 с балконом» — нет.
+    const money = MONEY_AFTER.test(next[0]?.word ?? "") || (next[0]?.word === "с" && value >= 1_000 && !/^ /u.test(tokens[tokens.indexOf(next[0]) + 1]?.raw ?? "."));
+    if (!money && (UNIT_AFTER.test(next[0]?.word ?? "") || after?.raw.startsWith("²") || after?.raw.trimStart().startsWith("%"))) continue;
+    if (!money && /^[-–—]$/u.test(after?.raw ?? "") && tokens[a.to + 2]?.kind === "word" && value < 10_000) continue; // «2-комнатная», «279-а»
+    if (!money && (phoneLike(tokens, a) || /^(?:сол\p{L}*|год\p{L}*)$/u.test(before[0]?.word ?? ""))) continue;
+    const head = nearestHead(tokens, a.from, priceWordUsed);
+    if (!money && a.digitsOnly && /^\d+$/u.test(a.digitsOnly) && CODE_WORD.test(before[0]?.word ?? "")) continue;
+    // Без «сомони», тысяч и миллионов число до 10 000 — этаж, год, дом. Исключение — аренда: цена карточки сама такая же.
+    if (!money && !a.scaled && value < 10_000 && !(head?.kind === "PRICE" && head.close && value >= 100 && low < 30_000 && near(value, 1 / 3, 3))) continue;
+    if (!money && !head && value < 10_000) continue;
+    const named = head?.kind === "PRICE";
+    if (head && head.price > priceWordUsed) priceWordUsed = head.price;
+
+    // «12 000 сомони за метр» — цена метра, «1 290 000 за 64 метра» — цена квартиры.
+    const rest = next.slice(money ? 1 : 0, money ? 5 : 4);
+    const perMeter = (/^(?:за|барои|хар|1|як|один|кв)$/u.test(rest[0]?.word ?? "") && !rest.some((t) => t.kind === "digits" && t.raw !== "1") && rest.some((t) => /^(?:м|м2|метр|метри|метра|квадратн\p{L}*|квадрат|сотк\p{L}*)$/u.test(t.word)))
+      || before.slice(0, 4).some((t, k) => /^(?:метр\p{L}*|квадрат\p{L}*|квадратура\p{L}*|сотк\p{L}*)$/u.test(t.word) && before.slice(k + 1, k + 3).some((b) => /^(?:за|хар|як|один|1)$/u.test(b.word)));
+    const tail = around(tokens, a.to, 1, money ? 6 : 5, true).map((t) => t.word);
+    const without = (list: string[], k: number) => /^(?:без|бе)$/u.test(list[k] ?? "");
+    const lead = before.map((t) => t.word);
+    const has = (word: RegExp) => lead.some((w, k) => word.test(w) && !without(lead, k + 1) && !without(lead, k + 2)) || tail.some((w, k) => word.test(w) && !without(tail, k - 1));
+    // Слово цены прямо к сумме сильнее всего вокруг. Иначе рядом взнос и ремонт, и решает размер: 1 290 000 при карточке
+    // 1 292 000 — цена и «с ремонтом», 120 000 — сам ремонт.
+    const part = !named && has(PART_MONEY);
+    const side = !named && has(SIDE_MONEY) && !near(value, 0.5, 2);
+    // «Цена снижена на 40 000», «40 ҳазор арзон шуд» — насколько, а не сколько.
+    const cut = !near(value, 0.5, 2) && ((before[0]?.word === "на" && before.slice(1, 4).some((t) => CUT_WORD.test(t.word))) || CUT_WORD.test(next[money ? 1 : 0]?.word ?? ""));
+    const tiny = !named && cards.length > 0 && value < low / 10;
+    const loose = !named && !money && cards.length > 0 && !near(value, 1 / 3, 3);
+    const other = (perMeter && !near(value, 0.5, 2)) || (part && !near(value, 0.9, 3)) || side || cut || tiny || loose;
+    found.push({ values: a.values, sure: !other, old: saidAsOld(tokens, a, before, next.slice(money ? 1 : 0)), part, about: before.slice(0, 2).some((t) => ABOUT.test(t.word)) || /^(?:зиед|зиедтар|камтар|атроф\p{L}*)$/u.test(next[money ? 1 : 0]?.word ?? ""), decimal: a.decimal });
   }
   return found;
 }
-/** Место ближайшего слова «цена» слева в том же предложении (не дальше шести слов); нет — -1. */
-function lastPriceWord(tokens: Token[], from: number): number {
-  for (let i = from - 1, words = 0; i >= 0 && words < 6; i--) {
+type Head = { kind: "PRICE" | "OTHER"; price: number; close: boolean };
+/** Ближайшее слева слово, к которому относится сумма: «цена» или «взнос» (в предложении, не дальше шести слов). */
+function nearestHead(tokens: Token[], from: number, used: number): Head | null {
+  let kind: Head["kind"] | null = null, comma = false, closeWord = true;
+  for (let i = from - 1, words = 0; i > used && i >= 0 && words < 6; i--) {
     const t = tokens[i]!;
-    if (t.kind === "gap") { if (SENTENCE_END.test(t.raw)) return -1; continue; }
-    if (PRICE_WORD.test(t.word)) return i;
-    words++;
+    if (t.kind === "gap") { if (SENTENCE_END.test(t.raw)) break; if (t.raw.includes(",")) comma = true; continue; }
+    if (PRICE_WORD.test(t.word)) return { kind: kind ?? "PRICE", price: i, close: closeWord && !comma };
+    if (!kind && (PART_MONEY.test(t.word) || SIDE_MONEY.test(t.word)) && !/^(?:без|бе)$/u.test(tokens[i - 2]?.word ?? "")) kind = "OTHER";
+    if (++words > 2) closeWord = false;
   }
-  return -1;
+  return kind ? { kind, price: -1, close: false } : null;
+}
+/** «Старая 1 400 000, новая 1 290 000», «…400 ҳазор буд», «с 1 400 000 до 1 290 000»: сумма названа прежней ценой. */
+function saidAsOld(tokens: Token[], a: Amount, before: Token[], after: Token[]): boolean {
+  if (OLD_AFTER.test(after[0]?.word ?? "") && !NEW_BEFORE.test(before[0]?.word ?? "")) return true;
+  if (/^(?:с|со|аз)$/u.test(before[0]?.word ?? "") && /^(?:до|ба|то)$/u.test(after[0]?.word ?? "") && (after[1]?.kind === "digits" || !!numeral(after[1]))) return true;
+  // «ба ҷои 1 400 000» — вместо; просто «ҷои тиҷоратӣ» — помещение.
+  if (before[0]?.word === "чои" && before[1]?.word === "ба") return true;
+  const mark = before.find((t) => OLD_BEFORE.test(t.word) || NEW_BEFORE.test(t.word) || /^(?:до|ба)$/u.test(t.word));
+  return !!mark && OLD_BEFORE.test(mark.word);
 }
 
+/** Точно ли сумма — цена карточки; «почти миллион» и «1,02 млн» — в пределах точности самой записи. */
+function fits(m: Mention, card: number): "EXACT" | "ROUNDED" | null {
+  if (m.values.includes(card)) return "EXACT";
+  const value = m.values[0]!;
+  let unit = 1;
+  while (value % (unit * 10) === 0) unit *= 10;
+  const gap = Math.abs(value - card);
+  if (m.about && gap <= Math.min(unit / 2, card * 0.05)) return "EXACT";
+  // Коротко, но не «почти»: голос говорит уверенно, поэтому не равно, а «посмотрите»; дальше 1 % — уже другая цена.
+  return m.decimal && gap <= Math.min(unit / 2, card * 0.01) ? "ROUNDED" : null;
+}
+
+/**
+ * РЕШЕНИЕ. Верная цена в тексте есть — прочие суммы только показываем человеку. Верной нет — уверенная чужая сумма
+ * останавливает. Два случая сильнее обоих: звучит цена из снимка версии, а карточка уже другая; и верная сумма названа
+ * прежней, а нынешней — чужая.
+ */
 export function narrationSpokenPrice(script: string, card: NarrationPriceCard): NarrationPriceVerdict {
   const rates: ReadonlyArray<number | null | undefined> = Array.isArray(card.usdToTjs) ? card.usdToTjs : [card.usdToTjs as number | null | undefined];
   const cards = [...new Set(rates.map((rate) => propertyPriceTjs(card.price, card.currency, rate)).filter((v): v is number => v !== null))];
   const shown = cards[0] ?? null;
   const mentions = priceMentions(script, cards);
   if (!mentions.length) return { status: "NONE" };
-  const matched = mentions.find((m) => m.values.some((v) => cards.includes(v)));
-  const foreign = mentions.filter((m) => m !== matched && !m.values.some((v) => cards.includes(v)));
+  const exact = (m: Mention) => cards.some((c) => fits(m, c) === "EXACT");
+  const foreign = mentions.filter((m) => !exact(m));
+  const stop = (m: Mention): NarrationPriceVerdict => ({ status: "MISMATCH", spoken: m.values[0]!, card: shown });
+
+  const before = card.snapshot ? propertyPriceTjs(card.snapshot.price, card.snapshot.currency, card.snapshot.usdToTjs) : null;
+  if (before !== null && shown !== null && !cards.includes(before)) {
+    const stale = mentions.find((m) => m.values.includes(before) && !m.old);
+    if (stale) return stop(stale);
+  }
   // Цена карточки не названа числом, которое можно сверить: доллары без курса.
   const unknown = shown === null && Number(card.price) > 0;
-  const wrong = foreign.find((m) => m.sure && !(matched && m.oldPrice));
-  if (wrong && !unknown) return { status: "MISMATCH", spoken: wrong.values[0]!, card: shown };
+  const sure = foreign.filter((m) => m.sure && !cards.some((c) => fits(m, c) === "ROUNDED"));
+  const right = mentions.filter(exact);
+  // Верная сумма — взнос или прежняя цена, а ценой объекта сейчас названа чужая: верной она не считается.
+  const current = sure.find((m) => !m.old);
+  const held = right.length ? right.every((m) => m.old || m.part || !m.sure) && current : current ?? sure[0];
+  if (held && !unknown) return stop(held);
   if (foreign.length) return { status: "UNSURE", spoken: foreign[0]!.values[0]!, card: shown };
-  return { status: "MATCH", spoken: matched!.values.find((v) => cards.includes(v))!, card: matched!.values.find((v) => cards.includes(v))! };
+  const match = right[0]!;
+  return { status: "MATCH", spoken: match.values.find((v) => cards.includes(v)) ?? match.values[0]!, card: cards.find((c) => fits(match, c) === "EXACT")! };
 }
 
 const sum = (n: number) => `${n.toLocaleString("ru-RU").replace(/[\u00a0\u202f]/g, " ")} сомони`;
@@ -213,10 +298,12 @@ export function narrationPriceMismatchText(v: { status: "MISMATCH" | "UNSURE"; s
 /** Замечание к тексту озвучки прямо в редакторе (мастер и карточка): `block` — сервер такой текст не примет. */
 export function narrationTextNotice(script: string, facts: { price?: string | null; currency?: string | null; usdToTjs?: number | null; rooms: number | null; floor: number | null; areaSqm: string; district: string | null }): { block: boolean; text: string } | null {
   const price = narrationSpokenPrice(script, facts);
-  if (price.status === "MISMATCH") return { block: true, text: `${narrationPriceMismatchText({ ...price, status: "MISMATCH" })}.` };
+  // На узком экране сумма не рвётся по строкам («1 292 / 000»).
+  const whole = (line: string) => line.replace(/(\d) (?=\d{3}(?!\d))/gu, "$1\u00a0");
+  if (price.status === "MISMATCH") return { block: true, text: whole(`${narrationPriceMismatchText({ ...price, status: "MISMATCH" })}.`) };
   const doubt = price.status === "UNSURE" ? `${narrationPriceMismatchText({ ...price, status: "UNSURE" })}.` : null;
   const text = [doubt, narrationFactWarningsLine(narrationFactWarnings(script, facts, []))].filter(Boolean).join(" ");
-  return text ? { block: false, text } : null;
+  return text ? { block: false, text: whole(text) } : null;
 }
 
 /** ДРУГИЕ ФАКТЫ В ТЕКСТЕ (26.12.2026): район, этаж, комнаты, площадь не те, что в карточке. Только предупреждение человеку. */

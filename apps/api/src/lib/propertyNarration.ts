@@ -104,9 +104,13 @@ export const NARRATION_PRICE_MISMATCH_APPROVE_TEXT = "В этой озвучке
 export type NarrationVoicePriceBlock = { code: typeof NARRATION_PRICE_NOT_IN_TJS | typeof NARRATION_PRICE_MISMATCH; text: string };
 type PricedVersion = { script: string; factsSnapshot?: unknown };
 type PricedCard = { price?: { toString(): string } | number | null; currency?: string | null };
-/** Что говорит о цене текст версии против карточки СЕЙЧАС; доллары — по курсу из снимка версии (с ним текст и собирали). */
+/** Что говорит о цене текст версии против карточки СЕЙЧАС; доллары — по курсу из снимка версии (с ним текст и собирали).
+ *  Прежняя цена карточки берётся из того же снимка: звучит она, а карточка уже другая — стоп без «сомнений». */
 export function narrationVersionPrice(version: PricedVersion, card: PricedCard): NarrationPriceVerdict {
-  return narrationSpokenPrice(version.script, { price: card.price == null ? null : card.price.toString(), currency: card.currency, usdToTjs: snapshotNarrationRate(version.factsSnapshot) });
+  const usdToTjs = snapshotNarrationRate(version.factsSnapshot);
+  const was = version.factsSnapshot as { price?: unknown; currency?: unknown } | null | undefined;
+  return narrationSpokenPrice(version.script, { price: card.price == null ? null : card.price.toString(), currency: card.currency, usdToTjs,
+    snapshot: was && (typeof was.price === "string" || typeof was.price === "number") ? { price: was.price, currency: typeof was.currency === "string" ? was.currency : null, usdToTjs } : null });
 }
 /**
  * ГОЛОС С ЧУЖОЙ ЦЕНОЙ В СЕТЬ НЕ ВЫХОДИТ (26.12.2026) — одна дверь для ВСЕХ мест, где версия озвучки едет дальше: оплата,

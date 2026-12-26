@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **835**. Развилок в самих путях: **2704**; вместе с задачами по расписанию и фоновыми заданиями — **4898**. Модулей: **93**.
+Путей: **835**. Развилок в самих путях: **2704**; вместе с задачами по расписанию и фоновыми заданиями — **4911**. Модулей: **93**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -11690,7 +11690,7 @@
     · обращается к базе своим SQL
   - const current = await tx.propertyNarrationVersion.findFirst({ where: { id: id.data, propertyId, revision: par…
     · читает в базе: propertyNarrationVersion
-  - если !current || (current.status !== "UNKNOWN" && !(current.status === "GENERATING" && current.generationStartedAt…
+  - если !current || !narrationGenerationStuck(current)
     - return false;
       · дословно из кода
   - const result = await tx.propertyNarrationVersion.updateMany({ where: { id: id.data, propertyId, revision: par…
@@ -11959,7 +11959,7 @@
     - return res.status(409).json({ error: "Текст и голос такие же, как в текущей озвучке." });
       · ответ 409 — «Текст и голос такие же, как в текущей озвучке.»
   - если outcome.status !== "QUEUED"
-    - return res.status(409).json({ error: outcome.status === "BUSY" ? "Предыдущая озвучка ещё готовится. Попробуйт…
+    - return res.status(409).json({ error: outcome.status === "BUSY" ? (outcome.stuck ? NARRATION_STUCK_TEXT : NARR…
       · ответ 409
   - const adopted = listenId && !outcome.coalesced ? await adoptListenedNarration({ propertyId: p.id, versionId: …
     · зовёт adoptListenedNarration()
@@ -31245,6 +31245,78 @@
       - если сорвалось
         - console.error(`[systemError] ${source}: ${String(message).slice(0, 1000)} (запись в журнал не удалась: ${err …
           · пишет строку в журнал сервера
+
+### clipVoicePriceAlarmJob
+
+`apps/api/src/jobs/clipVoicePriceAlarm.ts`
+
+- const p = await prisma.property.findUnique({ where: { id: propertyId }, include: { narrationVersions: { order…
+  · читает в базе: property
+- если !p || p.deletedAt || (NARRATION_CLOSED_STATUSES as readonly string[]).includes(p.status)
+  - return;
+    · дальше не идёт, ничего не меняя
+- const problem = await clipVoicePriceProblem(propertyId);
+  · зовёт clipVoicePriceProblem()
+  - const p = await prisma.property.findUnique({ where: { id: propertyId }, select: { id: true, price: true, curr…
+    · читает в базе: property
+  - если !p || (p.narrationOff && !p.videoMasterNarrationVersionId)
+    - return null;
+      · дословно из кода
+  - const voice = await clipVoiceVersion(p);
+    · зовёт clipVoiceVersion()
+  - если !voice || !narrationVoicePriceBlock(voice, p)
+    - return null;
+      · дословно из кода
+  - const price = narrationVersionPrice(voice, p);
+    · зовёт narrationVersionPrice()
+- если !problem
+  - return;
+    · дальше не идёт, ничего не меняя
+- const renewal = await narrationRenewal(propertyId);
+  · зовёт narrationRenewal()
+  - const p = await prisma.property.findUnique({ where: { id: propertyId }, include: { district: true, narrationV…
+    · читает в базе: property
+  - если !p || p.deletedAt || p.narrationOff || !latest
+    - return "NONE";
+      · дословно из кода
+  - если await unresolvedNarration(propertyId, now) === "STUCK"
+    - return "STUCK";
+      · дословно из кода
+  - если latest.status === "READY" && narrationFactsCurrent(latest, p) && !narrationVoicePriceBlock(latest, p)
+    - return "READY";
+      · дословно из кода
+  - const { config, key } = await loadNarrationConfiguration({ clones: "all" });
+    · зовёт loadNarrationConfiguration()
+  - если !narrationPlannerOpen(config, key) || (NARRATION_CLOSED_STATUSES as readonly string[]).includes(p.status)
+    - return "NONE";
+      · дословно из кода
+  - если !narrationFactsCurrent(latest, p)
+    - return now.getTime() - p.updatedAt.getTime() < 3 * DAY_MS ? "PREPARING" : "NONE";
+      · дословно из кода
+  - если narrationVoicePriceBlock(latest, p)
+    - return "NONE";
+      · дословно из кода
+- если renewal === "READY" && latest && await narrationAwaitsHuman(propertyId, p, latest)
+  - return;
+    · дальше не идёт, ничего не меняя
+- если (renewal === "PREPARING" || renewal === "READY") && (context?.attempt ?? 1) < CLIP_VOICE_PRICE_ALARM_MAX_ATTE…
+  - throw new Error("Новая озвучка ещё собирается");
+    · ошибка Error — «Новая озвучка ещё собирается»
+- await notifyWrongVoicePrice(propertyId, p.shortId, problem, renewal);
+  · зовёт notifyWrongVoicePrice()
+  - void logSystemError("video-handoff", `Публикация остановлена: объект №${shortId}, ${problem}`, { dedupKey: `c…
+    · запись в журнал ошибок
+  - const p = await prisma.property.findUnique({ where: { id: propertyId }, select: { assignedAgentId: true, inta…
+    · читает в базе: property
+  - const staff = await prisma.agent.findMany({ where: { role: { in: ["MARKETING", "DIRECTOR", "ADMIN"] }, isActi…
+    · читает в базе: agent
+  - const recipients = [...new Set([...(p && propertyOwnerAgentId(p) ? [propertyOwnerAgentId(p)!] : []), ...staff…
+    · зовёт propertyOwnerAgentId()
+  - если !recipients.length
+    - return;
+      · дальше не идёт, ничего не меняя
+  - await sendPushToAgents(recipients, { kind: "task", level: "CRITICAL", title: `Объект №${shortId}: ролик не вы…
+    · push-уведомление
 
 ### conversationDossierJob
 

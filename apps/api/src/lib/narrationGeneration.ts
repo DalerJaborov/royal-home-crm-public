@@ -30,6 +30,22 @@ export async function narrationQuotaExceededSince(db: Pick<Tx, "propertyNarratio
  */
 type Tx = TxClient;
 
+/** Дольше двух минут один запрос к сервису не идёт (предел ожидания — минута): такая озвучка уже зависла. */
+export const NARRATION_RUNNING_MS = 120_000;
+/** Озвучка, итог которой CRM сама уже не узнает: UNKNOWN или GENERATING дольше срока. Снимает её только сверка руководства. */
+export function narrationGenerationStuck(v: { status: string; generationStartedAt: Date | null }, now: Date = new Date()): boolean {
+  return v.status === "UNKNOWN" || (v.status === "GENERATING" && !!v.generationStartedAt && now.getTime() - v.generationStartedAt.getTime() > NARRATION_RUNNING_MS);
+}
+/** Что держит новую озвучку объекта: прежняя ещё готовится (сама закончится), зависла (нужен человек) или ничего. */
+export async function unresolvedNarration(propertyId: string, now: Date = new Date(), db: Pick<Tx, "propertyNarrationVersion"> = prisma): Promise<"RUNNING" | "STUCK" | null> {
+  const rows = await db.propertyNarrationVersion.findMany({ where: { propertyId, status: { in: ["GENERATING", "UNKNOWN"] } }, select: { status: true, generationStartedAt: true } });
+  if (!rows.length) return null;
+  return rows.some((v) => narrationGenerationStuck(v, now)) ? "STUCK" : "RUNNING";
+}
+/** Одна фраза про зависшую озвучку (26.12.2026): «попробуйте через минуту» для неё неправда, сама она не освободится. */
+export const NARRATION_STUCK_TEXT = "Прошлая озвучка этого объекта зависла: сервис не ответил, готова ли она, и новую CRM не закажет, пока руководство не проверит прошлую. Попросите руководство: карточка объекта, «Озвучка», «Проверка неизвестного результата».";
+export const NARRATION_BUSY_TEXT = "Предыдущая озвучка ещё готовится. Попробуйте через минуту.";
+
 /**
  * `unreadable` (17.11.2026): сохранённые настройки есть, но схема их не читает (например, шаблонов больше предела).
  * Озвучка тогда выглядит ненастроенной — это попадает в журнал ошибок, а сохранение настроек с такой основой

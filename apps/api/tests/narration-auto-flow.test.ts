@@ -203,13 +203,21 @@ describe("one paid door: generation", () => {
     await runNarrationAutoFlow({ now: later(60_000 + 3 * 60_000 + 1) });
     expect(s.audio).toHaveBeenCalledTimes(2);
   });
-  it("unchanged facts do not create a new version; a running generation blocks a new one", async () => {
+  it("unchanged facts do not create a new version; facts changed while one is running queue the next after it; a stuck one blocks", async () => {
     await requestAutoNarration({ propertyId, actorId: "agent", source: "WIZARD", debounceMs: 0, now });
     await runNarrationAutoFlow({ now });
     expect(await requestAutoNarration({ propertyId, actorId: "agent", source: "AUTO", now })).toEqual({ status: "UNCHANGED" });
     s.versions[0].status = "GENERATING";
+    s.versions[0].generationStartedAt = now;
+    // Данные те же — ждать нечего: идущая и так с ними.
+    expect(await requestAutoNarration({ propertyId, actorId: "agent", source: "AUTO", now })).toEqual({ status: "BUSY", stuck: false });
     s.property = { ...s.property, rooms: 4 };
-    expect(await requestAutoNarration({ propertyId, actorId: "agent", source: "AUTO", now })).toEqual({ status: "BUSY" });
+    // Идёт дольше двух минут или итог неизвестен — сама не освободится, обещать новую нельзя.
+    expect(await requestAutoNarration({ propertyId, actorId: "agent", source: "AUTO", now: later(121_000) })).toEqual({ status: "BUSY", stuck: true });
+    expect(s.versions).toHaveLength(1);
+    // Идёт прямо сейчас — новая ставится следом и не раньше, чем прежняя закончится (26.12.2026).
+    expect(await requestAutoNarration({ propertyId, actorId: "agent", source: "AUTO", now })).toMatchObject({ status: "QUEUED", revision: 2 });
+    expect(s.versions[1].generateAfter.getTime()).toBeGreaterThanOrEqual(later(90_000).getTime());
   });
   it("дневной предел озвучку роликов НЕ останавливает (владелец 21.11.2026): звук делается, руководству — запись на сутки", async () => {
     s.config = { ...baseConfig(), dailyGenerationLimit: 1 };

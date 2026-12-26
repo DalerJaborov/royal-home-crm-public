@@ -27,7 +27,7 @@ import { mediaExecutionMode } from "./mediaExecution.js";
 import { logAgentAudit } from "./audit.js";
 import { sendBackToMontajer } from "./publishedVideoFix.js";
 import { executeNarrationDelivery, NarrationDeliveryRefused, narrationDeliveryAttemptBudgetMs, narrationDeliveryRefusalIsExpected, narrationDeliveryStalled, prepareNarrationDeliveryPlan, videoIssuedToEditorAt, type NarrationDeliveryRefusalCode } from "./narrationDelivery.js";
-import { generateNarrationVersion, loadNarrationConfiguration, NARRATION_LISTEN_SOURCE, narrationQuotaExceededSince, NARRATION_QUOTA_PAUSE_MS, narrationSoundKey, speechChars } from "./narrationGeneration.js";
+import { generateNarrationVersion, loadNarrationConfiguration, NARRATION_LISTEN_SOURCE, narrationQuotaExceededSince, NARRATION_QUOTA_PAUSE_MS, narrationSoundKey, speechChars, narrationGenerationStuck } from "./narrationGeneration.js";
 import { NARRATION_PRICE_NOT_IN_TJS, NARRATION_PRICE_NOT_IN_TJS_TEXT, NARRATION_QUOTA_EXCEEDED } from "./propertyNarration.js";
 import { narrationFacts, narrationFactsCurrent, narrationHash, narrationRate, narrationScriptError, narrationVoicePriceBlock, NARRATION_PRICE_MISMATCH, reportNarrationPriceProblem, snapshotNarrationRate, withNarrationRate } from "./propertyNarration.js";
 import { logSystemError } from "./systemError.js";
@@ -89,12 +89,16 @@ export type NarrationAskVia = "CRM" | "TELEGRAM";
 export type AutoNarrationOutcome =
   | { status: "QUEUED"; versionId: string; revision: number; coalesced: boolean; templateId?: string | null; endingId?: string | null }
   /** DISABLED — у объекта выбрано «Без озвучки» (12.11.2026). */
-  | { status: "UNCHANGED" | "BUSY" | "CONFLICT" | "OFF" | "GONE" | "DISABLED" }
+  | { status: "UNCHANGED" | "CONFLICT" | "OFF" | "GONE" | "DISABLED" }
+  /** Прежняя ещё готовится; `stuck` — зависла, и без сверки руководства новой не будет (26.12.2026). */
+  | { status: "BUSY"; stuck: boolean }
   | { status: "INVALID"; error: string };
 
 // Условия «CRM сама готовит озвучку» — одно место, lib/narrationPlan.ts (его же читает строка монтажёру).
 export { narrationAutoEnabled };
 
+/** Новая версия вслед за идущей: сервис отвечает не дольше минуты, поэтому полторы минуты от её начала — уже свободно. */
+const NARRATION_AFTER_RUNNING_MS = 90_000;
 const releaseNeedsHuman = async (propertyId: string): Promise<boolean> => {
   const route = await narrationClipRoute(propertyId);
   return route.kind === "MUSIC" && route.voiceless;
@@ -147,7 +151,14 @@ export async function requestAutoNarration(input: {
     }
     const latest = await tx.propertyNarrationVersion.findFirst({ where: { propertyId: property.id }, orderBy: { revision: "desc" } });
     if (input.expectedRevision !== undefined && (latest?.revision ?? 0) !== input.expectedRevision) return { status: "CONFLICT" };
-    if (latest && ["GENERATING", "UNKNOWN"].includes(latest.status)) return { status: "BUSY" };
+    // Прежняя озвучка в работе, а данные объекта уже другие (сменили цену, пока голос собирался): новая версия ставится
+    // сразу, следом за ней, — раньше правка получала «занято», и обещанный голос не появлялся (26.12.2026).
+    let startAt = generateAfter;
+    if (latest && ["GENERATING", "UNKNOWN"].includes(latest.status)) {
+      const stuck = narrationGenerationStuck(latest, now);
+      if (stuck || input.source !== "AUTO" || narrationFactsCurrent(latest, property)) return { status: "BUSY", stuck };
+      startAt = new Date(Math.max(generateAfter.getTime(), (latest.generationStartedAt ?? now).getTime() + NARRATION_AFTER_RUNNING_MS));
+    }
     const facts = narrationFacts(property, config.liveWords === true);
     const factsHash = narrationHash(facts);
     // Текст с долларами (сохранён до сторожа 21.11.2026) «не изменившимся» не считается: автоозвучка пересобирает его из шаблона.
@@ -178,7 +189,7 @@ export async function requestAutoNarration(input: {
     const voiceId = pickNarrationVoice(config, input.voiceId ?? latest?.voiceId ?? config.voices.find((v) => v.ownerAgentId)?.id);
     if (!voiceId) return { status: "INVALID", error: "Голоса озвучки не настроены" };
     // Курс хранится в снимке (сверка текста версии с шаблоном), в хэш фактов не входит.
-    const data = { script, factsSnapshot: priced, factsHash, voiceId, modelId: config.modelId, templateId: drafted.templateId, endingId: drafted.endingId, language: drafted.lang, generateAfter };
+    const data = { script, factsSnapshot: priced, factsHash, voiceId, modelId: config.modelId, templateId: drafted.templateId, endingId: drafted.endingId, language: drafted.lang, generateAfter: startAt };
     // Дребезг: несколько правок подряд правят одну ожидающую версию, пауза сдвигается.
     if (input.source === "AUTO" && latest && latest.status === "DRAFT" && !latest.approvedAt && latest.source !== "MANUAL" && latest.generateAfter) {
       // Несколько правок подряд — одна версия; одобрит её последний, кто правил (если правил человек).

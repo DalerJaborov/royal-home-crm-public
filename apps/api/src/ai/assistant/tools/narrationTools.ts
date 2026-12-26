@@ -4,7 +4,7 @@ import { prisma } from "../../../db.js";
 import { AssistantActionError, type AssistantActionActor, type AssistantActionExecutor, type AssistantActionSnapshot } from "../../../lib/assistantActions.js";
 import { dushanbeDateTimeString } from "../../../lib/dushanbeTime.js";
 import { afterNarrationApproved, approveNarrationVersion, isNarrationOwnerRole, narrationAwaitsHuman, narrationAutoEnabled, requestAutoNarration } from "../../../lib/narrationAutoFlow.js";
-import { loadNarrationConfiguration } from "../../../lib/narrationGeneration.js";
+import { loadNarrationConfiguration, NARRATION_BUSY_TEXT, NARRATION_STUCK_TEXT, unresolvedNarration } from "../../../lib/narrationGeneration.js";
 import { clipCountsAsPublished } from "../../../lib/publishedClip.js";
 import { NARRATION_PRICE_MISMATCH_APPROVE_TEXT, NARRATION_PRICE_NOT_IN_TJS_APPROVE_TEXT, narrationFactsCurrent, narrationPriceDoubt, narrationRate, narrationScriptError, narrationVersionPrice, narrationVoicePriceBlock } from "../../../lib/propertyNarration.js";
 import { afterApproval, narrationForecast } from "../../../lib/narrationForecast.js";
@@ -41,7 +41,7 @@ const SCRIPT_MIN = 10;
 const STATUS_RU: Record<string, string> = {
   DRAFT: "черновик: голос ещё не заказан",
   GENERATING: "голос готовится, подождите минуту",
-  UNKNOWN: "голос готовится, исход проверяется",
+  UNKNOWN: "голос завис, итог сверяет руководство (карточка объекта, «Озвучка»)",
   READY: "аудио готово",
   FAILED: "аудио собрать не вышло",
 };
@@ -192,6 +192,7 @@ const requestArgs = z.object({
 }).refine((a) => !!(a.voice || a.template || a.reroll || a.script || a.release), { message: "Скажите, что поменять: голос, шаблон или текст" });
 type RequestArgs = z.infer<typeof requestArgs>;
 
+const NARRATION_READY_TO_APPROVE_TEXT = "Озвучка с этими данными и ценой уже готова, вторую не заказываю. Чтобы ролик вышел, её нужно одобрить (approve_narration).";
 const numbersOf = (text: string) => new Set(text.match(/\d+/gu) ?? []);
 
 /** Что в тексте спорит с карточкой, но не запрещает озвучку: непонятная сумма, этаж, комнаты, площадь, район. */
@@ -209,7 +210,13 @@ async function prepareRequest(args: RequestArgs, agentId: string) {
   if (property.narrationOff) throw new AssistantActionError(409, "DISABLED", "Для этого объекта выбрано «Без озвучки». Включить можно в карточке объекта.");
   const { config } = await loadNarrationConfiguration({ clones: { agentId: agentId } });
   if (!narrationAutoEnabled(config)) throw new AssistantActionError(409, "OFF", "Автоозвучка выключена в настройках.");
-  if (latest && (latest.status === "GENERATING" || latest.status === "UNKNOWN")) throw new AssistantActionError(409, "BUSY", "Предыдущая озвучка ещё готовится. Попробуйте через минуту.");
+  const held = await unresolvedNarration(property.id);
+  if (held) throw new AssistantActionError(409, "BUSY", held === "STUCK" ? NARRATION_STUCK_TEXT : NARRATION_BUSY_TEXT);
+  // «Озвучь и выложи», а голос с этими данными уже есть: второй платный не нужен, говорим, что с ним делать, до «Подтвердить».
+  if (args.release && !args.voice && !args.template && !args.reroll && !args.script && latest?.status === "READY" && latest.storageKey && narrationFactsCurrent(latest, property) && !narrationVoicePriceBlock(latest, property)) {
+    throw new AssistantActionError(409, "UNCHANGED", await narrationAwaitsHuman(property.id, property, latest) ? NARRATION_READY_TO_APPROVE_TEXT
+      : `Озвучка с этими данными и ценой уже готова и одобрена. ${(await narrationForecast(property.id)).ru} Нужен другой голос или текст, скажите какой.`);
+  }
   let voiceId: string | undefined;
   if (args.voice) {
     const found = matchByName(config.voices, args.voice);
@@ -298,10 +305,10 @@ export const requestNarrationExecutor: AssistantActionExecutor<RequestArgs> = {
           audit: { entityType: "Property", entityId: property.id },
         };
       case "INVALID": throw refuse(400, "INVALID", outcome.error);
-      case "BUSY": throw refuse(409, "BUSY", "Предыдущая озвучка ещё готовится. Попробуйте через минуту.");
+      case "BUSY": throw refuse(409, "BUSY", outcome.stuck ? NARRATION_STUCK_TEXT : NARRATION_BUSY_TEXT);
       case "OFF": throw refuse(409, "OFF", "Автоозвучка выключена в настройках.");
       case "DISABLED": throw refuse(409, "DISABLED", "Для этого объекта выбрано «Без озвучки».");
-      case "UNCHANGED": if (args.release) throw refuse(409, "UNCHANGED", "Озвучка с этими данными уже готова, вторую не заказываю. Чтобы ролик вышел, её нужно одобрить (approve_narration).");
+      case "UNCHANGED": if (args.release) throw refuse(409, "UNCHANGED", NARRATION_READY_TO_APPROVE_TEXT);
         throw refuse(409, "UNCHANGED", "Другого подходящего шаблона нет: текст остался бы тем же.");
       default: throw refuse(409, "STALE", "Уже есть новая версия озвучки. Посмотрите её и скажите, что поменять.");
     }

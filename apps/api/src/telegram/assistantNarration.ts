@@ -19,7 +19,7 @@ import { localVideoFilePath } from "../lib/localVideoStorage.js";
 import { afterNarrationApproved, approveNarrationVersion, NARRATION_OWNER_ROLES, UNAPPROVED_AWAITS_HUMAN_WHERE, requestAutoNarration, type NarrationDeliveryStart } from "../lib/narrationAutoFlow.js";
 import { isWithinDushanbeWindow } from "../lib/dushanbeTime.js";
 import { narrationLastChoiceFor } from "../lib/narrationLastChoice.js";
-import { loadNarrationConfiguration, readyVoiceSamples } from "../lib/narrationGeneration.js";
+import { loadNarrationConfiguration, readyVoiceSamples, NARRATION_BUSY_TEXT, NARRATION_STUCK_TEXT } from "../lib/narrationGeneration.js";
 import { ownMusicReady } from "../lib/narrationMusic.js";
 import { isPublishedClip } from "../lib/narrationPreview.js";
 import { clipCountsAsPublished } from "../lib/publishedClip.js";
@@ -64,7 +64,7 @@ const copy = {
     editPrompt: "Пришлите новый текст озвучки одним сообщением.",
     pickVoice: "Выберите голос:", pickTemplate: "Выберите шаблон:",
     queued: "Хорошо, готовлю новую озвучку и пришлю.",
-    stale: "Уже есть новая версия озвучки.", busy: "Предыдущая озвучка ещё готовится. Попробуйте через минуту.",
+    stale: "Уже есть новая версия озвучки.", busy: NARRATION_BUSY_TEXT, stuck: NARRATION_STUCK_TEXT,
     forbidden: "Это не ваш объект.", off: "Автоозвучка выключена в настройках.", failed: "Не получилось, попробуйте ещё раз.",
     voiceOnly: "Текст озвучки пришлите, пожалуйста, текстом.",
     editCancelled: "Хорошо, правку текста отменила. Озвучка осталась прежней.",
@@ -90,6 +90,7 @@ const copy = {
     pickVoice: "Овозро интихоб кунед:", pickTemplate: "Қолабро интихоб кунед:",
     queued: "Хуб, овози навро тайёр мекунам ва мефиристам.",
     stale: "Аллакай версияи нави овоз ҳаст.", busy: "Овози қаблӣ ҳоло тайёр мешавад. Баъд аз як дақиқа боз кӯшиш кунед.",
+    stuck: "Овози қаблии ин объект банд мондааст: натиҷааш маълум нест, ва то роҳбарият онро насанҷад, овози нав намешавад. Аз роҳбарият хоҳиш кунед: корти объект, «Озвучка», «Проверка неизвестного результата».",
     forbidden: "Ин объекти шумо нест.", off: "Овоздиҳии худкор дар танзимот хомӯш аст.", failed: "Нашуд, боз кӯшиш кунед.",
     voiceOnly: "Матни овозро бо матн фиристед.",
     editCancelled: "Хуб, тағйири матнро бекор кардам. Овоз ҳамон пешина монд.",
@@ -416,7 +417,7 @@ ${wrong ? NARRATION_PRICE_MISMATCH_APPROVE_TEXT : NARRATION_PRICE_NOT_IN_TJS_APP
       ? narrationTemplateChoices(config, version.language, (await prisma.property.findUnique({ where: { id: version.propertyId }, select: { type: true } }))?.type).find((t) => t.id === code)?.id : undefined;
     if (!voiceId && !templateId && !reroll) { await answer(c.stale); return true; }
     const outcome = await requestAutoNarration({ propertyId: version.propertyId, actorId: clicker.agentId, source: "AGENT", voiceId, templateId, reroll, expectedRevision: version.revision, debounceMs: 0, config });
-    await answer(outcome.status === "QUEUED" ? c.queued : outcome.status === "BUSY" ? c.busy : outcome.status === "OFF" ? c.off : outcome.status === "DISABLED" ? c.disabled : outcome.status === "UNCHANGED" ? c.same : c.stale);
+    await answer(outcome.status === "QUEUED" ? c.queued : outcome.status === "BUSY" ? (outcome.stuck ? c.stuck : c.busy) : outcome.status === "OFF" ? c.off : outcome.status === "DISABLED" ? c.disabled : outcome.status === "UNCHANGED" ? c.same : c.stale);
     if (outcome.status === "QUEUED") await sendMessage(chatId, c.queued);
   } catch (err) {
     void logSystemError("telegram", `Озвучка, кнопка Шабнам: ${err instanceof Error ? err.message : String(err)}`, { dedupKey: "narration-callback" });
@@ -471,7 +472,7 @@ export async function handleNarrationTextReply(msg: TelegramIncomingMessage, age
   if (!clicker || clicker.agentId !== agent.id) { await sendMessage(chatId, c.forbidden); return true; }
   try {
     const outcome = await requestAutoNarration({ propertyId: pending.propertyId, actorId: agent.id, source: "AGENT", script: text, expectedRevision: pending.revision, debounceMs: 0 });
-    await sendMessage(chatId, outcome.status === "QUEUED" ? c.queued : outcome.status === "INVALID" ? outcome.error : outcome.status === "BUSY" ? c.busy : outcome.status === "OFF" ? c.off : outcome.status === "DISABLED" ? c.disabled : c.stale);
+    await sendMessage(chatId, outcome.status === "QUEUED" ? c.queued : outcome.status === "INVALID" ? outcome.error : outcome.status === "BUSY" ? (outcome.stuck ? c.stuck : c.busy) : outcome.status === "OFF" ? c.off : outcome.status === "DISABLED" ? c.disabled : c.stale);
   } catch (err) {
     void logSystemError("telegram", `Озвучка, новый текст из Шабнам: ${err instanceof Error ? err.message : String(err)}`, { dedupKey: "narration-text-reply" });
     await sendMessage(chatId, c.failed);

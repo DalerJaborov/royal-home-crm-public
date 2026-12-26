@@ -174,7 +174,7 @@ export async function runPostUpdateEffects(input: PostUpdateEffectsInput): Promi
   const firstVoice = !!input.renewVoice && !(await prisma.propertyNarrationVersion.count({ where: { propertyId: updated.id } }));
   const voiced = await import("./narrationAutoFlow.js").then((m) => m.requestNarrationAfterEdit(updated.id, new Date(), input.actorId, { first: input.renewVoice })).catch((err) =>
     console.error("[озвучка] черновик после правки:", err instanceof Error ? err.message : err));
-  const voiceProblem = voiced?.status === "INVALID" ? voiced.error : voiced === undefined ? "сбой, попробуйте ещё раз" : null;
+  const voiceProblem = voiced?.status === "INVALID" ? voiced.error : voiced?.status === "BUSY" && !voiced.stuck ? "прежняя озвучка ещё готовится, закажите новую через пару минут" : voiced === undefined ? "сбой, попробуйте ещё раз" : null;
   // Итог словами — тем же решением, по которому ролик потом собирается (раньше исход правки здесь терялся молча).
   const narration = priceActuallyChanged
     ? await import("./narrationForecast.js").then((m) => m.narrationPlanAfterPrice(updated.id, { actorId: input.actorId, renewVoice: input.renewVoice, firstVoice })).catch(async (err) => {

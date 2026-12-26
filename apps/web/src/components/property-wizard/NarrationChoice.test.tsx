@@ -52,7 +52,7 @@ describe("wizard narration choice", () => {
       return renderToStaticMarkup(<QueryClientProvider client={client}><NarrationChoice facts={{ ...facts, price: "1292000", currency: "TJS" }} value={{ script }} onChange={() => {}} /></QueryClientProvider>);
     };
     const wrong = priced("Хонаи дуҳуҷрагӣ. Нархаш 1 миллиону 290 ҳазор сомонӣ.");
-    expect(wrong).toContain("1 290 000 сомони"); expect(wrong).toContain("1 292 000 сомони");
+    expect(wrong).toContain("1\u00a0290\u00a0000 сомони"); expect(wrong).toContain("1\u00a0292\u00a0000 сомони");
     expect(wrong).toContain("озвучка соберётся по шаблону с ценой карточки");
     expect(priced("Хонаи дуҳуҷрагӣ. Нархаш 1 миллиону 292 ҳазор сомонӣ.")).not.toContain("narration-text-notice");
   });
