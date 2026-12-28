@@ -37,3 +37,4 @@
   - сообщение «озвучка готова» и кнопка перемонтажа в Telegram — соседняя ветка `shabnam-voice-ready-remake-28-12`.
 - Сторож «номер в тексте объекта мимо маски»: база .property-text-mask-baseline.json обновлена (clipPriceInFrame 1→3, settings.ts 37→41, webhooks.ts title 0→2): новые места только разбирают факты монтажёра, тело настроек и пишут название с сайта в базу через дверь цены; вывода текста объекта наружу нет.
 - Подпись в журнале действий для PROPERTY_CLIP_AUTO_REJECTED (CRM сама вернула ролик монтажёру из-за старой цены на картинке): apps/web/src/lib/audit.ts; audit-log-labels зелёный.
+- Два красных теста облачного прогона: внешний ключ PriceChange.changedById приведён к схеме миграцией 20261228130000 (SET NULL, migrate diff пуст); jobs/priceChangeFollowUp.ts внесён в список «сигнал остаётся» сторожа bot-answers-itself (работа с карточкой объекта, не клиентский бот).
