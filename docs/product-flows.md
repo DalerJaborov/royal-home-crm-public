@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **835**. Развилок в самих путях: **2716**; вместе с задачами по расписанию и фоновыми заданиями — **4923**. Модулей: **93**.
+Путей: **835**. Развилок в самих путях: **2716**; вместе с задачами по расписанию и фоновыми заданиями — **4924**. Модулей: **93**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -25730,6 +25730,9 @@
       · зовёт refreshNarrationDrafts()
   - если options.notifyAgent
     - report.notified = await notifyReadyNarrations(options.notifyAgent);
+      · дословно из кода
+  - если options.noticeReady && narrationReadyNotice(config)
+    - report.readyNoticed = await noticeApprovedNarrations(options.noticeReady, now);
       · дословно из кода
   - если options.remindApprovals
     - report.reminded = await options.remindApprovals(now).catch((err)

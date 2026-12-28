@@ -21,6 +21,8 @@ import { isWithinDushanbeWindow } from "../lib/dushanbeTime.js";
 import { narrationLastChoiceFor } from "../lib/narrationLastChoice.js";
 import { loadNarrationConfiguration, readyVoiceSamples, NARRATION_BUSY_TEXT, NARRATION_STUCK_TEXT } from "../lib/narrationGeneration.js";
 import { ownMusicReady } from "../lib/narrationMusic.js";
+import { narrationClipRoute } from "../lib/narrationClipRoute.js";
+import { narrationRequesterId } from "../lib/narrationReadyNotice.js";
 import { isPublishedClip } from "../lib/narrationPreview.js";
 import { clipCountsAsPublished } from "../lib/publishedClip.js";
 import { createNotification } from "../lib/notifications.js";
@@ -203,6 +205,43 @@ async function notifyNarrationApprovalTo(versionId: string, recipientId: string 
     void logSystemError("telegram", `Озвучка: сообщение агенту в Telegram не ушло, записано в CRM: ${err instanceof Error ? err.message : String(err)}`, { dedupKey: "narration-approval-telegram" });
     await sendPushToAgent(agent.id, feed);
   }
+  return true;
+}
+
+const readyCopy = {
+  ru: {
+    ready: (code: string) => `🎙 Озвучка объекта ${code} готова.`,
+    oldPrice: "На картинке ролика старая цена, с новым голосом он не выйдет.",
+    button: "🎬 Перемонтаж",
+  },
+  tg: {
+    ready: (code: string) => `🎙 Овози объекти ${code} тайёр шуд.`,
+    oldPrice: "Дар тасвири видео нархи кӯҳна аст, бо овози нав видео намебарояд.",
+    button: "🎬 Аз нав монтаж",
+  },
+} as const;
+
+/**
+ * «ОЗВУЧКА ГОТОВА» тому, кто просил (28.12.2026): одно короткое сообщение в личный Telegram. Если на картинке ролика объекта
+ * старая цена (narrationClipRoute: NONE / PICTURE_OLD_PRICE) — к нему строка про это и кнопка «Перемонтаж»
+ * (callback `nrm:`, assistantBot.ts: карточка подтверждения send_to_remake, не в обход). Один раз на версию гарантирует
+ * вызывающий (readyNoticeAt). false — слать некому или нечем (нет Telegram, неактивен, версия уже не READY).
+ */
+export async function sendNarrationReadyNotice(versionId: string): Promise<boolean> {
+  const version = await prisma.propertyNarrationVersion.findUnique({ where: { id: versionId }, select: {
+    id: true, propertyId: true, status: true, approveAsId: true, approvedById: true, property: { select: { shortId: true } } } });
+  if (!version || version.status !== "READY") return false;
+  const agentId = narrationRequesterId(version);
+  if (!agentId || !isTelegramEnabled()) return false;
+  const agent = await prisma.agent.findUnique({ where: { id: agentId }, select: { isActive: true, telegramChatId: true } });
+  if (!agent?.isActive || !agent.telegramChatId) return false;
+  const lang = await chatLang(agent.telegramChatId);
+  const c = readyCopy[lang];
+  const code = formatPropertyCode(version.property.shortId);
+  const route = await narrationClipRoute(version.propertyId).catch(() => null);
+  const oldPrice = route?.kind === "NONE" && route.code === "PICTURE_OLD_PRICE";
+  if (!oldPrice) { await sendMessage(agent.telegramChatId, c.ready(code)); return true; }
+  await sendMessageWithButtons(agent.telegramChatId, `${c.ready(code)}\n${c.oldPrice}`, [[{ text: c.button, callback_data: `nrm:${version.id}` }]]);
   return true;
 }
 

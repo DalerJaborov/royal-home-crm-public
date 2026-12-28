@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { narrationFitsType, narrationLengthCheck, narrationLengthLine, narrationTextOverlay,
-  chooseNarration, hasVideoHistory, narrationDraftText, narrationLimits, narrationMixByCrm, narrationModelSupportsTajik, narrationWizardChoiceSchema, pickNarrationVoice, scopeCloneVoices,
+  chooseNarration, hasVideoHistory, narrationDraftText, narrationLimits, narrationMixByCrm, narrationModelSupportsTajik, narrationReadyNotice, narrationWizardChoiceSchema, pickNarrationVoice, scopeCloneVoices,
   type NarrationConfig, type NarrationFacts, type NarrationWizardChoice,
 } from "@royal-home/shared";
 import { prisma, type TxClient } from "../db.js";
@@ -1173,14 +1173,16 @@ const GENERATION_WINDOW_MS = 60_000;
 const RETRY_429_LIMIT = 3;
 
 export type NarrationApprovalNotifier = (versionId: string) => Promise<void>;
+/** «Озвучка готова» тому, кто просил (telegram/assistantNarration.ts::sendNarrationReadyNotice): true — сообщение ушло. */
+export type NarrationReadyNoticer = (versionId: string) => Promise<boolean>;
 /** Напоминания о неодобренной озвучке (telegram/assistantNarration.ts): число отправленных. */
 export type NarrationApprovalReminder = (now: Date) => Promise<number>;
 
 /** Задача `narration-auto-flow`: факты → черновик → генерация → одно сообщение агенту → монтажёру. */
-export async function runNarrationAutoFlow(options: { notifyAgent?: NarrationApprovalNotifier; remindApprovals?: NarrationApprovalReminder; now?: Date } = {}) {
+export async function runNarrationAutoFlow(options: { notifyAgent?: NarrationApprovalNotifier; remindApprovals?: NarrationApprovalReminder; noticeReady?: NarrationReadyNoticer; now?: Date } = {}) {
   const now = options.now ?? new Date();
   const { config, key } = await loadNarrationConfiguration({ clones: "all" });
-  const report = { retired: 0, backfilled: 0, drafted: 0, generated: 0, notified: 0, reminded: 0, delivered: 0, remixed: 0, editorDelay: 0 };
+  const report = { retired: 0, backfilled: 0, drafted: 0, generated: 0, notified: 0, readyNoticed: 0, reminded: 0, delivered: 0, remixed: 0, editorDelay: 0 };
   // Проданный, снятый или удалённый объект: ждущая озвучка и передача гаснут (спутник не сиротеет).
   report.retired = await retireNarrationsOfClosedProperties();
   // В PREVIEW (отправка монтажёру выключена на сервере) автоозвучка не платит вовсе: аудио некуда
@@ -1192,6 +1194,7 @@ export async function runNarrationAutoFlow(options: { notifyAgent?: NarrationApp
     report.generated = await generateDueNarrations(config, key, now);
   }
   if (options.notifyAgent) report.notified = await notifyReadyNarrations(options.notifyAgent);
+  if (options.noticeReady && narrationReadyNotice(config)) report.readyNoticed = await noticeApprovedNarrations(options.noticeReady, now);
   if (options.remindApprovals) report.reminded = await options.remindApprovals(now).catch((err) => {
     void logSystemError("telegram", `Озвучка: напоминания об одобрении не ушли: ${err instanceof Error ? err.message : String(err)}`, { dedupKey: "narration-approval-remind" });
     return 0;
@@ -1454,6 +1457,39 @@ async function notifyReadyNarrations(notify: NarrationApprovalNotifier): Promise
     catch (err) { void logSystemError("telegram", `Озвучка: запрос одобрения агенту не ушёл: ${err instanceof Error ? err.message : String(err)}`, { dedupKey: "narration-approval-notify" }); }
   }
   return notified;
+}
+
+/** Версия одобрена за последние сутки: старое сообщением «готова» не будим. */
+const READY_NOTICE_WINDOW_MS = DAY_MS;
+/**
+ * КТО ПРОСИЛ — ТОМУ И СКАЗАТЬ, ЧТО ГОЛОС ГОТОВ (28.12.2026, агент Умед: «цена, озвучка, пост» — и тишина). Самоодобрение
+ * (autoApproveSameChoice, approveNarrationAsSaved) ничего человеку не шлёт: «прослушайте и одобрите» ему не нужно, но
+ * узнать, что голос собрался и что с роликом, нужно. Получатель — approveAsId (одобрено от его имени) или тот, чьё
+ * прошлое одобрение применила CRM (approvedById при самоодобрении). Нажавшему «Одобрить» руками (releaseAskedAt) не пишем:
+ * ответ он уже получил. Отметка readyNoticeAt — ДО отправки; неудача её снимает (повтор в ближайшую минуту, но не дольше суток).
+ */
+async function noticeApprovedNarrations(send: NarrationReadyNoticer, now: Date): Promise<number> {
+  const rows = await prisma.propertyNarrationVersion.findMany({
+    where: { status: "READY", approvedAt: { gte: new Date(now.getTime() - READY_NOTICE_WINDOW_MS) }, readyNoticeAt: null, storageKey: { not: null },
+      property: { deletedAt: null, narrationOff: false, status: { notIn: [...CLOSED_STATUSES] } } },
+    orderBy: { approvedAt: "asc" }, take: 20,
+    select: { id: true, propertyId: true, approvedAt: true, approvedById: true, approvalNotifiedAt: true, approveAsId: true, releaseAskedAt: true, source: true } });
+  let sent = 0;
+  for (const row of rows) {
+    const byUs = autoApprovedOnly(row) || (!!row.approveAsId && row.approvedById === row.approveAsId);
+    const latest = await prisma.propertyNarrationVersion.findFirst({ where: { propertyId: row.propertyId }, orderBy: { revision: "desc" }, select: { id: true } });
+    const claimed = await prisma.propertyNarrationVersion.updateMany({ where: { id: row.id, readyNoticeAt: null }, data: { readyNoticeAt: now } });
+    if (!claimed.count) continue;
+    // Одобрил человек сам, версия устарела или это озвучка разового прохода: слать нечего, отметка снимает строку с обхода.
+    if (!byUs || row.releaseAskedAt || latest?.id !== row.id || row.source === "BACKFILL") continue;
+    try {
+      if (await send(row.id)) sent++;
+    } catch (err) {
+      await prisma.propertyNarrationVersion.updateMany({ where: { id: row.id, readyNoticeAt: now }, data: { readyNoticeAt: null } }).catch(() => {});
+      void logSystemError("telegram", `Озвучка: «готова» тому, кто просил, не ушло: ${err instanceof Error ? err.message : String(err)}`, { dedupKey: "narration-ready-notice" });
+    }
+  }
+  return sent;
 }
 
 /**
