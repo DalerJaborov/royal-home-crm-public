@@ -67,6 +67,9 @@ function fixture(type: "group" | "supergroup" | "private" = "supergroup") {
     "../lib/paymentReminders.js": { handlePaymentReminderCallback: async () => false },
     // Кнопки озвучки (11.11.2026) — не наши, проходят дальше.
     "./assistantNarration.js": { handleNarrationCallback: async () => false },
+    // «Озвучка готова» и кнопка «Перемонтаж» (28.12.2026): разбор нажатия и маршрут ролика в этом тесте не участвуют.
+    "../lib/narrationReadyNotice.js": { NARRATION_REMAKE_CALLBACK: /^nrm:([\da-f-]{36})$/u, narrationRequesterId: () => null },
+    "../lib/narrationClipRoute.js": { narrationClipRoute: async () => ({ kind: "NONE", code: "NO_CLIP" }) },
     // Клон голоса и язык по сообщению (29.11.2026): в этом тесте не участвуют.
     "./voiceCloneBot.js": { handleVoiceCloneMessage: async () => false, handleVoiceCloneCallback: async () => false },
     "./chatLanguage.js": { noteChatLang: async () => null },

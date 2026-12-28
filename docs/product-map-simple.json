@@ -16,9 +16,9 @@
   "paths": 836,
   "cron": 176,
   "jobs": 44,
-  "conditions": 4917,
-  "untranslatedUnique": 636,
-  "untranslatedTotal": 787,
+  "conditions": 4918,
+  "untranslatedUnique": 637,
+  "untranslatedTotal": 788,
   "partialUnique": 1308,
   "translatedShare": 84
  },
@@ -497,6 +497,7 @@
   "now.getTime() - sentAt.getTime() < redeliveryDelayMs(p.videoHandoffDispatchAttempts)",
   "now.getUTCMinutes() === 0",
   "nowMs - file.mtimeMs < DISK_CLEANUP_MIN_AGE_MS",
+  "options.noticeReady && narrationReadyNotice(config)",
   "opts.afterChange && p.socialCoverInputHash?.startsWith(MANUAL_COVER_PREFIX)",
   "ours.has(bridge.id) || !bridge.channels.some((id) => orphanIds.has(id))",
   "out.retry && (context?.attempt ?? 1) < CLIP_FRAME_MAX_ATTEMPTS",
@@ -78904,6 +78905,27 @@
          ]
         }
        ]
+      },
+      {
+       "t": "если options.noticeReady && narrationReadyNotice(config)",
+       "k": "if",
+       "a": [],
+       "c": [
+        {
+         "t": "запись в журнал ошибок",
+         "k": "do",
+         "a": [],
+         "c": [
+          {
+           "t": "запись в журнал ошибок",
+           "k": "do",
+           "a": [],
+           "c": []
+          }
+         ]
+        }
+       ],
+       "raw": "options.noticeReady && narrationReadyNotice(config)"
       }
      ]
     }

@@ -659,8 +659,8 @@ export function startCronJobs() {
   // Автоозвучка (11.11.2026): черновик по фактам → генерация → одно сообщение агенту → монтажёру.
   scheduleTracked("narration-auto-flow", "* * * * *", async () => {
     const { runNarrationAutoFlow } = await import("./lib/narrationAutoFlow.js");
-    const { notifyNarrationApproval, remindPendingNarrationApprovals } = await import("./telegram/assistantNarration.js");
-    await runNarrationAutoFlow({ notifyAgent: notifyNarrationApproval, remindApprovals: remindPendingNarrationApprovals });
+    const { notifyNarrationApproval, remindPendingNarrationApprovals, sendNarrationReadyNotice } = await import("./telegram/assistantNarration.js");
+    await runNarrationAutoFlow({ notifyAgent: notifyNarrationApproval, remindApprovals: remindPendingNarrationApprovals, noticeReady: sendNarrationReadyNotice });
   }, undefined, undefined, { timeoutMs: 170_000 });
   // Клоны голосов (28.11.2026): раз в сутки ночью по Душанбе уходят клоны, которыми не озвучивали 30 дней, и брошенные записи.
   scheduleTracked("voice-clone-purge", "20 3 * * *", async () => {

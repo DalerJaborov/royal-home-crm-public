@@ -53,6 +53,8 @@ import { sendAssistantVoiceReply } from "./assistantVoice.js";
 import { handleTelegramPropertyDraft, handleTelegramPropertyDraftCallback, isPropertyDraftStartText } from "./assistantPropertyDraft.js";
 import { handlePropertyOfferCallback } from "./assistantPropertyOffers.js";
 import { handleNarrationCallback, handleNarrationTextReply } from "./assistantNarration.js";
+import { NARRATION_REMAKE_CALLBACK, narrationRequesterId } from "../lib/narrationReadyNotice.js";
+import { narrationClipRoute } from "../lib/narrationClipRoute.js";
 import { handleVoiceCloneCallback, handleVoiceCloneMessage } from "./voiceCloneBot.js";
 import { chatLang, noteChatLang } from "./chatLanguage.js";
 import { handleNarrationPreviewCallback } from "./narrationPreviewBot.js";
@@ -2865,6 +2867,49 @@ async function clickerOf(query: TelegramCallbackQuery) {
   return null;
 }
 
+/**
+ * «🎬 Перемонтаж» под сообщением «озвучка готова» (28.12.2026): на картинке ролика старая цена, новый голос с ним не
+ * выйдет. Кнопка НЕ перемонтирует сама: заводит ту же карточку подтверждения send_to_remake, что и просьба словами
+ * (права, «после публикации — руководству», необратимость проверяются там). Жмёт только тот, кому написано; пока
+ * картинка с чужой ценой — иначе «уже не нужно». Повтор нажатия: claimCallback, затем идемпотентность карточки.
+ */
+async function handleNarrationRemakeCallback(query: TelegramCallbackQuery): Promise<boolean> {
+  const match = NARRATION_REMAKE_CALLBACK.exec(query.data ?? "");
+  if (!match) return false;
+  if (!(await claimCallback(query.id))) { await answerCallbackQuery(query.id); return true; }
+  const chat = query.message?.chat;
+  if (chat?.type !== "private" || query.from?.id !== chat.id) { await answerCallbackQuery(query.id); return true; }
+  const chatId = String(chat.id);
+  const tg = (await chatLang(chatId)) === "tg";
+  const say = (ru: string, tj: string) => answerCallbackQuery(query.id, tg ? tj : ru);
+  try {
+    const clicker = await clickerOf(query);
+    const version = await prisma.propertyNarrationVersion.findUnique({ where: { id: match[1]! }, select: { id: true, propertyId: true, approveAsId: true, approvedById: true, property: { select: { shortId: true } } } });
+    if (!clicker || !version) { await say("Кнопка устарела", "Тугма кӯҳна шуд"); return true; }
+    if (clicker.id !== narrationRequesterId(version)) { await say("Это сообщение не вам", "Ин паём барои шумо нест"); return true; }
+    if (!(await isAiAssistantEnabled())) { await say(DISABLED_TEXT, "Шабнам ҳоло дар танзимоти CRM хомӯш аст."); return true; }
+    const access = await loadAgentAccess(clicker.id);
+    if (!access?.isActive || isReadOnlyRole(access.role)) { await say("Нет прав на это действие", "Барои ин амал ҳуқуқ нест"); return true; }
+    const route = await narrationClipRoute(version.propertyId);
+    if (route.kind !== "NONE" || route.code !== "PICTURE_OLD_PRICE") { await say("Уже не нужно", "Дигар лозим нест"); return true; }
+    const actor = actionActorOf(clicker.id, access, true, chatId);
+    const pending = await createPendingAssistantAction(actor, "send_to_remake", {
+      ref: String(version.property.shortId), reason: "CARD_DATA_CHANGED",
+      comment: "Цена в карточке изменилась, на картинке ролика старая цена. Озвучка с новой ценой уже готова: поменяйте цену на картинке.",
+    });
+    await say("Готовлю карточку", "Корт омода мешавад");
+    // Кнопка снимается только когда карточка подтверждения правда ушла: иначе ожидающее действие осталось бы без кнопки и без карточки.
+    await sendTurnResult(chatId, { reply: "", pending: [pending], done: [] }, { agentId: clicker.id, authorName: clicker.fullName, scope: "private" });
+    if (query.message?.message_id) await editMessageText(chatId, query.message.message_id, query.message.text ?? "", null).catch(() => {});
+  } catch (err) {
+    // Ответ на нажатие — на языке сотрудника, без сырых ссылок Markdown из текста отказа.
+    if (err instanceof AssistantActionError) { await say(err.message.replace(/\[([^\]]*)\]\([^)]*\)/gu, "$1").slice(0, 180), "Ҳоло нашуд. Корти объектро дар CRM кушоед.").catch(() => {}); return true; }
+    void logSystemError("telegram", `Кнопка «Перемонтаж» под «озвучка готова»: ${describeError(err)}`, { dedupKey: "narration-remake-button" });
+    await say("Не получилось, попробуйте ещё раз", "Нашуд, боз кӯшиш кунед").catch(() => {});
+  }
+  return true;
+}
+
 const FAIL_STATUS_NOTE: Record<string, string> = {
   STALE: "данные изменились, повторите просьбу",
   EXPIRED: "время на подтверждение вышло, попросите заново",
@@ -2900,6 +2945,7 @@ export async function handleAssistantCallback(query: TelegramCallbackQuery): Pro
   }
   if (await handleTelegramPropertyDraftCallback(query)) return true;
   if (await handlePropertyOfferCallback(query)) return true;
+  if (await handleNarrationRemakeCallback(query)) return true;
   if (await handleNarrationCallback(query)) return true;
   if (await handleNarrationPreviewCallback(query)) return true;
   if (await handleFreeNarrationCallback(query)) return true;
