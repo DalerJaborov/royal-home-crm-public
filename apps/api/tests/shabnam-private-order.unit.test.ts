@@ -41,6 +41,9 @@ function load() {
     "./assistantReply.js": reply, "@royal-home/shared": shared,
     "./assistantPropertyDraft.js": { handleTelegramPropertyDraft: draft, isPropertyDraftStartText: () => false },
     "./assistantNarration.js": { handleNarrationTextReply: narration },
+    // «Озвучка готова» и кнопка «Перемонтаж» (28.12.2026): разбор нажатия и маршрут ролика в этом тесте не участвуют.
+    "../lib/narrationReadyNotice.js": { NARRATION_REMAKE_CALLBACK: /^nrm:([\da-f-]{36})$/u, narrationRequesterId: () => null },
+    "../lib/narrationClipRoute.js": { narrationClipRoute: async () => ({ kind: "NONE", code: "NO_CLIP" }) },
     "./assistantFreeNarration.js": { handleFreeNarrationMessage: async () => false, handleAdTextRequest: async () => false, offerNarrationButton: async () => false, showVoiceNarrationDraft: async () => undefined, parseFreeNarrationTrigger: () => null, narrationBodyAfterCue: (t: string) => t, looksLikeNarrationDictation: () => false, isBareNarrationAsk: () => false },
     "../ai/assistant/languageRouting.js": { assistantLanguage: () => "ru" },
     "./assistantChatCommands.js": chatCommands, "./assistantPrivateHuman.js": privateHuman, "../lib/shabnamRoles/stickers.js": stickers,

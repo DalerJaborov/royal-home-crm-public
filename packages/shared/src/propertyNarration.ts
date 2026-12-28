@@ -168,6 +168,10 @@ const narrationConfigBase = z.object({
    *  одобрил озвучку, CRM берёт картинку ролика, музыку библиотеки и новый голос. По умолчанию ВКЛЮЧЁН; работает только
    *  вместе со «своей музыкой». Выключен — такой ролик меняет только монтажёр. */
   voicelessRemix: z.boolean().optional(),
+  /** Рубильник (28.12.2026): озвучка одобрилась сама (или от имени того, кто просил), и ему одно короткое сообщение в
+   *  Telegram «озвучка готова»; если на картинке вышедшего ролика старая цена и он с новым голосом не выйдет, к сообщению
+   *  идёт строка про это и кнопка «Перемонтаж». По умолчанию ВКЛЮЧЁН. */
+  readyNotice: z.boolean().optional(),
   /** Рубильник (18.11.2026, «изменяемый текст на ролике»): при каждой сборке ролика CRM сама рисует плашку с ценой из
    *  карточки объекта и субтитры по тексту озвучки (lib/video/narrationOverlay.ts). По умолчанию ВЫКЛЮЧЕН. */
   textOverlay: z.boolean().optional(),
@@ -279,6 +283,11 @@ export function narrationOwnMusicRemix(config: Pick<NarrationConfig, "ownMusicRe
 /** Перевыпуск ролика без голоса CRM по просьбе человека (26.12.2026): включено, пока не выключили. */
 export function narrationVoicelessRemix(config: Pick<NarrationConfig, "voicelessRemix">): boolean {
   return config.voicelessRemix !== false;
+}
+
+/** Сообщение «озвучка готова» тому, кто просил (28.12.2026): включено, пока не выключили. */
+export function narrationReadyNotice(config: Pick<NarrationConfig, "readyNotice">): boolean {
+  return config.readyNotice !== false;
 }
 
 /** Снимать старые посты при новой озвучке (18.11.2026): включено, пока не выключили. */

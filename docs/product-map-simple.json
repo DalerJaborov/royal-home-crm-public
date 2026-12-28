@@ -16,9 +16,9 @@
   "paths": 835,
   "cron": 176,
   "jobs": 41,
-  "conditions": 4884,
-  "untranslatedUnique": 627,
-  "untranslatedTotal": 777,
+  "conditions": 4885,
+  "untranslatedUnique": 628,
+  "untranslatedTotal": 778,
   "partialUnique": 1293,
   "translatedShare": 84
  },
@@ -492,6 +492,7 @@
   "now.getTime() - sentAt.getTime() < redeliveryDelayMs(p.videoHandoffDispatchAttempts)",
   "now.getUTCMinutes() === 0",
   "nowMs - file.mtimeMs < DISK_CLEANUP_MIN_AGE_MS",
+  "options.noticeReady && narrationReadyNotice(config)",
   "ours.has(bridge.id) || !bridge.channels.some((id) => orphanIds.has(id))",
   "outcome === \"no-reply\" && capBase && await noteAiRetryNoReply(capBase)",
   "outcome.errorCode === NARRATION_QUOTA_EXCEEDED",
@@ -78843,6 +78844,27 @@
          ]
         }
        ]
+      },
+      {
+       "t": "если options.noticeReady && narrationReadyNotice(config)",
+       "k": "if",
+       "a": [],
+       "c": [
+        {
+         "t": "запись в журнал ошибок",
+         "k": "do",
+         "a": [],
+         "c": [
+          {
+           "t": "запись в журнал ошибок",
+           "k": "do",
+           "a": [],
+           "c": []
+          }
+         ]
+        }
+       ],
+       "raw": "options.noticeReady && narrationReadyNotice(config)"
       }
      ]
     }

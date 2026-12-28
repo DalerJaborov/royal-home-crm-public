@@ -21,6 +21,10 @@ import { isWithinDushanbeWindow } from "../lib/dushanbeTime.js";
 import { narrationLastChoiceFor } from "../lib/narrationLastChoice.js";
 import { loadNarrationConfiguration, readyVoiceSamples, NARRATION_BUSY_TEXT, NARRATION_STUCK_TEXT } from "../lib/narrationGeneration.js";
 import { ownMusicReady } from "../lib/narrationMusic.js";
+import { narrationClipRoute } from "../lib/narrationClipRoute.js";
+import { narrationRequesterId } from "../lib/narrationReadyNotice.js";
+import { escapeHtml } from "./assistantReply.js";
+import { sendStaffNotice } from "./staffNotice.js";
 import { isPublishedClip } from "../lib/narrationPreview.js";
 import { clipCountsAsPublished } from "../lib/publishedClip.js";
 import { createNotification } from "../lib/notifications.js";
@@ -204,6 +208,51 @@ async function notifyNarrationApprovalTo(versionId: string, recipientId: string 
     await sendPushToAgent(agent.id, feed);
   }
   return true;
+}
+
+const readyCopy = {
+  ru: {
+    ready: (code: string) => `🎙 Озвучка объекта ${code} готова.`,
+    // Одобрено от его имени, а выпустить ролик с ней CRM сама без его «Одобрить» не станет (releaseAskedAt).
+    voiceless: "Ролик в соцсетях пока прежний: чтобы он вышел с новым голосом, одобрите озвучку в карточке объекта или скажите Шабнам «одобри озвучку».",
+    button: "🎬 Перемонтаж",
+  },
+  tg: {
+    ready: (code: string) => `🎙 Овоздиҳии объекти ${code} тайёр шуд.`,
+    voiceless: "Видео дар шабакаҳо ҳоло ҳамон пешина аст: барои он ки бо овози нав нашр шавад, овоздиҳиро дар корти объект тасдиқ кунед ё ба Шабнам «овозро тасдиқ кун» гӯед.",
+    button: "🎬 Аз нав монтаж",
+  },
+} as const;
+
+/**
+ * «ОЗВУЧКА ГОТОВА» тому, кто просил (28.12.2026): одно короткое сообщение в личный Telegram через единую дверь
+ * sendStaffNotice (вид «task»: «🔕 Не присылать такое», личные отключения, один повод = одно сообщение). Слова про ролик
+ * берём из narrationForecast (то же решение, по которому ролик потом собирает обход): выйдет ли он и когда, а если нет —
+ * почему и что делать. Если на картинке ролика старая цена (narrationClipRoute NONE / PICTURE_OLD_PRICE) — ещё и кнопка
+ * «Перемонтаж» (callback `nrm:`, assistantBot.ts: карточка подтверждения send_to_remake, не в обход). Один раз на версию
+ * гарантирует вызывающий (readyNoticeAt). skipped — слать некому (нет Telegram, неактивен, отключил такие, версия не READY).
+ */
+export async function sendNarrationReadyNotice(versionId: string): Promise<"sent" | "skipped" | "failed"> {
+  const version = await prisma.propertyNarrationVersion.findUnique({ where: { id: versionId }, select: {
+    id: true, propertyId: true, status: true, approveAsId: true, property: { select: { shortId: true } } } });
+  if (!version || version.status !== "READY") return "skipped";
+  const agentId = narrationRequesterId(version);
+  if (!agentId || !isTelegramEnabled()) return "skipped";
+  const agent = await prisma.agent.findUnique({ where: { id: agentId }, select: { isActive: true, telegramChatId: true } });
+  if (!agent?.isActive || !agent.telegramChatId) return "skipped";
+  const lang = await chatLang(agent.telegramChatId);
+  const c = readyCopy[lang];
+  const code = formatPropertyCode(version.property.shortId);
+  const route = await narrationClipRoute(version.propertyId).catch(() => null);
+  const oldPrice = route?.kind === "NONE" && route.code === "PICTURE_OLD_PRICE";
+  const voiceless = route?.kind === "MUSIC" && route.voiceless;
+  const forecast = await narrationForecast(version.propertyId).catch(() => null);
+  const about = voiceless ? c.voiceless : forecast ? forecast[lang] : "";
+  const warning = lang === "ru" && !voiceless && !oldPrice && forecast?.warning ? forecast.warning : "";
+  const html = [escapeHtml(c.ready(code)), about ? escapeHtml(about) : "", warning ? escapeHtml(warning) : ""].filter(Boolean).join("\n");
+  const status = await sendStaffNotice({ agentId, kind: "task", html, dedupKey: `narration-ready:${version.id}`, subject: `Озвучка ${code} готова`,
+    ...(oldPrice ? { buttons: [[{ text: c.button, callback_data: `nrm:${version.id}` }]] } : {}) });
+  return status === "sent" ? "sent" : status === "failed" ? "failed" : "skipped";
 }
 
 const REMIND_AFTER_MS = 3 * 3_600_000;
