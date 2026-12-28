@@ -83,7 +83,7 @@ import { loadOccupiedPublishSlots, PUBLISH_SLOT_LOCK_ID } from "./publishSlots.j
 import { updatePublishedMarks, type PublishedMarks } from "./publishedMarks.js";
 import { stageLatePublishedPriceCaption } from "./priceCaptionDelivery.js";
 import { loadPublishScheduleRules } from "./publishScheduleRules.js";
-import { narrationPublishGapMin, PROPERTY_PIPELINE_STATUSES, PUBLISH_AT_MAX_DAYS, VIDEO_REMAKE_REASON_LABELS, type VideoRemakeReason } from "@royal-home/shared";
+import { narrationPublishGapMin, PROPERTY_PIPELINE_STATUSES, PUBLISH_AT_MAX_DAYS, VIDEO_REMAKE_REASON_LABELS, VIDEO_REMAKE_REASONS_WITHOUT_SOURCES, type VideoRemakeReason } from "@royal-home/shared";
 import { loadNarrationConfiguration, NARRATION_STUCK_TEXT } from "./narrationGeneration.js";
 import { narrationRenewal } from "./narrationPlan.js";
 import { sendAgentSharePost } from "./agentSharePost.js";
@@ -1189,6 +1189,11 @@ async function dispatchToEditorOutcome(
   const montajer = montajerRow
     ? { id: montajerRow.id, fullName: montajerRow.fullName, telegramChatId: montajerRow.isActive ? montajerRow.telegramChatId : null }
     : null;
+  // Перемонтаж без исходников (цена нарисована на картинке, 28.12.2026): исходники уже удалены с сервера, но лежат
+  // в чате монтажёра — уходит одно задание текстом (lib/priceChangeFollowUp.ts).
+  if (delivery && delivery.videos.length === 0 && delivery.remake && VIDEO_REMAKE_REASONS_WITHOUT_SOURCES.includes(delivery.remake.reason)) {
+    return dispatchRemakeWithoutSources(delivery, montajer);
+  }
   if (!delivery || delivery.videos.length === 0) {
     // Место остаётся занятым (агент может дозалить видео), но доставка не
     // отмечена и попытка посчитана: сторож lib/videoHandoffRedelivery.ts
@@ -1284,6 +1289,44 @@ async function dispatchToEditorOutcome(
       where: { id: propertyId, videoHandoffDispatchStartedAt: dispatchStartedAt },
       data: { videoHandoffDispatchStartedAt: null },
     });
+  }
+}
+
+/**
+ * ЗАДАНИЕ ПЕРЕМОНТАЖА БЕЗ ФАЙЛОВ (28.12.2026). Тот же захват места и та же отметка доставки, что у обычной отправки,
+ * только вместо исходников одно сообщение: причина, новая цена и «исходники — в прошлой передаче в этом чате».
+ * Нет Telegram — не доставлено, сторож повторит (как у обычной отправки).
+ */
+async function dispatchRemakeWithoutSources(
+  delivery: MontajerDelivery,
+  montajer: { id: string; telegramChatId: string | null; fullName: string } | null
+): Promise<DispatchToEditorOutcome> {
+  const { property, headText, factsText, remake } = delivery;
+  const startedAt = new Date();
+  const claimed = await prisma.property.updateMany({
+    where: { id: property.id, ...EDITOR_HOLDER_WHERE, OR: [{ videoHandoffDispatchStartedAt: null },
+      { videoHandoffDispatchStartedAt: { lt: new Date(startedAt.getTime() - HANDOFF_DISPATCH_BUSY_WINDOW_MS) } }] },
+    data: { videoHandoffSentAt: startedAt, videoHandoffLastFactsText: factsText || null, videoHandoffLastMessageText: headText || null,
+      videoHandoffRemakeReason: null, videoHandoffRemakeComment: null,
+      ...(remake ? { videoHandoffRoundRemakeReason: remake.reason, videoHandoffRoundRemakeComment: remake.comment ?? null } : {}),
+      videoHandoffDeliveredAt: null, videoHandoffDispatchAttempts: { increment: 1 }, videoHandoffDispatchStartedAt: startedAt },
+  });
+  if (claimed.count !== 1) return "busy";
+  try {
+    if (!montajer?.telegramChatId) {
+      void recordMontajerMessage(property.id, "REMAKE", `${headText}\n\nне отправлено: нет Telegram`);
+      void logSystemError("video-handoff", `Объект №${property.shortId}: монтажёр не привязал Telegram — задание перемонтажа не отправлено`);
+      return "failed";
+    }
+    await sendToMontajer(montajer.telegramChatId, headText, { copy: true, propertyShortId: property.shortId, replyMarkup: holderTaskButtons(property.shortId) });
+    await prisma.property.updateMany({ where: { id: property.id, videoHandoffStatus: "SENT_TO_EDITOR" }, data: { videoHandoffDeliveredAt: new Date(), videoHandoffDispatchAttempts: 0 } });
+    void recordMontajerMessage(property.id, "REMAKE", headText);
+    return "delivered";
+  } catch (err) {
+    void logSystemError("video-handoff", `Объект №${property.shortId}: задание перемонтажа без файлов не ушло: ${describeError(err)}`);
+    return "failed";
+  } finally {
+    await prisma.property.updateMany({ where: { id: property.id, videoHandoffDispatchStartedAt: startedAt }, data: { videoHandoffDispatchStartedAt: null } });
   }
 }
 

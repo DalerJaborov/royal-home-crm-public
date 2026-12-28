@@ -3,7 +3,7 @@ import path from "node:path";
 import { narrationVoicelessRemix, propertyPriceTjs } from "@royal-home/shared";
 import { prisma } from "../db.js";
 import { videoHandoffDir } from "../upload.js";
-import { framePriceTjs } from "./clipPriceInFrame.js";
+import { framePriceTjs, type FrameFields } from "./clipPriceInFrame.js";
 import { loadNarrationConfiguration } from "./narrationGeneration.js";
 import { MUSIC_BASE_SOURCE, ownMusicReady } from "./narrationMusic.js";
 import { NARRATION_CLOSED_STATUSES } from "./narrationOptOut.js";
@@ -31,7 +31,8 @@ export type NarrationClipRoute =
 
 /** Цена, набранная монтажёром в кадр: NONE — её там нет, SAME — та же, OLD — другая (сумма в сомони), UNKNOWN — узнать нельзя. */
 export type PicturePrice = { status: "NONE" | "SAME" | "UNKNOWN" } | { status: "OLD"; amount: number };
-export function picturePriceOf(p: { videoHandoffLastFactsText: string | null; price: { toString(): string } | number | null; currency: string | null }, usdToTjs: number | null): PicturePrice {
+/** Цена на картинке — по проверенным кадрам ролика (lib/clipPriceInFrame.ts, 28.12.2026); не проверено — UNKNOWN, без блокировки. */
+export function picturePriceOf(p: FrameFields & { price: { toString(): string } | number | null; currency: string | null }, usdToTjs: number | null): PicturePrice {
   const amount = framePriceTjs(p);
   if (amount === "none") return { status: "NONE" };
   const card = propertyPriceTjs(p.price?.toString(), p.currency ?? undefined, usdToTjs);

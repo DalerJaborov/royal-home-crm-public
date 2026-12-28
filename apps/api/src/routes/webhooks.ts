@@ -29,6 +29,7 @@ import { detectSpam, sharedPostSpamContext } from "../lib/incomingSpam.js";
 import { findDistrictIdByName } from "../lib/districtLookup.js";
 import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 import type { ClientStatus, Prisma } from "../generated/prisma/client.js";
+import { afterPriceDoor, updatePropertyThroughPriceDoor, type PriceDoorWrite } from "../lib/priceDoor.js";
 
 import { logTimeline } from "../lib/timeline.js";
 import { z } from "zod";
@@ -1196,6 +1197,10 @@ webhooksRouter.post("/site-listing-upserted", syncWebhookLimiter, async (req, re
 
   let property;
   let created = !existing;
+  // ЦЕНА С САЙТА — ЧЕРЕЗ ОБЩУЮ ДВЕРЬ (28.12.2026, правило владельца «описание, обложка, озвучка — всегда»): раньше
+  // правка цены на сайте ложилась голым update — подпись постов, озвучка и обложка оставались со старой ценой.
+  // Назад на сайт цену не шлём (resyncSite: false): её прислал сам сайт.
+  let priceWrite: PriceDoorWrite | null = null;
   try {
     property = await prisma.$transaction(async (tx) => {
       const p = existing
@@ -1203,7 +1208,7 @@ webhooksRouter.post("/site-listing-upserted", syncWebhookLimiter, async (req, re
           // НЕ трогаем (им управляет модерация в CRM, а не сайт). listingAcceptedAt тоже
           // не трогаем: это дата приёма объекта в работу, и любая правка на сайте
           // (даже опечатка в описании) переставляла её на сегодня, ломая отчётность.
-          await tx.property.update({ where: { id: existing.id }, data: updateData })
+          (priceWrite = await updatePropertyThroughPriceDoor(tx, existing.id, updateData, "цена с сайта", { resyncSite: false })).after
         : // Новый объект с сайта попадает НА МОДЕРАЦИЮ: пока скрыт (publishedOnSite=false),
           // и заводится уведомление во вкладку «Изменения на сайте» — директор решает,
           // публиковать или нет. До одобрения объект на сайте не виден.
@@ -1229,11 +1234,12 @@ webhooksRouter.post("/site-listing-upserted", syncWebhookLimiter, async (req, re
     if (!raced) throw err;
     created = false;
     property = await prisma.$transaction(async (tx) => {
-      const p = await tx.property.update({ where: { id: raced.id }, data: updateData });
+      const p = (priceWrite = await updatePropertyThroughPriceDoor(tx, raced.id, updateData, "цена с сайта", { resyncSite: false })).after;
       await writePhotos(tx, p.id);
       return p;
     });
   }
+  if (priceWrite) void afterPriceDoor(priceWrite, { reason: "цена с сайта" });
 
   // Объект с сайта (новый или с новым адресом/точкой) — сверить с реестром строек. Фон, в ответ сайту ничего не попадает.
   void autoLinkPropertyById(property.id);

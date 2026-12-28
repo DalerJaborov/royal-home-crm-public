@@ -1,11 +1,11 @@
 {
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
-  "endpoints": 835,
-  "forks": 4923,
+  "endpoints": 836,
+  "forks": 4951,
   "mounts": 93,
   "cron": 176,
-  "jobs": 41,
+  "jobs": 44,
   "hidden": 0
  },
  "hidden": [],
@@ -56154,6 +56154,71 @@
   },
   {
    "method": "GET",
+   "path": "/:id/price-sync",
+   "mount": "/api/v1/properties",
+   "full": "/api/v1/properties/:id/price-sync",
+   "file": "apps/api/src/routes/properties/videos.ts",
+   "router": "videosRouter",
+   "top": "apps/api/src/routes/properties/index.ts::propertiesRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "do",
+     "t": "const property = await prisma.property.findUnique({ where: { id: req.params.id } });",
+     "a": [
+      "читает в базе: property"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "!property || property.deletedAt",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(404).json({ error: \"Объект не найден или удалён\" });",
+       "a": [
+        "ответ 404 — «Объект не найден или удалён»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "if",
+     "t": "!canManageProperty(req, property)",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(403).json({ error: \"Недостаточно прав\" });",
+       "a": [
+        "ответ 403 — «Недостаточно прав»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "res.json(await priceSyncReport(property.id));",
+     "a": [
+      "ответ 200"
+     ],
+     "c": []
+    }
+   ]
+  },
+  {
+   "method": "GET",
    "path": "/:id/price-waitlist",
    "mount": "/api/v1/properties",
    "full": "/api/v1/properties/:id/price-waitlist",
@@ -92236,16 +92301,14 @@
        "t": "property = await prisma.$transaction(async (tx)",
        "a": [
         "всё внутри — одной транзакцией",
-        "меняет в базе: property",
         "создаёт в базе: property",
         "создаёт в базе: siteEditNotification"
        ],
        "c": [
         {
          "k": "do",
-         "t": "const p = existing ? await tx.property.update({ where: { id: existing.id }, data: updateData }) : await tx.pr…",
+         "t": "const p = existing ? (priceWrite = await updatePropertyThroughPriceDoor(tx, existing.id, updateData, \"цена с …",
          "a": [
-          "меняет в базе: property",
           "создаёт в базе: property"
          ],
          "c": []
@@ -92331,19 +92394,33 @@
        "k": "do",
        "t": "property = await prisma.$transaction(async (tx)",
        "a": [
-        "всё внутри — одной транзакцией",
-        "меняет в базе: property"
+        "всё внутри — одной транзакцией"
        ],
        "c": [
         {
          "k": "do",
-         "t": "const p = await tx.property.update({ where: { id: raced.id }, data: updateData });",
+         "t": "const p = (priceWrite = await updatePropertyThroughPriceDoor(tx, raced.id, updateData, \"цена с сайта\", { resy…",
          "a": [
-          "меняет в базе: property"
+          "зовёт updatePropertyThroughPriceDoor()"
          ],
          "c": []
         }
        ]
+      }
+     ]
+    },
+    {
+     "k": "if",
+     "t": "priceWrite",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "void afterPriceDoor(priceWrite, { reason: \"цена с сайта\" });",
+       "a": [
+        "зовёт afterPriceDoor()"
+       ],
+       "c": []
       }
      ]
     },
@@ -141873,6 +141950,186 @@
    ]
   },
   {
+   "kind": "clipFramePriceJob",
+   "file": "apps/api/src/jobs/priceChangeFollowUp.ts",
+   "tree": [
+    {
+     "k": "do",
+     "t": "const out = await frameCheckAndAutoRemake(propertyId, actorId);",
+     "a": [
+      "зовёт frameCheckAndAutoRemake()"
+     ],
+     "c": [
+      {
+       "k": "do",
+       "t": "await checkClipFramePrice(propertyId);",
+       "a": [
+        "зовёт checkClipFramePrice()"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "const p = await prisma.property.findUnique({ where: { id: propertyId } });",
+       "a": [
+        "читает в базе: property"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "!p || p.deletedAt || p.videoHandoffStatus !== \"RECEIVED\" || (NARRATION_CLOSED_STATUSES as readonly string[]).…",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return { picture: \"UNKNOWN\", remake: null };",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "const rate = p.currency === \"USD\" ? (await loadUsdRateInfo()).rate : null;",
+       "a": [
+        "зовёт loadUsdRateInfo()"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "const picture = picturePriceOf(p, rate);",
+       "a": [
+        "зовёт picturePriceOf()"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "picture.status !== \"OLD\"",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return { picture: picture.status, remake: null };",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "!(await loadFlags()).priceChangeAutoRemakeEnabled",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return { picture: \"OLD\", remake: \"OFF\" };",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "const requester = actorId ?? propertyOwnerAgentId(p) ?? (await prisma.agent.findFirst({ where: { role: \"DIREC…",
+       "a": [
+        "читает в базе: agent"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "!requester",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return { picture: \"OLD\", remake: \"REFUSED\", error: \"Некому поручить перемонтаж: нет ответственного и директор…",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "const sent = await sendBackToMontajer(propertyId, requester, \"PRICE_IN_PICTURE\", await priceInPictureComment(…",
+       "a": [
+        "зовёт sendBackToMontajer()"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "logSystemAudit(\"PROPERTY_FIELDS_CHANGED\", \"Property\", propertyId, { shortId: p.shortId, changes: [{ field: \"v…",
+       "a": [
+        "зовёт logSystemAudit()"
+       ],
+       "c": []
+      }
+     ],
+     "from": "frameCheckAndAutoRemake() — apps/api/src/lib/priceChangeFollowUp.ts"
+    },
+    {
+     "k": "if",
+     "t": "out.remake !== \"SENT\"",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return;",
+       "a": [
+        "дальше не идёт, ничего не меняя"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "if",
+     "t": "!who?.ids.length",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return;",
+       "a": [
+        "дальше не идёт, ничего не меняя"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "await sendPushToAgents(who.ids, { kind: \"task\", title: `Объект №${who.shortId}: ролик ушёл на перемонтаж`, bo…",
+     "a": [
+      "push-уведомление"
+     ],
+     "c": [
+      {
+       "k": "do",
+       "t": "return sendPushToAgentsMasked(agentIds, payload, true);",
+       "a": [
+        "push-уведомление"
+       ],
+       "c": []
+      }
+     ],
+     "from": "sendPushToAgents() — apps/api/src/push.ts"
+    }
+   ]
+  },
+  {
    "kind": "clipVoicePriceAlarmJob",
    "file": "apps/api/src/jobs/clipVoicePriceAlarm.ts",
    "tree": [
@@ -152568,6 +152825,346 @@
         }
        ],
        "from": "closeStuckScheduledPhotoPosts() — apps/api/src/lib/photoPosts.ts"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "priceChangeCheckJob",
+   "file": "apps/api/src/jobs/priceChangeFollowUp.ts",
+   "tree": [
+    {
+     "k": "do",
+     "t": "const report = await priceSyncReport(propertyId, { afterChange: true });",
+     "a": [
+      "зовёт priceSyncReport()"
+     ],
+     "c": [
+      {
+       "k": "do",
+       "t": "const p = await prisma.property.findUnique({ where: { id: propertyId }, include: { narrationVersions: { order…",
+       "a": [
+        "читает в базе: property"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "!p || p.deletedAt || (NARRATION_CLOSED_STATUSES as readonly string[]).includes(p.status)",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return empty;",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "const rate = p.currency === \"USD\" ? (await loadUsdRateInfo()).rate : null;",
+       "a": [
+        "зовёт loadUsdRateInfo()"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "p.reelsCaption && channels.length",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "const money = await loadMoneyContext();",
+         "a": [
+          "зовёт loadMoneyContext()"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "!money.fallback && !p.reelsCaption.includes(buildPriceDisplay(p.price, p.currency, money))",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "issues.push({ part: \"DESCRIPTION\", code: \"CAPTION_STALE\", action: null, text: \"В подписи к ролику нет цены ка…",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "opts.afterChange",
+       "a": [],
+       "c": [
+        {
+         "k": "if",
+         "t": "manual.length",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "issues.push({ part: \"DESCRIPTION\", code: \"CAPTION_MANUAL\", action: null, text: `${manual.join(\", \")}: поправь…",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "p.socialCoverSquareUrl || p.socialCoverStoryUrl",
+       "a": [],
+       "c": [
+        {
+         "k": "if",
+         "t": "p.socialCoverPriceTjs != null && card != null && Math.abs(p.socialCoverPriceTjs - card) >= 1",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "issues.push({ part: \"COVER\", code: \"COVER_STALE\", action: \"REDRAW_COVER\", text: `На обложке цена ${sum(p.soci…",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "elseif",
+         "t": "opts.afterChange && p.socialCoverInputHash?.startsWith(MANUAL_COVER_PREFIX)",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "issues.push({ part: \"COVER\", code: \"COVER_MANUAL\", action: \"REDRAW_COVER\", text: \"Обложку ставили руками, CRM…",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "p.videoHandoffStatus === \"RECEIVED\"",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "const picture = picturePriceOf(p, rate);",
+         "a": [
+          "зовёт picturePriceOf()"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "picture.status === \"OLD\"",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "issues.push({ part: \"COVER\", code: \"PICTURE_OLD_PRICE\", action: \"REMAKE\", text: `На картинке самого ролика на…",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "latest && !p.narrationOff",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "const block = narrationVoicePriceBlock(latest, p);",
+         "a": [
+          "зовёт narrationVoicePriceBlock()"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "block",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "const renewal = await narrationRenewal(p.id);",
+           "a": [
+            "зовёт narrationRenewal()"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "renewal === \"PREPARING\"",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "voicePreparing = true;",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "elseif",
+           "t": "renewal === \"READY\"",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "issues.push({ part: \"VOICE\", code: \"VOICE_WAITS_APPROVAL\", action: \"OPEN_VOICE\", text: WAITS_APPROVAL });",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "else",
+           "t": "иначе",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "issues.push({ part: \"VOICE\", code: \"VOICE_STALE\", action: \"OPEN_VOICE\", text: renewal === \"STUCK\" ? `Озвучка …",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "k": "elseif",
+         "t": "latest.status === \"READY\" && !latest.approvedAt && latest.storageKey",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "issues.push({ part: \"VOICE\", code: \"VOICE_WAITS_APPROVAL\", action: \"OPEN_VOICE\", text: WAITS_APPROVAL });",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ]
+      }
+     ],
+     "from": "priceSyncReport() — apps/api/src/lib/priceChangeFollowUp.ts"
+    },
+    {
+     "k": "if",
+     "t": "report.voicePreparing && (context?.attempt ?? 1) < PRICE_CHANGE_CHECK_MAX_ATTEMPTS",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "throw new Error(\"Новая озвучка ещё собирается\");",
+       "a": [
+        "ошибка Error — «Новая озвучка ещё собирается»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "if",
+     "t": "!report.issues.some((i) => i.code !== \"CAPTION_MANUAL\")",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return;",
+       "a": [
+        "дальше не идёт, ничего не меняя"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "if",
+     "t": "!who?.ids.length",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return;",
+       "a": [
+        "дальше не идёт, ничего не меняя"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "await sendPushToAgents(who.ids, { kind: \"task\", title: `Объект №${who.shortId}: после смены цены не всё обнов…",
+     "a": [
+      "push-уведомление"
+     ],
+     "c": [
+      {
+       "k": "do",
+       "t": "return sendPushToAgentsMasked(agentIds, payload, true);",
+       "a": [
+        "push-уведомление"
+       ],
+       "c": []
+      }
+     ],
+     "from": "sendPushToAgents() — apps/api/src/push.ts"
+    }
+   ]
+  },
+  {
+   "kind": "priceChangeCoverJob",
+   "file": "apps/api/src/jobs/priceChangeFollowUp.ts",
+   "tree": [
+    {
+     "k": "if",
+     "t": "(await refreshCoverAfterPriceChange(propertyId)) === \"FAILED\"",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "throw new Error(\"Обложка с новой ценой не нарисовалась\");",
+       "a": [
+        "ошибка Error — «Обложка с новой ценой не нарисовалась»"
+       ],
+       "c": []
       }
      ]
     }

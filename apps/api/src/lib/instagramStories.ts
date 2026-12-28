@@ -586,7 +586,7 @@ async function publishCardVideoStory(p: {
   const { propertyId, kind, label, cardOptions, publisher, facebookReady, creds } = p;
   const property = await prisma.property.findUnique({
     where: { id: propertyId },
-    select: { videoHandoffFinalPath: true, videoHandoffStatus: true, clipReviewStatus: true, videoHandoffLastFactsText: true },
+    select: { videoHandoffFinalPath: true, videoHandoffStatus: true, clipReviewStatus: true, videoHandoffLastFactsText: true, clipFramePriceFor: true, clipFramePriceStatus: true, clipFramePriceTjs: true },
   });
   const clipPath = property?.videoHandoffFinalPath;
   if (!property || !clipPath || !clipPath.startsWith("/uploads/")) return null;

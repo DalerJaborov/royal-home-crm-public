@@ -73,7 +73,8 @@ import { logTimeline } from "./timeline.js";
 import { localVideoDelete } from "./localVideoStorage.js";
 import { propertyOwnerAgentId } from "./propertyOwner.js";
 import { sendPushToAgent } from "../push.js";
-import { VIDEO_REMAKE_REASON_LABELS, type VideoRemakeReason } from "@royal-home/shared";
+import { VIDEO_REMAKE_REASON_LABELS, VIDEO_REMAKE_REASONS_WITHOUT_SOURCES, type VideoRemakeReason } from "@royal-home/shared";
+import { priceInPictureComment } from "./priceInPictureRemake.js";
 
 /** Каналы, где ПОДПИСЬ поддаётся правке из кода (refreshPublishedCaptions ниже) —
  *  используется только для CHANNELS_EDITABLE_FROM_CRM (подсказка в карточке).
@@ -822,7 +823,8 @@ export async function sendBackToMontajer(
       if (found !== replacing.length) {
         return { ok: false, error: "Новый исходник не найден среди роликов объекта — загрузите его ещё раз." };
       }
-    } else if (property._count.videos === 0) {
+    } else if (property._count.videos === 0 && !VIDEO_REMAKE_REASONS_WITHOUT_SOURCES.includes(reason)) {
+      // Цена на картинке (28.12.2026): исходники не нужны, монтажёр берёт их из прошлой передачи в чате.
       return {
         ok: false,
         error: "Исходные ролики этого объекта уже удалены с сервера после публикации. Загрузите новый исходник в окне «Вернуть монтажёру» — и объект уйдёт монтажёру с ним.",
@@ -846,6 +848,8 @@ export async function sendBackToMontajer(
     }
     if (options?.dryRun) return { ok: true, dryRun: true };
 
+    // «Цена на картинке» без слов человека — монтажёру всё равно нужна новая цена и откуда брать исходники.
+    if (reason === "PRICE_IN_PICTURE" && !comment) comment = await priceInPictureComment(propertyId);
     const reasonLabel = VIDEO_REMAKE_REASON_LABELS[reason];
     // Тот же builder, что и настоящая отправка/превью (buildMontajerMessageText,
     // lib/videoHandoff.ts) — записываем СЕЙЧАС, пока факты карточки те же, что

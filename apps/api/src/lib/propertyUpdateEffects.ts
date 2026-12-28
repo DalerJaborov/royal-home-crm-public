@@ -13,6 +13,7 @@
  *  — «после обновления»: автоподбор покупателей на снижение цены, досылка на сайт,
  *    точечная перепись подписи в базе, цена в посты соцсетей.
  */
+import { coverFollowUpText, schedulePriceChangeFollowUp, type PriceFollowUpScheduled } from "./priceChangeFollowUp.js";
 import { prisma, type PropertyRecord } from "../db.js";
 import { generateSeoFields, type SeoFields } from "../ai/seoGenerator.js";
 import { notifyWaitingBuyersOfNewProperty } from "./propertyMatchFilter.js";
@@ -131,6 +132,9 @@ export interface PostUpdateEffectsResult {
   captionRewritten: boolean | null;
   /** Что будет с голосом и роликом после смены цены, словами человеку (26.12.2026); null — цена не менялась. */
   narration: EditNarrationPlan | null;
+  /** Что поставлено после смены цены (lib/priceChangeFollowUp.ts): обложка, цена на картинке ролика, итоговая
+   *  проверка трёх пунктов. null — цена не менялась. */
+  followUp: PriceFollowUpScheduled | null;
 }
 
 /**
@@ -205,5 +209,12 @@ export async function runPostUpdateEffects(input: PostUpdateEffectsInput): Promi
     else void run;
   }
 
-  return { priceSync, captionRewritten, narration };
+  // ОПИСАНИЕ, ОБЛОЖКА, ОЗВУЧКА — ВСЕГДА (28.12.2026, правило владельца): обложка с новой ценой, цена на картинке
+  // ролика (по кадрам) и итоговая проверка через 15 минут. Одно место для всех входов смены цены.
+  const followUp = priceActuallyChanged ? await schedulePriceChangeFollowUp(updated.id, input.actorId) : null;
+  // Человеку — и про обложку, тем же ответом, что про голос и ролик (карточка, Шабнам, заявка).
+  const coverText = followUp ? coverFollowUpText(followUp.cover) : null;
+  if (narration && coverText) narration.text = `${narration.text} ${coverText}`;
+
+  return { priceSync, captionRewritten, narration, followUp };
 }

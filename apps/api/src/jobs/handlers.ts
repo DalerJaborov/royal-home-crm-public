@@ -21,6 +21,7 @@ import { geoMatchSweepJob } from "./geoMatchSweep.js";
 import { videoHandoffPublishJob } from "./videoHandoffPublish.js";
 import { propertyStatusStoryJob } from "./propertyStatusStory.js";
 import { clipVoicePriceAlarmJob } from "./clipVoicePriceAlarm.js";
+import { clipFramePriceJob, priceChangeCheckJob, priceChangeCoverJob } from "./priceChangeFollowUp.js";
 import { photoPostPublishJob } from "./photoPostPublish.js";
 import { socialRepostPublishJob } from "./socialRepostPublish.js";
 import { tiktokPublishRetryJob } from "./tiktokPublishRetry.js";
@@ -71,6 +72,10 @@ registerJobHandler(videoHandoffPublishJob);
 registerJobHandler(propertyStatusStoryJob);
 // Ролик задержан из-за старой цены в голосе, а CRM сама новую озвучку не собрала (26.12.2026).
 registerJobHandler(clipVoicePriceAlarmJob);
+// После смены цены: обложка, цена на картинке ролика, итоговая проверка трёх пунктов (28.12.2026).
+registerJobHandler(priceChangeCoverJob);
+registerJobHandler(clipFramePriceJob);
+registerJobHandler(priceChangeCheckJob);
 // Фото-посты для объектов без ролика (28.09.2026) — та же схема очереди, что у
 // видео-конвейера, payload {propertyId}.
 registerJobHandler(photoPostPublishJob);
