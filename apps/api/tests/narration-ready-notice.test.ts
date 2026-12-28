@@ -13,6 +13,7 @@ import { randomUUID } from "node:crypto";
  */
 const tg = vi.hoisted(() => ({
   sendMessage: vi.fn(async (..._a: unknown[]) => ({ message_id: 1 })),
+  sendHtmlMessage: vi.fn(async (..._a: unknown[]) => ({ message_id: 4 })),
   sendMessageWithButtons: vi.fn(async (..._a: unknown[]) => ({ message_id: 2 })),
   answerCallbackQuery: vi.fn(async (..._a: unknown[]) => ({})),
   editMessageText: vi.fn(async (..._a: unknown[]) => undefined),
@@ -22,7 +23,7 @@ const tg = vi.hoisted(() => ({
 }));
 vi.mock("../src/telegram/api.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/telegram/api.js")>()),
-  sendMessage: tg.sendMessage, sendMessageWithButtons: tg.sendMessageWithButtons, answerCallbackQuery: tg.answerCallbackQuery,
+  sendMessage: tg.sendMessage, sendHtmlMessage: tg.sendHtmlMessage, sendMessageWithButtons: tg.sendMessageWithButtons, answerCallbackQuery: tg.answerCallbackQuery,
   editMessageText: tg.editMessageText, isTelegramEnabled: () => true,
 }));
 vi.mock("../src/push.js", async (importOriginal) => ({
@@ -55,6 +56,7 @@ const otherChat = 7_100_000_000 + tail;
 const propertyIds: string[] = [];
 let configBefore: unknown = null;
 let assistantBefore = false;
+const modeBefore = process.env.CRM_NARRATION_EXECUTION_MODE;
 
 async function seedProperty() {
   const p = await prisma.property.create({ data: { title: `Готова-${runId}-${propertyIds.length}`, type: "APARTMENT", rooms: 2, areaSqm: 58, floor: 3, totalFloors: 9, price: 450000, currency: "TJS",
@@ -62,17 +64,20 @@ async function seedProperty() {
   propertyIds.push(p.id);
   return p;
 }
-/** Версия, одобренная сама (approvedAt = approvalNotifiedAt) на имя agentId — как пишет autoApproveSameChoice. */
+/** Версия, одобренная от имени agentId (approveAsId, как при смене цены через Шабнам): он и есть тот, кто просил. */
 async function seedVersion(propertyId: string, extra: Record<string, unknown> = {}) {
   const p = await prisma.property.findUniqueOrThrow({ where: { id: propertyId }, include: { district: true } });
   const facts = narrationFacts(p);
   const at = new Date();
   return prisma.propertyNarrationVersion.create({ data: { propertyId, revision: 1, script: "Текст озвучки для проверки.", factsSnapshot: facts, factsHash: narrationHash(facts),
     voiceId: "voiceA", modelId: "eleven_v4", status: "READY", storageKey: `${propertyId}/${randomUUID()}.mp3`, createdById: agentId, requestKey: randomUUID(), source: "AUTO",
-    approvedAt: at, approvedById: agentId, approvalNotifiedAt: at, ...extra } as never });
+    approvedAt: at, approvedById: agentId, approveAsId: agentId, ...extra } as never });
 }
 const flow = () => runNarrationAutoFlow({ noticeReady: sendNarrationReadyNotice });
 const toAgent = (fn: { mock: { calls: unknown[][] } }) => fn.mock.calls.filter((c) => c[0] === String(agentChat));
+/** Сообщения «готова» этому чату (единая дверь шлёт HTML): текст и ряды кнопок. */
+const htmlTo = (chat: number) => tg.sendHtmlMessage.mock.calls.filter((c) => c[0] === String(chat)).map((c) => ({ text: String(c[1]), rows: ((c[3] ?? []) as { text: string; callback_data: string }[][]) }));
+const remakeButtons = (m: { rows: { callback_data: string }[][] }) => m.rows.flat().filter((b) => b.callback_data.startsWith("nrm:"));
 const noticeOf = async (id: string) => (await prisma.propertyNarrationVersion.findUniqueOrThrow({ where: { id }, select: { readyNoticeAt: true } })).readyNoticeAt;
 async function setConfig(extra: Record<string, unknown>) {
   const value = { modelId: "eleven_v4", voices: [{ id: "voiceA", name: "А" }], autoGenerate: true, ...extra };
@@ -87,19 +92,26 @@ beforeAll(async () => {
   otherId = await createTestAgent(`Другой-тест ${runId}`);
   await prisma.agent.update({ where: { id: agentId }, data: { telegramChatId: String(agentChat) } });
   await prisma.agent.update({ where: { id: otherId }, data: { telegramChatId: String(otherChat) } });
+  // Озвучка в тесте никуда не отправляется и ElevenLabs не трогает.
+  process.env.CRM_NARRATION_EXECUTION_MODE = "PREVIEW";
   const saved = await prisma.settings.upsert({ where: { id: "singleton" }, create: { id: "singleton" }, update: {}, select: { propertyNarrationConfig: true, aiAssistantEnabled: true } });
   configBefore = saved.propertyNarrationConfig ?? null;
   assistantBefore = saved.aiAssistantEnabled;
   await prisma.settings.update({ where: { id: "singleton" }, data: { aiAssistantEnabled: true } });
+  // Обход читает всю базу (по 20 строк): чужие недавно одобренные версии закрываем, чтобы они не вытесняли наши.
+  await prisma.propertyNarrationVersion.updateMany({ where: { readyNoticeAt: null, approvedAt: { not: null } }, data: { readyNoticeAt: new Date() } });
 });
 beforeEach(async () => {
   vi.clearAllMocks();
   tg.route.current = { kind: "NONE", code: "NO_CLIP" };
   await setConfig({});
+  await prisma.agent.updateMany({ where: { id: { in: [agentId, otherId] } }, data: { pushMuted: [] } });
   await prisma.propertyNarrationVersion.updateMany({ where: { propertyId: { in: propertyIds }, readyNoticeAt: null }, data: { readyNoticeAt: new Date() } });
 });
 afterAll(async () => {
+  process.env.CRM_NARRATION_EXECUTION_MODE = modeBefore;
   await prisma.settings.update({ where: { id: "singleton" }, data: { propertyNarrationConfig: (configBefore ?? {}) as object, aiAssistantEnabled: assistantBefore } }).catch(() => {});
+  await prisma.staffNotice.deleteMany({ where: { agentId: { in: [agentId, otherId] } } });
   await prisma.assistantAction.deleteMany({ where: { agentId: { in: [agentId, otherId] } } });
   await prisma.telegramCallbackSeen.deleteMany({ where: { id: { startsWith: "cb-" } } });
   await prisma.propertyNarrationVersion.deleteMany({ where: { propertyId: { in: propertyIds } } });
@@ -109,55 +121,97 @@ afterAll(async () => {
 });
 
 describe("A: одно сообщение «готова», повтор крона молчит", () => {
-  it("самоодобренная версия: короткое сообщение без кнопок, второй обход ничего не шлёт, отметка стоит", async () => {
+  it("версия, одобренная от имени просившего: короткое сообщение без кнопки «Перемонтаж», второй обход ничего не шлёт, отметка стоит", async () => {
     const p = await seedProperty();
     const v = await seedVersion(p.id);
     expect((await flow()).readyNoticed).toBeGreaterThanOrEqual(1);
-    const sent = toAgent(tg.sendMessage);
+    const sent = htmlTo(agentChat);
     expect(sent).toHaveLength(1);
-    expect(String(sent[0]![1])).toMatch(/Озвучка объекта ОБ-\d+ готова\.$/);
-    expect(toAgent(tg.sendMessageWithButtons)).toHaveLength(0);
+    expect(sent[0]!.text).toMatch(/^🎙 Озвучка объекта ОБ-\d+ готова\./);
+    expect(remakeButtons(sent[0]!)).toHaveLength(0);
+    // Единая дверь: под сообщением «🔕 Не присылать такое».
+    expect(JSON.stringify(sent[0]!.rows)).toContain("nm:task");
     expect(await noticeOf(v.id)).not.toBeNull();
     await flow(); await flow();
-    expect(toAgent(tg.sendMessage)).toHaveLength(1);
+    expect(htmlTo(agentChat)).toHaveLength(1);
   });
 
-  it("одобрено от имени просившего (approveAsId): сообщение уходит ему, а не владельцу объекта", async () => {
+  it("письмо уходит просившему, а не владельцу объекта", async () => {
+    const p = await seedProperty();
+    await seedVersion(p.id, { approveAsId: otherId, approvedById: otherId });
+    await flow();
+    expect(htmlTo(otherChat)).toHaveLength(1);
+    expect(htmlTo(agentChat)).toHaveLength(0);
+  });
+
+  it("самоодобрение без просившего (одобрил прошлый, approvalNotifiedAt = approvedAt) и укороченная версия: сообщения нет, отметка закрывает строку", async () => {
     const p = await seedProperty();
     const at = new Date();
-    await seedVersion(p.id, { approveAsId: otherId, approvedById: otherId, approvalNotifiedAt: null, approvedAt: at });
+    const auto = await seedVersion(p.id, { approveAsId: null, approvedById: otherId, approvalNotifiedAt: at, approvedAt: at });
+    const p2 = await seedProperty();
+    const first = await seedVersion(p2.id, { approveAsId: null, approvedById: otherId, approvedAt: null, status: "READY" });
+    const short = await seedVersion(p2.id, { revision: 2, shortenedFromId: first.id });
     await flow();
-    expect(tg.sendMessage.mock.calls.filter((c) => c[0] === String(otherChat))).toHaveLength(1);
-    expect(toAgent(tg.sendMessage)).toHaveLength(0);
+    expect(htmlTo(agentChat)).toHaveLength(0);
+    expect(htmlTo(otherChat)).toHaveLength(0);
+    expect(await noticeOf(auto.id)).not.toBeNull();
+    expect(await noticeOf(short.id)).not.toBeNull();
+  });
+
+  it("просил один, но одобрил другой (руководитель): сообщения нет", async () => {
+    const p = await seedProperty();
+    const v = await seedVersion(p.id, { approveAsId: agentId, approvedById: otherId });
+    await flow();
+    expect(htmlTo(agentChat)).toHaveLength(0);
+    expect(htmlTo(otherChat)).toHaveLength(0);
+    expect(await noticeOf(v.id)).not.toBeNull();
+  });
+
+  it("отключил такие сообщения («task»): молчит", async () => {
+    const p = await seedProperty();
+    await prisma.agent.update({ where: { id: agentId }, data: { pushMuted: ["task"] } });
+    await seedVersion(p.id);
+    await flow();
+    expect(htmlTo(agentChat)).toHaveLength(0);
   });
 });
 
-describe("B: старая цена на картинке — строка и одна кнопка", () => {
-  it("PICTURE_OLD_PRICE: пояснение и кнопка «Перемонтаж» с callback nrm:<версия>; обычного сообщения нет", async () => {
+describe("B: что с роликом — словами; старая цена на картинке — ещё и одна кнопка", () => {
+  it("PICTURE_OLD_PRICE: пояснение из прогноза и ровно одна кнопка «Перемонтаж» с callback nrm:<версия>", async () => {
     tg.route.current = { kind: "NONE", code: "PICTURE_OLD_PRICE" };
     const p = await seedProperty();
     const v = await seedVersion(p.id);
     await flow();
-    const sent = toAgent(tg.sendMessageWithButtons);
+    const sent = htmlTo(agentChat);
     expect(sent).toHaveLength(1);
-    expect(String(sent[0]![1])).toContain("готова");
-    expect(String(sent[0]![1])).toContain("На картинке ролика старая цена");
-    const buttons = sent[0]![2] as { text: string; callback_data: string }[][];
-    expect(buttons.flat()).toHaveLength(1);
-    expect(buttons[0]![0]!.callback_data).toBe(`nrm:${v.id}`);
-    expect(buttons[0]![0]!.text).toContain("Перемонтаж");
-    expect(toAgent(tg.sendMessage)).toHaveLength(0);
+    expect(sent[0]!.text).toContain("готова");
+    expect(sent[0]!.text).toContain("на картинке ролика набрана цена");
+    const buttons = remakeButtons(sent[0]!) as { text: string; callback_data: string }[];
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0]!.callback_data).toBe(`nrm:${v.id}`);
+    expect(buttons[0]!.text).toContain("Перемонтаж");
     await flow();
-    expect(toAgent(tg.sendMessageWithButtons)).toHaveLength(1);
+    expect(htmlTo(agentChat)).toHaveLength(1);
   });
 
-  it("другая причина (ролик в монтаже, музыка выключена): ни строки, ни кнопки", async () => {
+  it("другая причина (ролик у монтажёра): слова прогноза есть, кнопки нет", async () => {
     tg.route.current = { kind: "NONE", code: "IN_MONTAGE" };
     const p = await seedProperty();
     await seedVersion(p.id);
     await flow();
-    expect(toAgent(tg.sendMessageWithButtons)).toHaveLength(0);
-    expect(String(toAgent(tg.sendMessage)[0]![1])).not.toContain("старая цена");
+    const sent = htmlTo(agentChat);
+    expect(sent[0]!.text).toContain("монтажёра");
+    expect(remakeButtons(sent[0]!)).toHaveLength(0);
+  });
+
+  it("ролик без голоса CRM (MUSIC, voiceless): честно, что ролик пока прежний и что нажать", async () => {
+    tg.route.current = { kind: "MUSIC", voiceless: true } as never;
+    const p = await seedProperty();
+    await seedVersion(p.id);
+    await flow();
+    const sent = htmlTo(agentChat);
+    expect(sent[0]!.text).toContain("одобрите озвучку");
+    expect(remakeButtons(sent[0]!)).toHaveLength(0);
   });
 });
 
@@ -191,41 +245,46 @@ describe("C: кнопка «Перемонтаж» заводит карточк
   });
 });
 
-describe("D: рубильник и человек, нажавший «Одобрить» сам", () => {
+describe("D: рубильник, ручное одобрение, окно, сбой отправки", () => {
   it("readyNotice выключен: молчит и отметку не ставит; включили обратно — сообщение уходит", async () => {
     const p = await seedProperty();
     const v = await seedVersion(p.id);
     await setConfig({ readyNotice: false });
     await flow();
-    expect(toAgent(tg.sendMessage)).toHaveLength(0);
+    expect(htmlTo(agentChat)).toHaveLength(0);
     expect(await noticeOf(v.id)).toBeNull();
     await setConfig({ readyNotice: true });
     await flow();
-    expect(toAgent(tg.sendMessage)).toHaveLength(1);
+    expect(htmlTo(agentChat)).toHaveLength(1);
   });
 
-  it("человек одобрил сам (releaseAskedAt, одобрение не самоодобрение): сообщения нет, отметка снимает строку с обхода", async () => {
+  it("одобрено от имени просившего, но он сам нажал «Одобрить» (releaseAskedAt): второго сообщения нет, отметка закрывает строку", async () => {
     const p = await seedProperty();
-    const v = await seedVersion(p.id, { approvalNotifiedAt: new Date(Date.now() - 3_600_000), releaseAskedAt: new Date() });
+    const v = await seedVersion(p.id, { releaseAskedAt: new Date() });
     await flow();
-    expect(toAgent(tg.sendMessage)).toHaveLength(0);
-    expect(toAgent(tg.sendMessageWithButtons)).toHaveLength(0);
-    expect(await noticeOf(v.id)).not.toBeNull();
-  });
-
-  it("одобрено от имени просившего, но он сам нажал «Одобрить» (releaseAskedAt): второго сообщения нет", async () => {
-    const p = await seedProperty();
-    const v = await seedVersion(p.id, { approveAsId: agentId, approvedById: agentId, approvalNotifiedAt: null, releaseAskedAt: new Date() });
-    await flow();
-    expect(toAgent(tg.sendMessage)).toHaveLength(0);
+    expect(htmlTo(agentChat)).toHaveLength(0);
     expect(await noticeOf(v.id)).not.toBeNull();
   });
 
   it("версия старше суток не будит сообщением", async () => {
     const p = await seedProperty();
-    const old = new Date(Date.now() - 2 * 86_400_000);
-    await seedVersion(p.id, { approvedAt: old, approvalNotifiedAt: old });
+    await seedVersion(p.id, { approvedAt: new Date(Date.now() - 2 * 86_400_000) });
     await flow();
-    expect(toAgent(tg.sendMessage)).toHaveLength(0);
+    expect(htmlTo(agentChat)).toHaveLength(0);
+  });
+
+  it("сбой отправки сразу после одобрения: отметка снимается, следующий обход повторяет; сбой спустя минуты (бот заблокирован) — отметка остаётся, часами не долбим", async () => {
+    const fresh = await seedVersion((await seedProperty()).id);
+    const stale = await seedVersion((await seedProperty()).id, { approvedAt: new Date(Date.now() - 11 * 60_000) });
+    tg.sendHtmlMessage.mockRejectedValue(new Error("403 Forbidden: bot was blocked by the user"));
+    try { await flow(); } finally { tg.sendHtmlMessage.mockImplementation(async () => ({ message_id: 4 })); }
+    expect(await noticeOf(fresh.id)).toBeNull();
+    expect(await noticeOf(stale.id)).not.toBeNull();
+    tg.sendHtmlMessage.mockClear();
+    await flow();
+    expect(htmlTo(agentChat)).toHaveLength(1);
+    expect(await noticeOf(fresh.id)).not.toBeNull();
+    await flow();
+    expect(htmlTo(agentChat)).toHaveLength(1);
   });
 });

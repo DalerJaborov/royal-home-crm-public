@@ -6,5 +6,5 @@
 /** Кнопка «Перемонтаж» под сообщением: `nrm:<версия>` (4 + 36 байт, предел callback_data Telegram — 64). */
 export const NARRATION_REMAKE_CALLBACK = /^nrm:([\da-f-]{36})$/u;
 
-/** Кому сказать «готова»: от чьего имени одобрено или чьё прошлое одобрение применила CRM. */
-export const narrationRequesterId = (v: { approveAsId: string | null; approvedById: string | null }) => v.approveAsId ?? v.approvedById;
+/** Кому сказать «готова»: только тому, от чьего имени голос одобрен (он и просил); больше никому. */
+export const narrationRequesterId = (v: { approveAsId: string | null; approvedById?: string | null }) => v.approveAsId;

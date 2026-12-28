@@ -115900,21 +115900,6 @@
       },
       {
        "k": "if",
-       "t": "options.noticeReady && narrationReadyNotice(config)",
-       "a": [],
-       "c": [
-        {
-         "k": "do",
-         "t": "report.readyNoticed = await noticeApprovedNarrations(options.noticeReady, now);",
-         "a": [
-          "дословно из кода"
-         ],
-         "c": []
-        }
-       ]
-      },
-      {
-       "k": "if",
        "t": "options.remindApprovals",
        "a": [],
        "c": [
@@ -115944,6 +115929,30 @@
         "зовёт remixFromMasters()"
        ],
        "c": []
+      },
+      {
+       "k": "if",
+       "t": "options.noticeReady && narrationReadyNotice(config)",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "report.readyNoticed = await noticeApprovedNarrations(noticer, now).catch((err)",
+         "a": [
+          "запись в журнал ошибок"
+         ],
+         "c": [
+          {
+           "k": "do",
+           "t": "void logSystemError(\"telegram\", `Озвучка: «готова» тому, кто просил, не отправлена: ${err instanceof Error ? …",
+           "a": [
+            "запись в журнал ошибок"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ]
       }
      ],
      "from": "runNarrationAutoFlow() — apps/api/src/lib/narrationAutoFlow.ts"

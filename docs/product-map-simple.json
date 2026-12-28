@@ -78826,13 +78826,6 @@
        "c": []
       },
       {
-       "t": "если options.noticeReady && narrationReadyNotice(config)",
-       "k": "if",
-       "a": [],
-       "c": [],
-       "raw": "options.noticeReady && narrationReadyNotice(config)"
-      },
-      {
        "t": "если есть remind approvals",
        "k": "if",
        "a": [],
@@ -78851,6 +78844,27 @@
          ]
         }
        ]
+      },
+      {
+       "t": "если options.noticeReady && narrationReadyNotice(config)",
+       "k": "if",
+       "a": [],
+       "c": [
+        {
+         "t": "запись в журнал ошибок",
+         "k": "do",
+         "a": [],
+         "c": [
+          {
+           "t": "запись в журнал ошибок",
+           "k": "do",
+           "a": [],
+           "c": []
+          }
+         ]
+        }
+       ],
+       "raw": "options.noticeReady && narrationReadyNotice(config)"
       }
      ]
     }

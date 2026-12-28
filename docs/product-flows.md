@@ -25731,9 +25731,6 @@
   - если options.notifyAgent
     - report.notified = await notifyReadyNarrations(options.notifyAgent);
       · дословно из кода
-  - если options.noticeReady && narrationReadyNotice(config)
-    - report.readyNoticed = await noticeApprovedNarrations(options.noticeReady, now);
-      · дословно из кода
   - если options.remindApprovals
     - report.reminded = await options.remindApprovals(now).catch((err)
       · запись в журнал ошибок
@@ -25741,6 +25738,11 @@
         · запись в журнал ошибок
   - report.remixed = await remixFromMasters();
     · зовёт remixFromMasters()
+  - если options.noticeReady && narrationReadyNotice(config)
+    - report.readyNoticed = await noticeApprovedNarrations(noticer, now).catch((err)
+      · запись в журнал ошибок
+      - void logSystemError("telegram", `Озвучка: «готова» тому, кто просил, не отправлена: ${err instanceof Error ? …
+        · запись в журнал ошибок
 
 ### narration-preview-due — * * * * *
 

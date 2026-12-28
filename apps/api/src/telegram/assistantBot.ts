@@ -2887,7 +2887,7 @@ async function handleNarrationRemakeCallback(query: TelegramCallbackQuery): Prom
     const version = await prisma.propertyNarrationVersion.findUnique({ where: { id: match[1]! }, select: { id: true, propertyId: true, approveAsId: true, approvedById: true, property: { select: { shortId: true } } } });
     if (!clicker || !version) { await say("Кнопка устарела", "Тугма кӯҳна шуд"); return true; }
     if (clicker.id !== narrationRequesterId(version)) { await say("Это сообщение не вам", "Ин паём барои шумо нест"); return true; }
-    if (!(await isAiAssistantEnabled())) { await answerCallbackQuery(query.id, DISABLED_TEXT); return true; }
+    if (!(await isAiAssistantEnabled())) { await say(DISABLED_TEXT, "Шабнам ҳоло дар танзимоти CRM хомӯш аст."); return true; }
     const access = await loadAgentAccess(clicker.id);
     if (!access?.isActive || isReadOnlyRole(access.role)) { await say("Нет прав на это действие", "Барои ин амал ҳуқуқ нест"); return true; }
     const route = await narrationClipRoute(version.propertyId);
@@ -2898,13 +2898,14 @@ async function handleNarrationRemakeCallback(query: TelegramCallbackQuery): Prom
       comment: "Цена в карточке изменилась, на картинке ролика старая цена. Озвучка с новой ценой уже готова: поменяйте цену на картинке.",
     });
     await say("Готовлю карточку", "Корт омода мешавад");
-    // Кнопка снимается: второго нажатия нет, карточка подтверждения ниже.
-    if (query.message?.message_id) await editMessageText(chatId, query.message.message_id, query.message.text ?? "", null).catch(() => {});
+    // Кнопка снимается только когда карточка подтверждения правда ушла: иначе ожидающее действие осталось бы без кнопки и без карточки.
     await sendTurnResult(chatId, { reply: "", pending: [pending], done: [] }, { agentId: clicker.id, authorName: clicker.fullName, scope: "private" });
+    if (query.message?.message_id) await editMessageText(chatId, query.message.message_id, query.message.text ?? "", null).catch(() => {});
   } catch (err) {
-    if (err instanceof AssistantActionError) { await answerCallbackQuery(query.id, err.message.slice(0, 180)); return true; }
+    // Ответ на нажатие — на языке сотрудника, без сырых ссылок Markdown из текста отказа.
+    if (err instanceof AssistantActionError) { await say(err.message.replace(/\[([^\]]*)\]\([^)]*\)/gu, "$1").slice(0, 180), "Ҳоло нашуд. Корти объектро дар CRM кушоед.").catch(() => {}); return true; }
     void logSystemError("telegram", `Кнопка «Перемонтаж» под «озвучка готова»: ${describeError(err)}`, { dedupKey: "narration-remake-button" });
-    await answerCallbackQuery(query.id, "Не получилось, попробуйте ещё раз").catch(() => {});
+    await say("Не получилось, попробуйте ещё раз", "Нашуд, боз кӯшиш кунед").catch(() => {});
   }
   return true;
 }
