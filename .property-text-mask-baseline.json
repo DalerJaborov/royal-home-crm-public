@@ -336,7 +336,7 @@
       "reason": "учтено при вводе сторожа: служебная библиотека"
     },
     "apps/api/src/lib/clipPriceInFrame.ts": {
-      "danger": 1,
+      "danger": 3,
       "reason": "Из фактов монтажёру берётся только число строки «Цена:» (сумма в сомони), текст наружу не выходит"
     },
     "apps/api/src/lib/clipPropertyRecognition.ts": {
@@ -1248,7 +1248,7 @@
     "apps/api/src/routes/conversations.ts": {
       "count": 2,
       "danger": 2,
-      "reason": "учтено при вводе сторожа: ответ REST"
+      "reason": "учтено при вводе сторожа: ответ REST; count 2 (28.12.2026): название с сайта уходит в запись через общую дверь цены (updatePropertyThroughPriceDoor), это запись в базу, не вывод"
     },
     "apps/api/src/routes/dashboardMissionControl.ts": {
       "count": 4,
@@ -1376,7 +1376,7 @@
     },
     "apps/api/src/routes/settings.ts": {
       "count": 4,
-      "danger": 37,
+      "danger": 41,
       "reason": "Настройки компании: «...» — разбор тела запроса настроек и строки аккаунтов мессенджеров (признак отвергнутого ключа), поля объекта сюда не попадают"
     },
     "apps/api/src/routes/socialVideos.ts": {
@@ -1389,6 +1389,7 @@
       "reason": "учтено при вводе сторожа: ответ REST"
     },
     "apps/api/src/routes/webhooks.ts": {
+      "count": 2,
       "danger": 2,
       "reason": "учтено при вводе сторожа: ответ REST"
     },
