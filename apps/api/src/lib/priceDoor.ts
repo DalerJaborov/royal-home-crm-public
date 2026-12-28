@@ -31,7 +31,8 @@ export async function updatePropertyThroughPriceDoor(
   propertyId: string,
   data: Prisma.PropertyUncheckedUpdateInput,
   context: string,
-  options: { actorId?: string | null; resyncSite?: boolean } = {},
+  /** historySource — откуда цена, для истории цен: SITE — правка на сайте (тогда история пишется и без сотрудника). */
+  options: { actorId?: string | null; resyncSite?: boolean; historySource?: "SITE" } = {},
 ): Promise<PriceDoorWrite> {
   await tx.$queryRaw`SELECT id FROM "Property" WHERE id = ${propertyId} FOR UPDATE`;
   const before = await tx.property.findUniqueOrThrow({ where: { id: propertyId } });
@@ -39,8 +40,9 @@ export async function updatePropertyThroughPriceDoor(
   const priceMoves = changedFields.includes("price") || changedFields.includes("currency");
   const after = await tx.property.update({ where: { id: propertyId }, data: priceMoves ? { ...data, version: { increment: 1 } } : data });
   if (!priceMoves) return { before, after, changedFields, delivery: null };
-  if (options.actorId) {
-    await tx.priceChange.create({ data: { propertyId, oldPrice: before.price, oldCurrency: before.currency, newPrice: after.price, newCurrency: after.currency, changedById: options.actorId } });
+  if (options.actorId || options.historySource) {
+    await tx.priceChange.create({ data: { propertyId, oldPrice: before.price, oldCurrency: before.currency, newPrice: after.price, newCurrency: after.currency,
+      changedById: options.actorId ?? null, source: options.historySource ?? null } });
   }
   const delivery = await stagePropertyPriceDelivery(tx, before, after, changedFields, context, { resyncSite: options.resyncSite });
   return { before, after, changedFields, delivery };

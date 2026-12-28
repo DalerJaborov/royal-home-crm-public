@@ -38,7 +38,7 @@ export async function handOverHolderToCurrentMontajer(
 ): Promise<boolean> {
   const holder = await prisma.property.findFirst({
     where: { ...EDITOR_HOLDER_WHERE, videoHandoffDeliveredAt: { not: null } },
-    select: { id: true, shortId: true, videoHandoffDispatchStartedAt: true },
+    select: { id: true, shortId: true, videoHandoffDispatchStartedAt: true, videoHandoffTextTaskToId: true },
   });
   if (!holder) return false;
   // Живая отправка идёт прямо сейчас (её отметку гасит сама отправка) — не мешаем.
@@ -48,17 +48,8 @@ export async function handOverHolderToCurrentMontajer(
   ) {
     return false;
   }
-  const foreign = await prisma.propertyVideo.findFirst({
-    where: {
-      propertyId: holder.id,
-      montajerDeliveredAt: { not: null },
-      montajerDeliveredToId: { not: null },
-      NOT: { montajerDeliveredToId: currentMontajerAgentId },
-    },
-    select: { montajerDeliveredToId: true },
-  });
-  if (!foreign?.montajerDeliveredToId) return false;
-  const previousMontajerAgentId = foreign.montajerDeliveredToId;
+  const previousMontajerAgentId = await previousMontajerOf(holder, currentMontajerAgentId);
+  if (!previousMontajerAgentId) return false;
 
   void logSystemError(
     "video-handoff",
@@ -76,6 +67,30 @@ export async function handOverHolderToCurrentMontajer(
   }
   if (delivered) await tellPreviousMontajerHandedOver(previousMontajerAgentId, holder.shortId);
   return delivered;
+}
+
+/**
+ * Держатель места у ДРУГОГО монтажёра, не у текущего: id прежнего или null. Признак — отметка «файл у монтажёра» по
+ * роликам, а у перемонтажа БЕЗ ФАЙЛОВ (цена на картинке, ревью #678) роликов на сервере нет — там отметка на самом
+ * объекте, кому ушло задание текстом (`videoHandoffTextTaskToId`, пишет lib/videoHandoff.ts при доставке).
+ */
+export async function previousMontajerOf(
+  holder: { id: string; videoHandoffTextTaskToId: string | null },
+  currentMontajerAgentId: string
+): Promise<string | null> {
+  const foreign = await prisma.propertyVideo.findFirst({
+    where: {
+      propertyId: holder.id,
+      montajerDeliveredAt: { not: null },
+      montajerDeliveredToId: { not: null },
+      NOT: { montajerDeliveredToId: currentMontajerAgentId },
+    },
+    select: { montajerDeliveredToId: true },
+  });
+  if (foreign?.montajerDeliveredToId) return foreign.montajerDeliveredToId;
+  if (holder.videoHandoffTextTaskToId && holder.videoHandoffTextTaskToId !== currentMontajerAgentId
+    && (await prisma.propertyVideo.count({ where: { propertyId: holder.id } })) === 0) return holder.videoHandoffTextTaskToId;
+  return null;
 }
 
 /**

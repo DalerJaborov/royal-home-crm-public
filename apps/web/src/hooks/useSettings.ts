@@ -199,6 +199,7 @@ export interface Settings extends SellerAutomationSwitches, SecurityAutomationSw
   priceChangeCoverRefreshEnabled: boolean;
   priceChangeCheckEnabled: boolean;
   priceChangeAutoRemakeEnabled: boolean;
+  priceChangeAutoRemakeDailyLimit: number;
   /** «Соедините с оператором»: очередь звонков и push агентам. */
   botCanRequestCallback: boolean;
   /** Дежурный оператор обратных звонков; null — авто-соединения нет. */

@@ -1437,8 +1437,9 @@ model VideoRemakeRequest {
   /// для остальных причин.
   comment       String?
   /// Кто нажал «Вернуть монтажёру».
-  requestedById String
-  requestedBy   Agent    @relation("VideoRemakeRequestAuthor", fields: [requestedById], references: [id], onDelete: Cascade)
+  /// null — вернула сама CRM (цена на картинке после смены цены, 28.12.2026), а не сотрудник.
+  requestedById String?
+  requestedBy   Agent?   @relation("VideoRemakeRequestAuthor", fields: [requestedById], references: [id], onDelete: Cascade)
   /// ФАКТИЧЕСКИЙ текст, посчитанный на момент возврата тем же buildMontajerMessageText,
   /// что и реальная отправка, — не вторая копия сборки (владелец 20.09.2026: «я хочу
   /// видеть, что отправляется монтажёру»). GET /:id/montajer-preview зовёт ту же функцию
@@ -2451,14 +2452,22 @@ model Property {
   /// Цена в сомони, нарисованная на обложке (28.12.2026, правило владельца «цена — и в описании, и в обложке, и в
   /// озвучке»). Сторож lib/priceChangeFollowUp.ts сверяет её с карточкой; null — обложку ставили руками или до этой даты.
   socialCoverPriceTjs            Int?
+  /// Цена карточки, по которой нарисована обложка, в валюте объекта («95000 USD»): у долларовых объектов сомони на
+  /// обложке посчитаны по курсу дня рисования, и сверка в сомони краснела бы от каждого сдвига курса (ревью #678).
+  socialCoverPriceSource         String?
   /// ЦЕНА НА КАРТИНКЕ ГОТОВОГО РОЛИКА — ПО САМОМУ РОЛИКУ, А НЕ ПО ЗАДАНИЮ МОНТАЖЁРУ (28.12.2026, №184: в задании была
   /// строка «Цена:», а на картинке цены нет). Кадры ролика смотрит модель (lib/clipFramePrice.ts). `clipFramePriceFor` —
   /// путь ролика (videoHandoffFinalPath), к которому относится ответ: новый ролик — новая проверка.
   clipFramePriceFor              String?
-  /// NONE — цены на картинке нет; PRICE — есть (`clipFramePriceTjs` — сумма в сомони, null — не прочиталась).
+  /// NONE — цены на картинке нет; PRICE — есть (`clipFramePriceAmount` — сумма в валюте `clipFramePriceCurrency`
+  /// TJS|USD, как она набрана на картинке; null — не прочиталась).
   clipFramePriceStatus           String?
-  clipFramePriceTjs              Int?
+  clipFramePriceAmount           Int?
+  clipFramePriceCurrency         String?
   clipFramePriceCheckedAt        DateTime?
+  /// Кому ушло задание перемонтажа БЕЗ ФАЙЛОВ (цена на картинке, 28.12.2026): при смене монтажёра его получает новый
+  /// (lib/montajerHandover.ts), отметки «файл у монтажёра» по роликам здесь нет — исходников на сервере нет.
+  videoHandoffTextTaskToId       String?
   /// Подпись под Reels — сгенерирована по шаблону (lib/reelsCaptionTemplate.ts,
   /// решение владельца 04.08.2026: шаблоны вместо ИИ, дешевле и мгновенно) сразу
   /// при создании объекта, монтажёр может перегенерировать другим случайным
@@ -3764,8 +3773,10 @@ model PriceChange {
   oldCurrency Currency @default(TJS)
   newPrice    Decimal
   newCurrency Currency @default(TJS)
-  changedById String
-  changedBy   Agent    @relation(fields: [changedById], references: [id])
+  /// null — цену поменял не сотрудник: `source` говорит, откуда (SITE — правка на сайте, 28.12.2026).
+  changedById String?
+  changedBy   Agent?   @relation(fields: [changedById], references: [id])
+  source      String?
   createdAt   DateTime @default(now())
 
   @@index([propertyId])
@@ -7327,6 +7338,9 @@ model Settings {
   /// Цена набрана на картинке ролика, а в карточке другая — сразу отправить ролик монтажёру на перемонтаж (28.12.2026,
   /// владелец: «если цена в самом видео есть — просто отправляй самому монтажёру»). Выключено — только уведомление.
   priceChangeAutoRemakeEnabled      Boolean   @default(true)
+  /// Сколько роликов в сутки (по Душанбе) CRM сама отправляет на перемонтаж из-за старой цены на картинке. Больше —
+  /// не шлёт, а одним сообщением зовёт руководство (ревью #678: защита от лавины перемонтажей).
+  priceChangeAutoRemakeDailyLimit   Int       @default(5)
   /// Рубильник OpenAI целиком (14.11.2026, владелец: «Опен ии полностью выключи»).
   /// false — никаких вызовов api.openai.com, обложки только шаблоном, без тревог об оплате OpenAI.
   openaiEnabled                     Boolean   @default(false)

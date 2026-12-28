@@ -67,6 +67,7 @@ import { crmPublicBase } from "./crmPublicUrl.js";
 import { signVideoDownloadToken } from "../auth/jwt.js";
 import { sendPushToAgent, sendPushToAgents } from "../push.js";
 import { enqueueBackgroundJob } from "../jobs/enqueue.js";
+import { queueFrameCheckOnReceive } from "./clipFramePrice.js";
 import {
   TIKTOK_PUBLISH_RETRY_JOB_TYPE,
   TIKTOK_PUBLISH_RETRY_MAX_ATTEMPTS,
@@ -1066,16 +1067,25 @@ export async function buildMontajerDelivery(propertyId: string): Promise<Montaje
   const [property, videos] = await Promise.all([
     prisma.property.findUnique({
       where: { id: propertyId },
-      select: { id: true, shortId: true, videoHandoffRemakeReason: true, videoHandoffRemakeComment: true },
+      select: { id: true, shortId: true, videoHandoffRemakeReason: true, videoHandoffRemakeComment: true,
+        videoHandoffRoundRemakeReason: true, videoHandoffRoundRemakeComment: true },
     }),
     prisma.propertyVideo.findMany({ where: { propertyId }, orderBy: SOURCE_VIDEO_ORDER }),
   ]);
   if (!property) return null;
   // Причина/комментарий перемонтажа — с самого объекта (queueVideoHandoff их
   // туда и положил, см. там же почему в памяти их не пронести через очередь).
+  // ПЕРЕМОНТАЖ БЕЗ ФАЙЛОВ (ревью #678): захват отправки гасит videoHandoffRemake*, и досылка сторожем, «Прислать
+  // заново» и передача новому монтажёру собирали посылку без причины — «нет сырого видео», попытки росли, очередь
+  // вставала. Для такой причины она берётся и из причины ЗАХОДА (videoHandoffRoundRemake*, гасит её только новая
+  // постановка в очередь). Обычный перемонтаж с файлами досылается, как раньше, без неё.
+  const roundWithoutSources = !property.videoHandoffRemakeReason && property.videoHandoffRoundRemakeReason
+    && VIDEO_REMAKE_REASONS_WITHOUT_SOURCES.includes(property.videoHandoffRoundRemakeReason as VideoRemakeReason);
   const remake: RemakeMessageContext | null = property.videoHandoffRemakeReason
     ? { reason: property.videoHandoffRemakeReason as VideoRemakeReason, comment: property.videoHandoffRemakeComment }
-    : null;
+    : roundWithoutSources
+      ? { reason: property.videoHandoffRoundRemakeReason as VideoRemakeReason, comment: property.videoHandoffRoundRemakeComment }
+      : null;
   // ОДНА функция для реальной сборки и для превью (buildMontajerMessageText) —
   // см. её docstring. headText — то, что реально идёт первым сообщением.
   const texts = await currentMontajerTexts();
@@ -1295,7 +1305,9 @@ async function dispatchToEditorOutcome(
 /**
  * ЗАДАНИЕ ПЕРЕМОНТАЖА БЕЗ ФАЙЛОВ (28.12.2026). Тот же захват места и та же отметка доставки, что у обычной отправки,
  * только вместо исходников одно сообщение: причина, новая цена и «исходники — в прошлой передаче в этом чате».
- * Нет Telegram — не доставлено, сторож повторит (как у обычной отправки).
+ * Нет Telegram — не доставлено, сторож повторит (как у обычной отправки). Кому ушло — `videoHandoffTextTaskToId`:
+ * по нему смена монтажёра передаёт задание новому (lib/montajerHandover.ts). Кнопки очереди — только при включённом
+ * рубильнике montajerQueueControlEnabled, как у обычной отправки.
  */
 async function dispatchRemakeWithoutSources(
   delivery: MontajerDelivery,
@@ -1311,15 +1323,25 @@ async function dispatchRemakeWithoutSources(
       ...(remake ? { videoHandoffRoundRemakeReason: remake.reason, videoHandoffRoundRemakeComment: remake.comment ?? null } : {}),
       videoHandoffDeliveredAt: null, videoHandoffDispatchAttempts: { increment: 1 }, videoHandoffDispatchStartedAt: startedAt },
   });
-  if (claimed.count !== 1) return "busy";
+  if (claimed.count !== 1) {
+    // Как у обычной отправки: «busy» — только когда идёт чужая живая отправка; сняли с монтажа — не доставлено.
+    const holderBusy = await prisma.property.findFirst({
+      where: { id: property.id, ...EDITOR_HOLDER_WHERE, videoHandoffDispatchStartedAt: { not: null } }, select: { id: true } });
+    return holderBusy ? "busy" : "failed";
+  }
   try {
     if (!montajer?.telegramChatId) {
       void recordMontajerMessage(property.id, "REMAKE", `${headText}\n\nне отправлено: нет Telegram`);
       void logSystemError("video-handoff", `Объект №${property.shortId}: монтажёр не привязал Telegram — задание перемонтажа не отправлено`);
       return "failed";
     }
-    await sendToMontajer(montajer.telegramChatId, headText, { copy: true, propertyShortId: property.shortId, replyMarkup: holderTaskButtons(property.shortId) });
-    await prisma.property.updateMany({ where: { id: property.id, videoHandoffStatus: "SENT_TO_EDITOR" }, data: { videoHandoffDeliveredAt: new Date(), videoHandoffDispatchAttempts: 0 } });
+    const controls = await prisma.settings
+      .findUnique({ where: { id: "singleton" }, select: { montajerQueueControlEnabled: true } })
+      .then((s) => s?.montajerQueueControlEnabled !== false)
+      .catch(() => false);
+    await sendToMontajer(montajer.telegramChatId, headText, { copy: true, propertyShortId: property.shortId, ...(controls ? { replyMarkup: holderTaskButtons(property.shortId) } : {}) });
+    await prisma.property.updateMany({ where: { id: property.id, videoHandoffStatus: "SENT_TO_EDITOR" },
+      data: { videoHandoffDeliveredAt: new Date(), videoHandoffDispatchAttempts: 0, videoHandoffTextTaskToId: montajer.id } });
     void recordMontajerMessage(property.id, "REMAKE", headText);
     return "delivered";
   } catch (err) {
@@ -2423,6 +2445,9 @@ async function finishReceivingVideo(
   }
   const oldVideoLeftIn = accepted.oldVideoLeftIn.length > 0 ? accepted.oldVideoLeftIn : undefined;
   requestPultSnapshot(); // пульт: ролик принят, ждёт проверки
+  // Цена на картинке нового ролика (ревью #678): перемонтаж «цена на картинке» или цена менялась, пока ролик был у
+  // монтажёра — кадры посмотрит задание (lib/clipFramePrice.ts), старая цена снова уйдёт на перемонтаж или в итог.
+  void queueFrameCheckOnReceive(property);
 
   // Пересылка после ошибки (reopenForResend) оставляет на диске файл от
   // прошлой неудачной попытки — новый принят успешно, старый больше не

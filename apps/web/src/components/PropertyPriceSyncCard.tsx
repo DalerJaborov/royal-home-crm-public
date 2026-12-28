@@ -1,6 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
-import { useCan } from "../lib/permissions";
 import { Card } from "./rh2/Card";
 import { NARRATION_ANCHOR } from "./PropertyNarrationManager";
 
@@ -15,6 +14,9 @@ interface PriceSyncReport {
   priceTjs: number | null;
   voicePreparing: boolean;
   issues: PriceSyncIssue[];
+  /** Кнопки — только тем, кому сервер их разрешит (иначе 403 после нажатия). */
+  canRemake?: boolean;
+  canRedrawCover?: boolean;
 }
 
 const PART_LABEL: Record<PriceSyncIssue["part"], string> = { DESCRIPTION: "Описание", COVER: "Обложка", VOICE: "Озвучка" };
@@ -26,7 +28,6 @@ const PART_LABEL: Record<PriceSyncIssue["part"], string> = { DESCRIPTION: "Оп�
  */
 export function PropertyPriceSyncCard({ propertyId, factsKey }: { propertyId: string; factsKey: string }) {
   const qc = useQueryClient();
-  const marketing = useCan()("marketing.access");
   const key = ["property", propertyId, "price-sync", factsKey];
   const { data, isError } = useQuery({ queryKey: key, queryFn: () => api<PriceSyncReport>(`/properties/${propertyId}/price-sync`), staleTime: 60_000 });
   const refresh = () => qc.invalidateQueries({ queryKey: ["property"] });
@@ -53,12 +54,12 @@ export function PropertyPriceSyncCard({ propertyId, factsKey }: { propertyId: st
               <b>{PART_LABEL[issue.part]}</b>
               <span className="msg">{issue.text}</span>
             </span>
-            {issue.action === "REMAKE" && (
+            {issue.action === "REMAKE" && data.canRemake && (
               <button type="button" className="pill" disabled={remake.isPending || remake.isSuccess} onClick={() => remake.mutate()}>
                 {remake.isSuccess ? "Отправлено монтажёру" : "Отправить на перемонтаж"}
               </button>
             )}
-            {issue.action === "REDRAW_COVER" && marketing && (
+            {issue.action === "REDRAW_COVER" && data.canRedrawCover && (
               <button type="button" className="pill" disabled={redraw.isPending} onClick={() => redraw.mutate()}>
                 {redraw.isPending ? "Рисуем…" : "Перерисовать обложку"}
               </button>

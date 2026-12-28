@@ -140,7 +140,7 @@ import { isReactionOnly } from "../ai/replyGuards.js";
 import { looksLikeMoneyRequest } from "../ai/moneyRequestGuard.js";
 import { screenIncomingText } from "../ai/inboundScreen.js";
 import { isDeliveryComplete, isDuplicateDelivery, markProcessedMessageComplete, releaseProcessedMessage } from "../lib/webhookDedupe.js";
-import { crmDiffersFromSiteChanges, resolveDistrict } from "../lib/siteEditFields.js";
+import { crmDiffersFromSiteChanges, resolveDistrict, sitePriceUnchanged } from "../lib/siteEditFields.js";
 import { isHandedToStaff, notifyLateDelivery, staffAnsweredLate } from "../lib/metaInboxReconcile.js";
 import { trackBackgroundTask } from "../lib/shutdownState.js";
 import { handleMessageEditWebhook } from "../lib/messageEdits.js";
@@ -1126,12 +1126,16 @@ webhooksRouter.post("/site-listing-upserted", syncWebhookLimiter, async (req, re
    *    руками (ночная проверка 24.09.2026, №127). Пишем только то, что реально
    *    прислано в ЭТОМ вебхуке (`!== undefined`).
    */
-  const priceValue = existing?.currency === "USD" ? roundMoney(fromTjs(d.price, "USD", await loadMoneyContext())) : d.price;
+  const siteMoney = await loadMoneyContext();
+  const priceValue = existing?.currency === "USD" ? roundMoney(fromTjs(d.price, "USD", siteMoney)) : d.price;
+  // Цену НЕ пишем (ревью #678): та же сумма с сайта (с допуском курса, lib/siteEditFields.ts::sitePriceUnchanged) — не
+  // смена цены; проданный объект в CRM заморожен — правка цены на сайте не перерисовывает обложку и не правит посты.
+  const keepPrice = !!existing && (existing.status === "SOLD" || sitePriceUnchanged(existing, d.price, siteMoney));
   const updateData: Prisma.PropertyUncheckedUpdateInput = {
     title: d.title,
     areaSqm: d.area,
     address,
-    price: priceValue,
+    ...(keepPrice ? {} : { price: priceValue }),
     ...(matched ? { districtId } : {}),
     ...(d.lat != null && d.lng != null ? { lat: d.lat, lng: d.lng, geocodedAt: null } : {}),
     ...(d.rooms !== undefined ? { rooms: d.rooms } : {}),
@@ -1208,7 +1212,7 @@ webhooksRouter.post("/site-listing-upserted", syncWebhookLimiter, async (req, re
           // НЕ трогаем (им управляет модерация в CRM, а не сайт). listingAcceptedAt тоже
           // не трогаем: это дата приёма объекта в работу, и любая правка на сайте
           // (даже опечатка в описании) переставляла её на сегодня, ломая отчётность.
-          (priceWrite = await updatePropertyThroughPriceDoor(tx, existing.id, updateData, "цена с сайта", { resyncSite: false })).after
+          (priceWrite = await updatePropertyThroughPriceDoor(tx, existing.id, updateData, "цена с сайта", { resyncSite: false, historySource: "SITE" })).after
         : // Новый объект с сайта попадает НА МОДЕРАЦИЮ: пока скрыт (publishedOnSite=false),
           // и заводится уведомление во вкладку «Изменения на сайте» — директор решает,
           // публиковать или нет. До одобрения объект на сайте не виден.
@@ -1234,7 +1238,7 @@ webhooksRouter.post("/site-listing-upserted", syncWebhookLimiter, async (req, re
     if (!raced) throw err;
     created = false;
     property = await prisma.$transaction(async (tx) => {
-      const p = (priceWrite = await updatePropertyThroughPriceDoor(tx, raced.id, updateData, "цена с сайта", { resyncSite: false })).after;
+      const p = (priceWrite = await updatePropertyThroughPriceDoor(tx, raced.id, updateData, "цена с сайта", { resyncSite: false, historySource: "SITE" })).after;
       await writePhotos(tx, p.id);
       return p;
     });

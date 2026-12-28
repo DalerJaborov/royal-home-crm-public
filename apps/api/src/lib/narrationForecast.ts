@@ -2,7 +2,7 @@ import { narrationRemovesOldPosts } from "@royal-home/shared";
 import { prisma } from "../db.js";
 import { mediaExecutionMode } from "./mediaExecution.js";
 import { loadNarrationConfiguration, NARRATION_STUCK_TEXT, unresolvedNarration } from "./narrationGeneration.js";
-import { narrationClipRoute, type NarrationClipRoute, type NarrationRouteRefusal, type PicturePrice } from "./narrationClipRoute.js";
+import { narrationClipRoute, picturePriceText, type NarrationClipRoute, type NarrationRouteRefusal, type PicturePrice } from "./narrationClipRoute.js";
 import { narrationPlannerOpen } from "./narrationPlan.js";
 import { clipCountsAsPublished } from "./publishedClip.js";
 import { narrationAccessForAgent } from "./staffNarration.js";
@@ -25,7 +25,6 @@ export function publishTimeWords(at: Date, lang: Lang, now: Date = new Date()): 
   return lang === "tg" ? `${tomorrow ? "пагоҳ " : ""}соати ${time}` : `${tomorrow ? "завтра " : ""}в ${time}`;
 }
 
-const sum = (n: number) => Math.round(n).toLocaleString("ru-RU").replace(/\s/gu, " ");
 const REFUSALS: Record<NarrationRouteRefusal | "SENDING_OFF" | "STATUS" | "AUTOPUBLISH_OFF", (p?: PicturePrice) => { ru: string; tg: string }> = {
   GONE: () => ({ ru: "Ролик не выйдет: объекта уже нет.", tg: "Видео намебарояд: объект дигар нест." }),
   CLOSED: () => ({ ru: "Ролик заново не выйдет: объект продан или снят с продажи.", tg: "Видео аз нав намебарояд: объект фурӯхта ё аз фурӯш гирифта шудааст." }),
@@ -37,8 +36,8 @@ const REFUSALS: Record<NarrationRouteRefusal | "SENDING_OFF" | "STATUS" | "AUTOP
   NO_TRACKS: () => ({ ru: "Ролик заново НЕ выйдет: в библиотеке музыки нет ни одного трека (Настройки, Озвучка). Загрузите музыку или попросите перемонтаж.", tg: "Видео аз нав НАМЕБАРОЯД: дар китобхонаи мусиқӣ ягон трек нест. Мусиқӣ бор кунед ё монтажи навро хоҳиш кунед." }),
   FILE_MISSING: () => ({ ru: "Ролик заново НЕ выйдет: файла вышедшего ролика на сервере уже нет, собирать не из чего. Попросите перемонтаж.", tg: "Видео аз нав НАМЕБАРОЯД: файли видео дигар дар сервер нест. Монтажи навро хоҳиш кунед." }),
   PICTURE_OLD_PRICE: (p) => ({
-    ru: `Ролик заново НЕ выйдет: на картинке ролика набрана цена ${p?.status === "OLD" ? `${sum(p.amount)} сомони` : "прежняя"}, и голос спорил бы с картинкой. Попросите перемонтаж: монтажёр сделает ролик без цены.`,
-    tg: `Видео аз нав НАМЕБАРОЯД: дар расми видео нархи ${p?.status === "OLD" ? `${sum(p.amount)} сомонӣ` : "кӯҳна"} навишта шудааст. Монтажи навро хоҳиш кунед.` }),
+    ru: `Ролик заново НЕ выйдет: на картинке ролика набрана цена ${p?.status === "OLD" ? picturePriceText(p) : "прежняя"}, и голос спорил бы с картинкой. Попросите перемонтаж: монтажёр сделает ролик без цены.`,
+    tg: `Видео аз нав НАМЕБАРОЯД: дар расми видео нархи ${p?.status === "OLD" ? picturePriceText(p, "tg") : "кӯҳна"} навишта шудааст. Монтажи навро хоҳиш кунед.` }),
   STATUS: () => ({ ru: "Ролик заново не выйдет, пока объект забронирован или снят с продажи: голос ляжет на ролик, а в сеть он не уйдёт. Верните объекту статус «В продаже», потом нажмите «Опубликовать» в карточке.", tg: "То объект брон аст ё аз фурӯш гирифта шудааст, видео аз нав намебарояд. Аввал ҳолати «Дар фурӯш»-ро баргардонед." }),
   AUTOPUBLISH_OFF: () => ({ ru: "Сам ролик не выйдет: автопубликация выключена в Настройках. CRM положит голос на ролик, а выпустит его руководство, когда включит автопубликацию.", tg: "Видео худ аз худ намебарояд: нашри худкор дар Танзимот хомӯш аст. Онро роҳбарият фаъол мекунад." }),
   SENDING_OFF: () => ({ ru: "Отправка озвучек сейчас выключена на сервере: ролик не поменяется.", tg: "Фиристодани овозҳо ҳоло хомӯш аст: видео иваз намешавад." }),
@@ -46,7 +45,7 @@ const REFUSALS: Record<NarrationRouteRefusal | "SENDING_OFF" | "STATUS" | "AUTOP
 
 const refusalOf = (code: keyof typeof REFUSALS) => REFUSALS[code];
 function pictureWarning(p: PicturePrice | undefined): string | null {
-  if (p?.status === "OLD") return `На картинке ролика набрана цена ${sum(p.amount)} сомони, она там останется. Чтобы убрать её, попросите перемонтаж.`;
+  if (p?.status === "OLD") return `На картинке ролика набрана цена ${picturePriceText(p)}, она там останется. Чтобы убрать её, попросите перемонтаж.`;
   if (p?.status === "UNKNOWN") return "Проверьте картинку ролика: если монтажёр набрал на ней старую цену, она там останется. Тогда попросите перемонтаж.";
   return null;
 }

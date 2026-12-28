@@ -212,12 +212,12 @@ async function resolveOneNotification(id: string, resolution: "ACCEPTED" | "REJE
     try {
       const changes = (notification.changes ?? null) as Record<string, unknown> | null;
       if (changes && Object.keys(changes).length > 0) {
-        const updateData = await buildPropertyUpdateFromSiteChanges(changes, notification.property.currency);
+        const updateData = await buildPropertyUpdateFromSiteChanges(changes, notification.property.currency, notification.property);
         if (Object.keys(updateData).length > 0) {
           // Цена среди правок — через общую дверь (28.12.2026): подпись, описание, обложка, озвучка, история цен.
           // Сайт уже несёт эту цену — назад не шлём.
           const write = await prisma.$transaction((tx) =>
-            updatePropertyThroughPriceDoor(tx, notification.propertyId, updateData, "принята правка сайта", { actorId, resyncSite: false }));
+            updatePropertyThroughPriceDoor(tx, notification.propertyId, updateData, "принята правка сайта", { actorId, resyncSite: false, historySource: "SITE" }));
           void afterPriceDoor(write, { reason: "принята правка сайта", ...(actorId ? { actorId } : {}) });
           // Адрес или описание с сайта — пересверить с реестром строек (фон, наружу ничего не отдаёт).
           void autoLinkPropertyById(notification.propertyId);

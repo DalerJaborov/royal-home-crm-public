@@ -269,7 +269,7 @@ describe("ролик без голоса CRM: только по просьбе �
     ["своя музыка выключена", { ownMusicRemix: false }, {}, "MUSIC_OFF"],
     ["файла ролика нет", {}, { videoHandoffFinalPath: "/uploads/handoff/нет-файла.mp4" }, "FILE_MISSING"],
     // Цена на картинке — по проверенным кадрам ролика (28.12.2026), а не по строке «Цена:» в задании монтажёру.
-    ["в кадре старая цена", {}, { clipFramePriceStatus: "PRICE", clipFramePriceTjs: 1_300_000 }, "PICTURE_OLD_PRICE"],
+    ["в кадре старая цена", {}, { clipFramePriceStatus: "PRICE", clipFramePriceAmount: 1_300_000, clipFramePriceCurrency: "TJS" }, "PICTURE_OLD_PRICE"],
   ] as const)("%s — честный отказ с причиной, старый пост на месте", async (_n, config, data, code) => {
     await setConfig(config);
     const p = await seedProperty(data);

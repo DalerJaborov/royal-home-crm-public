@@ -1494,6 +1494,9 @@ export async function createPropertyCover(
     },
     { usdToTjs: coverRate }
   );
+  // Цена карточки в её валюте — рядом со значениями, но НЕ в них: значения входят в хэш обложки, и новое поле
+  // перерисовало бы все обложки разом (ревью #678).
+  coverPriceSources.set(values, `${Number(property.price.toString())} ${property.currency}`);
   // Явный provider (кнопка пробы, добор) тоже не ходит в OpenAI, если он выключен рубильником.
   const provider = settings.openaiEnabled ? (options.provider ?? settings.coverProvider) : "TEMPLATE";
   if (provider === "TEMPLATE") return createTemplateCover(property, property.photos, values, settings, options, started);
@@ -1641,6 +1644,9 @@ async function createChatGptCover(
   return storeCovers(property.id, generated.square, generated.story, hash, generated.costUsd + picked.costUsd + sceneCost, started, { guardManual: !options.force, values });
 }
 
+/** Цена карточки («95000 USD»), по которой собраны значения обложки: сверка после смены цены (lib/priceChangeFollowUp.ts). */
+const coverPriceSources = new WeakMap<CoverPosterValues, string>();
+
 /** Сумма в сомони с обложки («1 290 000» → 1290000); null — значений нет (обложка руками). */
 export function coverValuesPriceTjs(values: Pick<CoverPosterValues, "priceNumber"> | undefined): number | null {
   const digits = values?.priceNumber.replace(/\D/g, "") ?? "";
@@ -1700,7 +1706,7 @@ async function storeCovers(
     const storyUrl = `/uploads/covers/${storyName}`;
     // Цена, нарисованная на обложке (28.12.2026): по ней сторож смены цены (lib/priceChangeFollowUp.ts) видит старую обложку.
     // Обложку руками ставит человек — цены на ней CRM не знает, поле пустое.
-    const data = { socialCoverSquareUrl: squareUrl, socialCoverStoryUrl: storyUrl, socialCoverInputHash: hash, socialCoverError: null, socialCoverPriceTjs: coverValuesPriceTjs(options.values) };
+    const data = { socialCoverSquareUrl: squareUrl, socialCoverStoryUrl: storyUrl, socialCoverInputHash: hash, socialCoverError: null, socialCoverPriceTjs: coverValuesPriceTjs(options.values), socialCoverPriceSource: (options.values && coverPriceSources.get(options.values)) ?? null };
     if (options.guardManual) {
       // Условие через OR с null: «NOT startsWith» на пустом хэше в SQL даёт NULL и не пропустил бы
       // объект, у которого обложки ещё не было.

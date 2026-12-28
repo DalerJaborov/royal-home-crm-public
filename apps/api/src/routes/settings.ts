@@ -845,6 +845,8 @@ const settingsUpdateSchema = z.object({
   priceChangeCoverRefreshEnabled: z.boolean().optional(),
   priceChangeCheckEnabled: z.boolean().optional(),
   priceChangeAutoRemakeEnabled: z.boolean().optional(),
+  /** Сколько роликов CRM сама отправит на перемонтаж из-за старой цены на картинке за сутки (ревью #678). */
+  priceChangeAutoRemakeDailyLimit: z.number().int().min(0).max(100).optional(),
   /** «Соедините с оператором»: бот записывает запрос звонка и зовёт агентов. */
   botCanRequestCallback: z.boolean().optional(),
   /** Дежурный оператор обратных звонков (сейчас Нурмухаммад, потом сменится —
@@ -2091,6 +2093,7 @@ settingsRouter.patch("/", requireAuth, requirePermission("settings.manage"), req
     ...(rest.priceChangeCoverRefreshEnabled !== undefined ? { priceChangeCoverRefreshEnabled: rest.priceChangeCoverRefreshEnabled } : {}),
     ...(rest.priceChangeCheckEnabled !== undefined ? { priceChangeCheckEnabled: rest.priceChangeCheckEnabled } : {}),
     ...(rest.priceChangeAutoRemakeEnabled !== undefined ? { priceChangeAutoRemakeEnabled: rest.priceChangeAutoRemakeEnabled } : {}),
+    ...(rest.priceChangeAutoRemakeDailyLimit !== undefined ? { priceChangeAutoRemakeDailyLimit: rest.priceChangeAutoRemakeDailyLimit } : {}),
     // Смена весов KPI меняет и рейтинг, и распределение лидов — в журнале
     // должно быть видно, кто и когда её сделал.
     ...(rest.kpiWeights !== undefined ? { kpiWeights: rest.kpiWeights } : {}),

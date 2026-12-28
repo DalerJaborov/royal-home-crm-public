@@ -215,6 +215,10 @@ export async function runPostUpdateEffects(input: PostUpdateEffectsInput): Promi
   // Человеку — и про обложку, тем же ответом, что про голос и ролик (карточка, Шабнам, заявка).
   const coverText = followUp ? coverFollowUpText(followUp.cover) : null;
   if (narration && coverText) narration.text = `${narration.text} ${coverText}`;
+  // Прогноз «ролик выйдет с новым голосом» посчитан ДО проверки картинки ролика (ревью #678): не обещаем без оговорки.
+  if (narration?.text && followUp?.frameCheck) {
+    narration.text = `${narration.text} Сначала CRM посмотрит, нет ли старой цены на самой картинке ролика: если есть, ролик уйдёт монтажёру на перемонтаж, а не выйдет с новым голосом.${followUp.check ? " Итог пришлю одним сообщением минут через 15." : ""}`;
+  }
 
   return { priceSync, captionRewritten, narration, followUp };
 }

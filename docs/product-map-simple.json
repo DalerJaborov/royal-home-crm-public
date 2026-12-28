@@ -16,10 +16,10 @@
   "paths": 836,
   "cron": 176,
   "jobs": 44,
-  "conditions": 4912,
-  "untranslatedUnique": 635,
-  "untranslatedTotal": 786,
-  "partialUnique": 1305,
+  "conditions": 4917,
+  "untranslatedUnique": 636,
+  "untranslatedTotal": 787,
+  "partialUnique": 1308,
   "translatedShare": 84
  },
  "untranslated": [
@@ -54,7 +54,7 @@
   "!(await exemptCustomerSpam(id.data))",
   "!(await filterInvestigationRecipients([agentId], payload)).length",
   "!(await loadBotCapabilities()).comments",
-  "!(await loadFlags()).priceChangeAutoRemakeEnabled",
+  "!(await loadFlags()).priceChangeCheckEnabled",
   "!(await loadRegistrySettings()).enabled",
   "!(await mayUseVideoSession(req, property, session.purpose))",
   "!(await metaCatalogKeyOk(req))",
@@ -151,7 +151,6 @@
   "!manager(req.agent)",
   "!message.referralOnly && admission.status === \"admitted\" && admission.fresh && pendingReferral && message.acc…",
   "!messages.some((m) => m.role === \"user\")",
-  "!money.fallback && !p.reelsCaption.includes(buildPriceDisplay(p.price, p.currency, money))",
   "!narrationAutoEnabled(config)",
   "!narrationDeliveryStalled(row, now)",
   "!narrationFactsCurrent(latest, p)",
@@ -175,7 +174,6 @@
   "!publicPath.startsWith(\"/uploads/handoff/\")",
   "!publishedSourceCutoff(candidate, now)",
   "!released && (rest.takesUnknownCalls !== undefined || (rest.sipExtension !== undefined && !target.sipExtensio…",
-  "!report.issues.some((i) => i.code !== \"CAPTION_MANUAL\")",
   "!result || typeof result.firstShot !== \"string\"",
   "!row || latest?.id !== row.id || !narrationFactsCurrent(row, p)",
   "!row || row.propertyId !== p.id || !(row.status === \"UNKNOWN\" || row.status === \"SENDING\" && row.claimStarted…",
@@ -243,6 +241,7 @@
   "(latest?.revision ?? 0) !== parsed.data.expectedRevision",
   "(onlyResult || orphan) && (await abortLocalUploadSession(d.id))",
   "(operatorHold.get(operator.id) ?? 0) > now.getTime() || hasLiveCall(operator.id) || !beginOrigination(operato…",
+  "(p.videoHandoffStatus === \"QUEUED\" || p.videoHandoffStatus === \"SENT_TO_EDITOR\") && (p.videoHandoffRemakeReas…",
   "(property.publishedChannels ?? []).includes(\"TIKTOK\")",
   "(property.publishedChannels ?? []).includes(channel)",
   "(renewal === \"PREPARING\" || renewal === \"READY\") && (context?.attempt ?? 1) < CLIP_VOICE_PRICE_ALARM_MAX_ATTE…",
@@ -479,6 +478,7 @@
   "mediaExecutionMode(\"OWNER_REPORT\") !== \"LIVE\"",
   "meta.count + telegram.count === 0",
   "metaIgToken !== undefined && metaIgToken.trim()",
+  "more && (await frameCheckPending(propertyId))",
   "narration.some(version => version.status === \"GENERATING\")",
   "narrationHash(current.plan) !== parsed.data.planHash",
   "narrationPlannerOpen(config, key)",
@@ -499,6 +499,7 @@
   "nowMs - file.mtimeMs < DISK_CLEANUP_MIN_AGE_MS",
   "opts.afterChange && p.socialCoverInputHash?.startsWith(MANUAL_COVER_PREFIX)",
   "ours.has(bridge.id) || !bridge.channels.some((id) => orphanIds.has(id))",
+  "out.retry && (context?.attempt ?? 1) < CLIP_FRAME_MAX_ATTEMPTS",
   "outcome === \"no-reply\" && capBase && await noteAiRetryNoReply(capBase)",
   "outcome.errorCode === NARRATION_QUOTA_EXCEEDED",
   "ownAgentId && client.assignedAgentId !== ownAgentId",
@@ -509,7 +510,7 @@
   "ownAgentId && taskOwnerId !== ownAgentId",
   "owner && (!force || owner.phone === data.phone)",
   "ownerPhonePlan.kind === \"fixSellerPhone\" && !(await applySellerPhoneFix(tx, ownerPhonePlan, req.agent!.id, ex…",
-  "p.socialCoverPriceTjs != null && card != null && Math.abs(p.socialCoverPriceTjs - card) >= 1",
+  "p.reelsCaption && channels.length && !p.reelsCaption.includes(buildPriceDisplay(p.price, p.currency))",
   "pair.botReplyDelaySec !== undefined || pair.botReplyMaxWaitSec !== undefined || pair.followUpWindowStart !== …",
   "pair.liveVoicePrompt !== undefined && pair.liveVoicePrompt.trim() && pair.liveVoicePrompt.trim() !== DEFAULT_…",
   "pair.workHoursStart !== undefined || pair.workHoursEnd !== undefined || pair.alarmHoursStart !== undefined ||…",
@@ -532,6 +533,7 @@
   "phoneDigitProblem(digits)?.tajik",
   "photo.originalThumbUrl && photo.thumbUrl && photo.thumbUrl !== photo.originalThumbUrl",
   "photo.originalUrl && photo.url !== photo.originalUrl",
+  "picture.status === \"UNKNOWN\" && frameUnverified(p) && (opts.afterChange || await priceMovedSince(p.id, p.vide…",
   "previous != null && pct != null && Math.abs(pct) > JUMP_LIMIT_PCT && !opts.confirmJump",
   "previousActive >= 20 && goneIds.length > previousActive * MAX_GONE_RATIO",
   "previousMontajerAgentId !== undefined && pair.videoMontajerAgentId !== previousMontajerAgentId",
@@ -565,7 +567,6 @@
   "recordCheckFailure(check.name, check.ok === false)",
   "recruitmentRecoveryHash({ text }) !== row.payloadHash",
   "renewal === \"READY\" && latest && await narrationAwaitsHuman(propertyId, p, latest)",
-  "report.voicePreparing && (context?.attempt ?? 1) < PRICE_CHANGE_CHECK_MAX_ATTEMPTS",
   "req.agent!.id !== deal.agentId",
   "req.agent!.id !== result.deal.agentId",
   "req.agent!.role !== \"ADMIN\" && req.agent!.role !== \"DIRECTOR\" && (client.assignmentCompletedAt || client.dele…",
@@ -89435,14 +89436,19 @@
        "c": []
       },
       {
-       "t": "если !(await loadFlags()).priceChangeAutoRemakeEnabled",
+       "t": "если нет: цена change auto remake включено",
        "k": "if",
        "a": [],
-       "c": [],
-       "raw": "!(await loadFlags()).priceChangeAutoRemakeEnabled"
+       "c": []
       },
       {
-       "t": "если нет: requester",
+       "t": "если есть недавняя запись",
+       "k": "if",
+       "a": [],
+       "c": []
+      },
+      {
+       "t": "если today не меньше цена change auto remake daily предел",
        "k": "if",
        "a": [],
        "c": []
@@ -89450,27 +89456,37 @@
      ]
     },
     {
-     "t": "если remake не «SENT»",
+     "t": "если out.retry && (context?.attempt ?? 1) < CLIP_FRAME_MAX_ATTEMPTS",
      "k": "if",
-     "a": [],
-     "c": []
-    },
-    {
-     "t": "если нет: ids количество",
-     "k": "if",
-     "a": [],
-     "c": []
-    },
-    {
-     "t": "push-уведомление",
-     "k": "do",
      "a": [],
      "c": [
       {
-       "t": "push-уведомление",
+       "t": "поломка: «Картинку ролика пока не удалось проверить»",
        "k": "do",
        "a": [],
        "c": []
+      }
+     ],
+     "raw": "out.retry && (context?.attempt ?? 1) < CLIP_FRAME_MAX_ATTEMPTS"
+    },
+    {
+     "t": "если есть late и (picture — «OLD» или picture — «UNKNOWN»)",
+     "k": "if",
+     "a": [],
+     "c": [
+      {
+       "t": "внутри этого шага",
+       "k": "do",
+       "a": [],
+       "c": [
+        {
+         "t": "если !(await loadFlags()).priceChangeCheckEnabled",
+         "k": "if",
+         "a": [],
+         "c": [],
+         "raw": "!(await loadFlags()).priceChangeCheckEnabled"
+        }
+       ]
       }
      ]
     }
@@ -93953,18 +93969,11 @@
        "raw": "!p || p.deletedAt || (NARRATION_CLOSED_STATUSES as readonly string[]).includes(p.status)"
       },
       {
-       "t": "если есть reels подпись и есть каналы количество",
+       "t": "если p.reelsCaption && channels.length && !p.reelsCaption.includes(buildPriceDisplay(p.price, p.currency))",
        "k": "if",
        "a": [],
-       "c": [
-        {
-         "t": "если !money.fallback && !p.reelsCaption.includes(buildPriceDisplay(p.price, p.currency, money))",
-         "k": "if",
-         "a": [],
-         "c": [],
-         "raw": "!money.fallback && !p.reelsCaption.includes(buildPriceDisplay(p.price, p.currency, money))"
-        }
-       ]
+       "c": [],
+       "raw": "p.reelsCaption && channels.length && !p.reelsCaption.includes(buildPriceDisplay(p.price, p.currency))"
       },
       {
        "t": "если есть после change",
@@ -93985,11 +93994,10 @@
        "a": [],
        "c": [
         {
-         "t": "если p.socialCoverPriceTjs != null && card != null && Math.abs(p.socialCoverPriceTjs - card) >= 1",
+         "t": "если есть залежался",
          "k": "if",
          "a": [],
-         "c": [],
-         "raw": "p.socialCoverPriceTjs != null && card != null && Math.abs(p.socialCoverPriceTjs - card) >= 1"
+         "c": []
         },
         {
          "t": "иначе если opts.afterChange && p.socialCoverInputHash?.startsWith(MANUAL_COVER_PREFIX)",
@@ -94010,8 +94018,22 @@
          "k": "if",
          "a": [],
          "c": []
+        },
+        {
+         "t": "иначе если picture.status === \"UNKNOWN\" && frameUnverified(p) && (opts.afterChange || await priceMovedSince(p.id, p.vide…",
+         "k": "elseif",
+         "a": [],
+         "c": [],
+         "raw": "picture.status === \"UNKNOWN\" && frameUnverified(p) && (opts.afterChange || await priceMovedSince(p.id, p.vide…"
         }
        ]
+      },
+      {
+       "t": "иначе если (p.videoHandoffStatus === \"QUEUED\" || p.videoHandoffStatus === \"SENT_TO_EDITOR\") && (p.videoHandoffRemakeReas…",
+       "k": "elseif",
+       "a": [],
+       "c": [],
+       "raw": "(p.videoHandoffStatus === \"QUEUED\" || p.videoHandoffStatus === \"SENT_TO_EDITOR\") && (p.videoHandoffRemakeReas…"
       },
       {
        "t": "если есть latest и нет: narration off",
@@ -94057,7 +94079,7 @@
      ]
     },
     {
-     "t": "если report.voicePreparing && (context?.attempt ?? 1) < PRICE_CHANGE_CHECK_MAX_ATTEMPTS",
+     "t": "если есть more и есть голос preparing",
      "k": "if",
      "a": [],
      "c": [
@@ -94067,32 +94089,57 @@
        "a": [],
        "c": []
       }
-     ],
-     "raw": "report.voicePreparing && (context?.attempt ?? 1) < PRICE_CHANGE_CHECK_MAX_ATTEMPTS"
+     ]
     },
     {
-     "t": "если !report.issues.some((i) => i.code !== \"CAPTION_MANUAL\")",
+     "t": "если more && (await frameCheckPending(propertyId))",
      "k": "if",
      "a": [],
-     "c": [],
-     "raw": "!report.issues.some((i) => i.code !== \"CAPTION_MANUAL\")"
+     "c": [
+      {
+       "t": "поломка: «Картинку ролика ещё проверяют»",
+       "k": "do",
+       "a": [],
+       "c": []
+      }
+     ],
+     "raw": "more && (await frameCheckPending(propertyId))"
     },
     {
-     "t": "если нет: ids количество",
+     "t": "если нет: issues количество",
      "k": "if",
      "a": [],
      "c": []
     },
     {
-     "t": "push-уведомление",
-     "k": "do",
+     "t": "если нет: people количество",
+     "k": "if",
+     "a": [],
+     "c": []
+    },
+    {
+     "t": "и так по каждому",
+     "k": "loop",
      "a": [],
      "c": [
+      {
+       "t": "если нет: ids количество",
+       "k": "if",
+       "a": [],
+       "c": []
+      },
       {
        "t": "push-уведомление",
        "k": "do",
        "a": [],
-       "c": []
+       "c": [
+        {
+         "t": "push-уведомление",
+         "k": "do",
+         "a": [],
+         "c": []
+        }
+       ]
       }
      ]
     }

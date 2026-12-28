@@ -2,7 +2,7 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 836,
-  "forks": 4951,
+  "forks": 4956,
   "mounts": 93,
   "cron": 176,
   "jobs": 44,
@@ -56209,7 +56209,7 @@
     },
     {
      "k": "do",
-     "t": "res.json(await priceSyncReport(property.id));",
+     "t": "res.json({ ...(await priceSyncReport(property.id)), canRemake: !sendBackDenied(actor, property, undefined), c…",
      "a": [
       "ответ 200"
      ],
@@ -92277,6 +92277,22 @@
      "t": "const { id: districtId, matched } = resolveDistrict(d.location, districts);",
      "a": [
       "зовёт resolveDistrict()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "const siteMoney = await loadMoneyContext();",
+     "a": [
+      "зовёт loadMoneyContext()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "const keepPrice = !!existing && (existing.status === \"SOLD\" || sitePriceUnchanged(existing, d.price, siteMone…",
+     "a": [
+      "зовёт sitePriceUnchanged()"
      ],
      "c": []
     },
@@ -141955,16 +141971,16 @@
    "tree": [
     {
      "k": "do",
-     "t": "const out = await frameCheckAndAutoRemake(propertyId, actorId);",
+     "t": "const out = await frameCheckAndAutoRemake(propertyId);",
      "a": [
       "зовёт frameCheckAndAutoRemake()"
      ],
      "c": [
       {
        "k": "do",
-       "t": "await checkClipFramePrice(propertyId);",
+       "t": "const checked = await checkClipFramePriceDetailed(propertyId, deps);",
        "a": [
-        "зовёт checkClipFramePrice()"
+        "зовёт checkClipFramePriceDetailed()"
        ],
        "c": []
       },
@@ -141983,7 +141999,7 @@
        "c": [
         {
          "k": "do",
-         "t": "return { picture: \"UNKNOWN\", remake: null };",
+         "t": "return { picture: \"UNKNOWN\", remake: null, retry: false };",
          "a": [
           "дословно из кода"
          ],
@@ -142014,9 +142030,24 @@
        "c": [
         {
          "k": "do",
-         "t": "return { picture: picture.status, remake: null };",
+         "t": "return { picture: picture.status, remake: null, retry: picture.status === \"UNKNOWN\" && checked.verdict === nu…",
          "a": [
           "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "const refuse = (remake: AutoRemakeOutcome, why: string): FrameCheckOutcome",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "logSystemAudit(\"PROPERTY_FIELDS_CHANGED\", \"Property\", propertyId, { shortId: p.shortId, changes: [{ field: \"v…",
+         "a": [
+          "зовёт logSystemAudit()"
          ],
          "c": []
         }
@@ -142024,12 +142055,12 @@
       },
       {
        "k": "if",
-       "t": "!(await loadFlags()).priceChangeAutoRemakeEnabled",
+       "t": "!flags.priceChangeAutoRemakeEnabled",
        "a": [],
        "c": [
         {
          "k": "do",
-         "t": "return { picture: \"OLD\", remake: \"OFF\" };",
+         "t": "return { picture: \"OLD\", remake: \"OFF\", retry: false };",
          "a": [
           "дословно из кода"
          ],
@@ -142039,20 +142070,20 @@
       },
       {
        "k": "do",
-       "t": "const requester = actorId ?? propertyOwnerAgentId(p) ?? (await prisma.agent.findFirst({ where: { role: \"DIREC…",
+       "t": "const recent = await prisma.videoRemakeRequest.findFirst({ where: { propertyId, reason: \"PRICE_IN_PICTURE\", c…",
        "a": [
-        "читает в базе: agent"
+        "читает в базе: videoRemakeRequest"
        ],
        "c": []
       },
       {
        "k": "if",
-       "t": "!requester",
+       "t": "recent",
        "a": [],
        "c": [
         {
          "k": "do",
-         "t": "return { picture: \"OLD\", remake: \"REFUSED\", error: \"Некому поручить перемонтаж: нет ответственного и директор…",
+         "t": "return refuse(\"RECENT\", \"по этой причине его уже отправляли за последние сутки\");",
          "a": [
           "дословно из кода"
          ],
@@ -142062,33 +142093,48 @@
       },
       {
        "k": "do",
-       "t": "const sent = await sendBackToMontajer(propertyId, requester, \"PRICE_IN_PICTURE\", await priceInPictureComment(…",
+       "t": "const today = await prisma.videoRemakeRequest.count({ where: { reason: \"PRICE_IN_PICTURE\", requestedById: nul…",
        "a": [
-        "зовёт sendBackToMontajer()"
+        "считает в базе: videoRemakeRequest"
        ],
        "c": []
       },
       {
-       "k": "do",
-       "t": "logSystemAudit(\"PROPERTY_FIELDS_CHANGED\", \"Property\", propertyId, { shortId: p.shortId, changes: [{ field: \"v…",
-       "a": [
-        "зовёт logSystemAudit()"
-       ],
-       "c": []
+       "k": "if",
+       "t": "today >= flags.priceChangeAutoRemakeDailyLimit",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "await alertAutoRemakeLimit(flags.priceChangeAutoRemakeDailyLimit, p.shortId).catch(() => undefined);",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "return refuse(\"LIMIT\", `предел ${flags.priceChangeAutoRemakeDailyLimit} автоперемонтажей в сутки исчерпан`);",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
       }
      ],
      "from": "frameCheckAndAutoRemake() — apps/api/src/lib/priceChangeFollowUp.ts"
     },
     {
      "k": "if",
-     "t": "out.remake !== \"SENT\"",
+     "t": "out.retry && (context?.attempt ?? 1) < CLIP_FRAME_MAX_ATTEMPTS",
      "a": [],
      "c": [
       {
        "k": "do",
-       "t": "return;",
+       "t": "throw new Error(\"Картинку ролика пока не удалось проверить\");",
        "a": [
-        "дальше не идёт, ничего не меняя"
+        "ошибка Error — «Картинку ролика пока не удалось проверить»"
        ],
        "c": []
       }
@@ -142096,36 +142142,35 @@
     },
     {
      "k": "if",
-     "t": "!who?.ids.length",
+     "t": "late && (out.picture === \"OLD\" || out.picture === \"UNKNOWN\")",
      "a": [],
      "c": [
       {
        "k": "do",
-       "t": "return;",
+       "t": "await queuePriceSyncCheck(propertyId, actorId, 60_000);",
        "a": [
-        "дальше не идёт, ничего не меняя"
+        "зовёт queuePriceSyncCheck()"
        ],
-       "c": []
+       "c": [
+        {
+         "k": "if",
+         "t": "!(await loadFlags()).priceChangeCheckEnabled",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return false;",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ],
+       "from": "queuePriceSyncCheck() — apps/api/src/lib/priceChangeFollowUp.ts"
       }
      ]
-    },
-    {
-     "k": "do",
-     "t": "await sendPushToAgents(who.ids, { kind: \"task\", title: `Объект №${who.shortId}: ролик ушёл на перемонтаж`, bo…",
-     "a": [
-      "push-уведомление"
-     ],
-     "c": [
-      {
-       "k": "do",
-       "t": "return sendPushToAgentsMasked(agentIds, payload, true);",
-       "a": [
-        "push-уведомление"
-       ],
-       "c": []
-      }
-     ],
-     "from": "sendPushToAgents() — apps/api/src/push.ts"
     }
    ]
   },
@@ -152874,31 +152919,16 @@
       },
       {
        "k": "if",
-       "t": "p.reelsCaption && channels.length",
+       "t": "p.reelsCaption && channels.length && !p.reelsCaption.includes(buildPriceDisplay(p.price, p.currency))",
        "a": [],
        "c": [
         {
          "k": "do",
-         "t": "const money = await loadMoneyContext();",
+         "t": "issues.push({ part: \"DESCRIPTION\", code: \"CAPTION_STALE\", action: null, text: \"В подписи к ролику нет цены ка…",
          "a": [
-          "зовёт loadMoneyContext()"
+          "дословно из кода"
          ],
          "c": []
-        },
-        {
-         "k": "if",
-         "t": "!money.fallback && !p.reelsCaption.includes(buildPriceDisplay(p.price, p.currency, money))",
-         "a": [],
-         "c": [
-          {
-           "k": "do",
-           "t": "issues.push({ part: \"DESCRIPTION\", code: \"CAPTION_STALE\", action: null, text: \"В подписи к ролику нет цены ка…",
-           "a": [
-            "дословно из кода"
-           ],
-           "c": []
-          }
-         ]
         }
        ]
       },
@@ -152930,15 +152960,23 @@
        "a": [],
        "c": [
         {
+         "k": "do",
+         "t": "const stale = p.socialCoverPriceSource ? p.socialCoverPriceSource !== priceSourceOf(p) : p.currency === \"TJS\"…",
+         "a": [
+          "зовёт priceSourceOf()"
+         ],
+         "c": []
+        },
+        {
          "k": "if",
-         "t": "p.socialCoverPriceTjs != null && card != null && Math.abs(p.socialCoverPriceTjs - card) >= 1",
+         "t": "stale",
          "a": [],
          "c": [
           {
            "k": "do",
-           "t": "issues.push({ part: \"COVER\", code: \"COVER_STALE\", action: \"REDRAW_COVER\", text: `На обложке цена ${sum(p.soci…",
+           "t": "const now = buildPriceDisplay(p.price, p.currency);",
            "a": [
-            "дословно из кода"
+            "зовёт buildPriceDisplay()"
            ],
            "c": []
           }
@@ -152988,6 +153026,44 @@
            "c": []
           }
          ]
+        },
+        {
+         "k": "elseif",
+         "t": "picture.status === \"UNKNOWN\" && frameUnverified(p) && (opts.afterChange || await priceMovedSince(p.id, p.vide…",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "issues.push({ part: \"COVER\", code: \"PICTURE_UNCHECKED\", action: \"REMAKE\", text: \"Картинку ролика проверить по…",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "k": "elseif",
+       "t": "(p.videoHandoffStatus === \"QUEUED\" || p.videoHandoffStatus === \"SENT_TO_EDITOR\") && (p.videoHandoffRemakeReas…",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "const review = await clipReviewOn();",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "issues.push({ part: \"COVER\", code: \"PICTURE_REMAKE_SENT\", action: null, text: `Цена была нарисована на самом …",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
         }
        ]
       },
@@ -153039,7 +153115,7 @@
            "c": [
             {
              "k": "do",
-             "t": "issues.push({ part: \"VOICE\", code: \"VOICE_WAITS_APPROVAL\", action: \"OPEN_VOICE\", text: WAITS_APPROVAL });",
+             "t": "issues.push({ part: \"VOICE\", code: \"VOICE_WAITS_APPROVAL\", action: \"OPEN_VOICE\", ...WAITS_APPROVAL });",
              "a": [
               "дословно из кода"
              ],
@@ -153071,7 +153147,7 @@
          "c": [
           {
            "k": "do",
-           "t": "issues.push({ part: \"VOICE\", code: \"VOICE_WAITS_APPROVAL\", action: \"OPEN_VOICE\", text: WAITS_APPROVAL });",
+           "t": "issues.push({ part: \"VOICE\", code: \"VOICE_WAITS_APPROVAL\", action: \"OPEN_VOICE\", ...WAITS_APPROVAL });",
            "a": [
             "дословно из кода"
            ],
@@ -153086,7 +153162,7 @@
     },
     {
      "k": "if",
-     "t": "report.voicePreparing && (context?.attempt ?? 1) < PRICE_CHANGE_CHECK_MAX_ATTEMPTS",
+     "t": "more && report.voicePreparing",
      "a": [],
      "c": [
       {
@@ -153101,7 +153177,22 @@
     },
     {
      "k": "if",
-     "t": "!report.issues.some((i) => i.code !== \"CAPTION_MANUAL\")",
+     "t": "more && (await frameCheckPending(propertyId))",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "throw new Error(\"Картинку ролика ещё проверяют\");",
+       "a": [
+        "ошибка Error — «Картинку ролика ещё проверяют»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "if",
+     "t": "!report.issues.length",
      "a": [],
      "c": [
       {
@@ -153116,7 +153207,7 @@
     },
     {
      "k": "if",
-     "t": "!who?.ids.length",
+     "t": "!who?.people.length",
      "a": [],
      "c": [
       {
@@ -153130,22 +153221,44 @@
      ]
     },
     {
-     "k": "do",
-     "t": "await sendPushToAgents(who.ids, { kind: \"task\", title: `Объект №${who.shortId}: после смены цены не всё обнов…",
-     "a": [
-      "push-уведомление"
-     ],
+     "k": "loop",
+     "t": "для каждого: const lang of [\"ru\", \"tg\"] as const",
+     "a": [],
      "c": [
       {
+       "k": "if",
+       "t": "!ids.length",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "continue;",
+         "a": [
+          "переходит к следующему"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
        "k": "do",
-       "t": "return sendPushToAgentsMasked(agentIds, payload, true);",
+       "t": "await sendPushToAgents(ids, { kind: \"task\", ...priceSyncSummary(who.shortId, report.issues, lang), url: `/pro…",
        "a": [
         "push-уведомление"
        ],
-       "c": []
+       "c": [
+        {
+         "k": "do",
+         "t": "return sendPushToAgentsMasked(agentIds, payload, true);",
+         "a": [
+          "push-уведомление"
+         ],
+         "c": []
+        }
+       ],
+       "from": "sendPushToAgents() — apps/api/src/push.ts"
       }
-     ],
-     "from": "sendPushToAgents() — apps/api/src/push.ts"
+     ]
     }
    ]
   },

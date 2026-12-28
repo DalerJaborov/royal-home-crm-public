@@ -711,7 +711,8 @@ export async function markRemovedByHand(
  */
 export async function sendBackToMontajer(
   propertyId: string,
-  requestedById: string,
+  /** null — возвращает сама CRM (старая цена на картинке после смены цены, lib/propertySendBack.ts::sendPropertyBackAsSystem). */
+  requestedById: string | null,
   reason: VideoRemakeReason,
   comment?: string | null,
   replaceVideoIds?: string[] | null,
@@ -932,10 +933,12 @@ export async function sendBackToMontajer(
         clientId: property.sellerClientId,
         // Актор — кто фактически нажал «Вернуть монтажёру» (requireAuth гарантирует
         // req.agent на роуте) — НЕ владелец объекта по умолчанию, см. lib/timeline.ts.
-        actor: { kind: "agent", agentId: requestedById },
+        // Без сотрудника — сама CRM (цена изменилась, на картинке старая): так и пишем, чужое имя не ставим.
+        actor: requestedById ? { kind: "agent", agentId: requestedById } : { kind: "system", source: "price-change-auto-remake" },
         type: "STATUS_CHANGE",
         propertyId: property.id,
         notes:
+          (requestedById ? "" : "Автоматически (цена изменилась): ") +
           `Объект «${property.title}» возвращён монтажёру на переделку. Причина: ${reasonLabel}.` +
           (comment ? ` Комментарий: ${comment}` : "") +
           (replacing ? " Исходник заменён новым." : ""),
