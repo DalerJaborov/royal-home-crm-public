@@ -1,11 +1,11 @@
 {
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
-  "endpoints": 835,
-  "forks": 4924,
+  "endpoints": 836,
+  "forks": 4957,
   "mounts": 93,
   "cron": 176,
-  "jobs": 41,
+  "jobs": 44,
   "hidden": 0
  },
  "hidden": [],
@@ -56154,6 +56154,71 @@
   },
   {
    "method": "GET",
+   "path": "/:id/price-sync",
+   "mount": "/api/v1/properties",
+   "full": "/api/v1/properties/:id/price-sync",
+   "file": "apps/api/src/routes/properties/videos.ts",
+   "router": "videosRouter",
+   "top": "apps/api/src/routes/properties/index.ts::propertiesRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "do",
+     "t": "const property = await prisma.property.findUnique({ where: { id: req.params.id } });",
+     "a": [
+      "читает в базе: property"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "!property || property.deletedAt",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(404).json({ error: \"Объект не найден или удалён\" });",
+       "a": [
+        "ответ 404 — «Объект не найден или удалён»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "if",
+     "t": "!canManageProperty(req, property)",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(403).json({ error: \"Недостаточно прав\" });",
+       "a": [
+        "ответ 403 — «Недостаточно прав»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "res.json({ ...(await priceSyncReport(property.id)), canRemake: !sendBackDenied(actor, property, undefined), c…",
+     "a": [
+      "ответ 200"
+     ],
+     "c": []
+    }
+   ]
+  },
+  {
+   "method": "GET",
    "path": "/:id/price-waitlist",
    "mount": "/api/v1/properties",
    "full": "/api/v1/properties/:id/price-waitlist",
@@ -92217,6 +92282,22 @@
     },
     {
      "k": "do",
+     "t": "const siteMoney = await loadMoneyContext();",
+     "a": [
+      "зовёт loadMoneyContext()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "const keepPrice = !!existing && (existing.status === \"SOLD\" || sitePriceUnchanged(existing, d.price, siteMone…",
+     "a": [
+      "зовёт sitePriceUnchanged()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
      "t": "async function writePhotos(tx: TxClient, propertyId: string) { if (!d.imageUrls?.length) return; const curren…",
      "a": [
       "читает в базе: propertyPhoto",
@@ -92236,16 +92317,14 @@
        "t": "property = await prisma.$transaction(async (tx)",
        "a": [
         "всё внутри — одной транзакцией",
-        "меняет в базе: property",
         "создаёт в базе: property",
         "создаёт в базе: siteEditNotification"
        ],
        "c": [
         {
          "k": "do",
-         "t": "const p = existing ? await tx.property.update({ where: { id: existing.id }, data: updateData }) : await tx.pr…",
+         "t": "const p = existing ? (priceWrite = await updatePropertyThroughPriceDoor(tx, existing.id, updateData, \"цена с …",
          "a": [
-          "меняет в базе: property",
           "создаёт в базе: property"
          ],
          "c": []
@@ -92331,19 +92410,33 @@
        "k": "do",
        "t": "property = await prisma.$transaction(async (tx)",
        "a": [
-        "всё внутри — одной транзакцией",
-        "меняет в базе: property"
+        "всё внутри — одной транзакцией"
        ],
        "c": [
         {
          "k": "do",
-         "t": "const p = await tx.property.update({ where: { id: raced.id }, data: updateData });",
+         "t": "const p = (priceWrite = await updatePropertyThroughPriceDoor(tx, raced.id, updateData, \"цена с сайта\", { resy…",
          "a": [
-          "меняет в базе: property"
+          "зовёт updatePropertyThroughPriceDoor()"
          ],
          "c": []
         }
        ]
+      }
+     ]
+    },
+    {
+     "k": "if",
+     "t": "priceWrite",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "void afterPriceDoor(priceWrite, { reason: \"цена с сайта\" });",
+       "a": [
+        "зовёт afterPriceDoor()"
+       ],
+       "c": []
       }
      ]
     },
@@ -141897,6 +141990,215 @@
    ]
   },
   {
+   "kind": "clipFramePriceJob",
+   "file": "apps/api/src/jobs/priceChangeFollowUp.ts",
+   "tree": [
+    {
+     "k": "do",
+     "t": "const out = await frameCheckAndAutoRemake(propertyId);",
+     "a": [
+      "зовёт frameCheckAndAutoRemake()"
+     ],
+     "c": [
+      {
+       "k": "do",
+       "t": "const checked = await checkClipFramePriceDetailed(propertyId, deps);",
+       "a": [
+        "зовёт checkClipFramePriceDetailed()"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "const p = await prisma.property.findUnique({ where: { id: propertyId } });",
+       "a": [
+        "читает в базе: property"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "!p || p.deletedAt || p.videoHandoffStatus !== \"RECEIVED\" || (NARRATION_CLOSED_STATUSES as readonly string[]).…",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return { picture: \"UNKNOWN\", remake: null, retry: false };",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "const rate = p.currency === \"USD\" ? (await loadUsdRateInfo()).rate : null;",
+       "a": [
+        "зовёт loadUsdRateInfo()"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "const picture = picturePriceOf(p, rate);",
+       "a": [
+        "зовёт picturePriceOf()"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "picture.status !== \"OLD\"",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return { picture: picture.status, remake: null, retry: picture.status === \"UNKNOWN\" && checked.verdict === nu…",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "const refuse = (remake: AutoRemakeOutcome, why: string): FrameCheckOutcome",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "logSystemAudit(\"PROPERTY_FIELDS_CHANGED\", \"Property\", propertyId, { shortId: p.shortId, changes: [{ field: \"v…",
+         "a": [
+          "зовёт logSystemAudit()"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "!flags.priceChangeAutoRemakeEnabled",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return { picture: \"OLD\", remake: \"OFF\", retry: false };",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "const recent = await prisma.videoRemakeRequest.findFirst({ where: { propertyId, reason: \"PRICE_IN_PICTURE\", c…",
+       "a": [
+        "читает в базе: videoRemakeRequest"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "recent",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return refuse(\"RECENT\", \"по этой причине его уже отправляли за последние сутки\");",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "const today = await prisma.videoRemakeRequest.count({ where: { reason: \"PRICE_IN_PICTURE\", requestedById: nul…",
+       "a": [
+        "считает в базе: videoRemakeRequest"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "today >= flags.priceChangeAutoRemakeDailyLimit",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "await alertAutoRemakeLimit(flags.priceChangeAutoRemakeDailyLimit, p.shortId).catch(() => undefined);",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "return refuse(\"LIMIT\", `предел ${flags.priceChangeAutoRemakeDailyLimit} автоперемонтажей в сутки исчерпан`);",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      }
+     ],
+     "from": "frameCheckAndAutoRemake() — apps/api/src/lib/priceChangeFollowUp.ts"
+    },
+    {
+     "k": "if",
+     "t": "out.retry && (context?.attempt ?? 1) < CLIP_FRAME_MAX_ATTEMPTS",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "throw new Error(\"Картинку ролика пока не удалось проверить\");",
+       "a": [
+        "ошибка Error — «Картинку ролика пока не удалось проверить»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "if",
+     "t": "late && (out.picture === \"OLD\" || out.picture === \"UNKNOWN\")",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "await queuePriceSyncCheck(propertyId, actorId, 60_000);",
+       "a": [
+        "зовёт queuePriceSyncCheck()"
+       ],
+       "c": [
+        {
+         "k": "if",
+         "t": "!(await loadFlags()).priceChangeCheckEnabled",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return false;",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ],
+       "from": "queuePriceSyncCheck() — apps/api/src/lib/priceChangeFollowUp.ts"
+      }
+     ]
+    }
+   ]
+  },
+  {
    "kind": "clipVoicePriceAlarmJob",
    "file": "apps/api/src/jobs/clipVoicePriceAlarm.ts",
    "tree": [
@@ -152592,6 +152894,414 @@
         }
        ],
        "from": "closeStuckScheduledPhotoPosts() — apps/api/src/lib/photoPosts.ts"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "priceChangeCheckJob",
+   "file": "apps/api/src/jobs/priceChangeFollowUp.ts",
+   "tree": [
+    {
+     "k": "do",
+     "t": "const report = await priceSyncReport(propertyId, { afterChange: true });",
+     "a": [
+      "зовёт priceSyncReport()"
+     ],
+     "c": [
+      {
+       "k": "do",
+       "t": "const p = await prisma.property.findUnique({ where: { id: propertyId }, include: { narrationVersions: { order…",
+       "a": [
+        "читает в базе: property"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "!p || p.deletedAt || (NARRATION_CLOSED_STATUSES as readonly string[]).includes(p.status)",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return empty;",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "const rate = p.currency === \"USD\" ? (await loadUsdRateInfo()).rate : null;",
+       "a": [
+        "зовёт loadUsdRateInfo()"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "p.reelsCaption && channels.length && !p.reelsCaption.includes(buildPriceDisplay(p.price, p.currency))",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "issues.push({ part: \"DESCRIPTION\", code: \"CAPTION_STALE\", action: null, text: \"В подписи к ролику нет цены ка…",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "opts.afterChange",
+       "a": [],
+       "c": [
+        {
+         "k": "if",
+         "t": "manual.length",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "issues.push({ part: \"DESCRIPTION\", code: \"CAPTION_MANUAL\", action: null, text: `${manual.join(\", \")}: поправь…",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "p.socialCoverSquareUrl || p.socialCoverStoryUrl",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "const stale = p.socialCoverPriceSource ? p.socialCoverPriceSource !== priceSourceOf(p) : p.currency === \"TJS\"…",
+         "a": [
+          "зовёт priceSourceOf()"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "stale",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "const now = buildPriceDisplay(p.price, p.currency);",
+           "a": [
+            "зовёт buildPriceDisplay()"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "elseif",
+         "t": "opts.afterChange && p.socialCoverInputHash?.startsWith(MANUAL_COVER_PREFIX)",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "issues.push({ part: \"COVER\", code: \"COVER_MANUAL\", action: \"REDRAW_COVER\", text: \"Обложку ставили руками, CRM…",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "p.videoHandoffStatus === \"RECEIVED\"",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "const picture = picturePriceOf(p, rate);",
+         "a": [
+          "зовёт picturePriceOf()"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "picture.status === \"OLD\"",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "issues.push({ part: \"COVER\", code: \"PICTURE_OLD_PRICE\", action: \"REMAKE\", text: `На картинке самого ролика на…",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "elseif",
+         "t": "picture.status === \"UNKNOWN\" && frameUnverified(p) && (opts.afterChange || await priceMovedSince(p.id, p.vide…",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "issues.push({ part: \"COVER\", code: \"PICTURE_UNCHECKED\", action: \"REMAKE\", text: \"Картинку ролика проверить по…",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "k": "elseif",
+       "t": "(p.videoHandoffStatus === \"QUEUED\" || p.videoHandoffStatus === \"SENT_TO_EDITOR\") && (p.videoHandoffRemakeReas…",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "const review = await clipReviewOn();",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "issues.push({ part: \"COVER\", code: \"PICTURE_REMAKE_SENT\", action: null, text: `Цена была нарисована на самом …",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "latest && !p.narrationOff",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "const block = narrationVoicePriceBlock(latest, p);",
+         "a": [
+          "зовёт narrationVoicePriceBlock()"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "block",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "const renewal = await narrationRenewal(p.id);",
+           "a": [
+            "зовёт narrationRenewal()"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "renewal === \"PREPARING\"",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "voicePreparing = true;",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "elseif",
+           "t": "renewal === \"READY\"",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "issues.push({ part: \"VOICE\", code: \"VOICE_WAITS_APPROVAL\", action: \"OPEN_VOICE\", ...WAITS_APPROVAL });",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "else",
+           "t": "иначе",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "issues.push({ part: \"VOICE\", code: \"VOICE_STALE\", action: \"OPEN_VOICE\", text: renewal === \"STUCK\" ? `Озвучка …",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "k": "elseif",
+         "t": "latest.status === \"READY\" && !latest.approvedAt && latest.storageKey",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "issues.push({ part: \"VOICE\", code: \"VOICE_WAITS_APPROVAL\", action: \"OPEN_VOICE\", ...WAITS_APPROVAL });",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ]
+      }
+     ],
+     "from": "priceSyncReport() — apps/api/src/lib/priceChangeFollowUp.ts"
+    },
+    {
+     "k": "if",
+     "t": "more && report.voicePreparing",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "throw new Error(\"Новая озвучка ещё собирается\");",
+       "a": [
+        "ошибка Error — «Новая озвучка ещё собирается»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "if",
+     "t": "more && (await frameCheckPending(propertyId))",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "throw new Error(\"Картинку ролика ещё проверяют\");",
+       "a": [
+        "ошибка Error — «Картинку ролика ещё проверяют»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "if",
+     "t": "!report.issues.length",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return;",
+       "a": [
+        "дальше не идёт, ничего не меняя"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "if",
+     "t": "!who?.people.length",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return;",
+       "a": [
+        "дальше не идёт, ничего не меняя"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "loop",
+     "t": "для каждого: const lang of [\"ru\", \"tg\"] as const",
+     "a": [],
+     "c": [
+      {
+       "k": "if",
+       "t": "!ids.length",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "continue;",
+         "a": [
+          "переходит к следующему"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "await sendPushToAgents(ids, { kind: \"task\", ...priceSyncSummary(who.shortId, report.issues, lang), url: `/pro…",
+       "a": [
+        "push-уведомление"
+       ],
+       "c": [
+        {
+         "k": "do",
+         "t": "return sendPushToAgentsMasked(agentIds, payload, true);",
+         "a": [
+          "push-уведомление"
+         ],
+         "c": []
+        }
+       ],
+       "from": "sendPushToAgents() — apps/api/src/push.ts"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "priceChangeCoverJob",
+   "file": "apps/api/src/jobs/priceChangeFollowUp.ts",
+   "tree": [
+    {
+     "k": "if",
+     "t": "(await refreshCoverAfterPriceChange(propertyId)) === \"FAILED\"",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "throw new Error(\"Обложка с новой ценой не нарисовалась\");",
+       "a": [
+        "ошибка Error — «Обложка с новой ценой не нарисовалась»"
+       ],
+       "c": []
       }
      ]
     }

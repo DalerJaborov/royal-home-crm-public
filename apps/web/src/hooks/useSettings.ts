@@ -195,6 +195,11 @@ export interface Settings extends SellerAutomationSwitches, SecurityAutomationSw
   commentDeleteAfterRefusedHideEnabled: boolean;
   /** Передача РОП: уведомлять директора с кнопками «Подтвердить» / «Отклонить» (16.11.2026). */
   ropTransferAlertEnabled: boolean;
+  /** После смены цены: обложка, проверка трёх пунктов, ролик с ценой на картинке — монтажёру (28.12.2026). */
+  priceChangeCoverRefreshEnabled: boolean;
+  priceChangeCheckEnabled: boolean;
+  priceChangeAutoRemakeEnabled: boolean;
+  priceChangeAutoRemakeDailyLimit: number;
   /** «Соедините с оператором»: очередь звонков и push агентам. */
   botCanRequestCallback: boolean;
   /** Дежурный оператор обратных звонков; null — авто-соединения нет. */

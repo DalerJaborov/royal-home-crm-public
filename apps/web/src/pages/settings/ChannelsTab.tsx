@@ -78,6 +78,7 @@ import { OpenAiCoversSection } from "./OpenAiCoversSection";
 import { MissedCallSetting } from "./MissedCallSetting";
 import { NarrationSettingsPanel } from "../../components/settings/NarrationSettingsPanel";
 import { ReelsAutoBoostSection } from "./ReelsAutoBoostSection";
+import { PriceChangeSyncSection } from "./PriceChangeSyncSection";
 import { RoyalSelect } from "../../components/look/shell/RoyalSelect";
 
 /** Подключать и отключать каналы компании может только директор (замок прав 16.11.2026): остальным кнопки не показываем. */
@@ -886,6 +887,8 @@ function PublicationsSection() {
       </SettingsSection>
 
       <PublishScheduleSection />
+
+      <PriceChangeSyncSection />
 
       <SocialVideoSafetySection />
 

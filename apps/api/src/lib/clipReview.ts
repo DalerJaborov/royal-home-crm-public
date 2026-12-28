@@ -346,20 +346,23 @@ export async function approveClip(
 export function afterClipRejected(input: {
   propertyId: string;
   shortId: number;
-  byId: string;
+  /** null — вернула сама CRM (старая цена на картинке после смены цены, ревью #678). */
+  byId: string | null;
   source: ClipReviewSource;
   reason: VideoRemakeReason;
   comment: string | null;
   decidedAs?: "owner" | "reviewer";
 }): void {
   const label = VIDEO_REMAKE_REASON_LABELS[input.reason];
-  logAgentAudit(input.byId, "PROPERTY_CLIP_REJECTED", "Property", input.propertyId, {
+  const meta = {
     shortId: input.shortId,
     source: input.source,
     reason: input.reason,
     comment: input.comment,
     ...(input.decidedAs ? { decidedAs: input.decidedAs } : {}),
-  });
+  };
+  if (input.byId) logAgentAudit(input.byId, "PROPERTY_CLIP_REJECTED", "Property", input.propertyId, meta);
+  else logSystemAudit("PROPERTY_CLIP_AUTO_REJECTED", "Property", input.propertyId, meta);
   emitClipDecision({
     propertyId: input.propertyId,
     outcome: "rejected",

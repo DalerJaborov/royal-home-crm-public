@@ -22,6 +22,9 @@ export const VIDEO_REMAKE_REASONS = [
   "NARRATION_CHANGED",
   /** Новые кадры прислал сотрудник (СММ и др.) в Telegram с «Нужен монтаж» (12.11.2026). */
   "NEW_FOOTAGE",
+  /** Цена нарисована на самой картинке ролика, а в карточке другая (28.12.2026, владелец: «если цена в самом видео
+   *  есть — просто отправляй самому монтажёру»). Исходники не нужны: монтажёр берёт их из прошлой передачи в чате. */
+  "PRICE_IN_PICTURE",
 ] as const;
 export type VideoRemakeReason = (typeof VIDEO_REMAKE_REASONS)[number];
 
@@ -36,6 +39,7 @@ export const VIDEO_REMAKE_REASON_LABELS: Record<VideoRemakeReason, string> = {
   OTHER: "Другое",
   NARRATION_CHANGED: "Новая озвучка: заменить только звук, монтаж прежний",
   NEW_FOOTAGE: "Новые кадры от сотрудника: смонтировать заново",
+  PRICE_IN_PICTURE: "Цена изменилась, а она нарисована на самом ролике: поправить цену на картинке",
 };
 
 /**
@@ -46,7 +50,7 @@ export const VIDEO_REMAKE_REASON_LABELS: Record<VideoRemakeReason, string> = {
  * растёт всегда — это просто «сколько раз объект уходил на монтаж», а отдельно
  * считать вину монтажёра нужно этим списком-исключением).
  */
-export const VIDEO_REMAKE_REASONS_NOT_EDITOR_FAULT: readonly VideoRemakeReason[] = ["CARD_DATA_CHANGED", "NARRATION_CHANGED", "NEW_FOOTAGE"];
+export const VIDEO_REMAKE_REASONS_NOT_EDITOR_FAULT: readonly VideoRemakeReason[] = ["CARD_DATA_CHANGED", "NARRATION_CHANGED", "NEW_FOOTAGE", "PRICE_IN_PICTURE"];
 
 export function isVideoRemakeEditorFault(reason: VideoRemakeReason): boolean {
   return !VIDEO_REMAKE_REASONS_NOT_EDITOR_FAULT.includes(reason);
@@ -107,3 +111,10 @@ export type SendBackToMontajerInput = z.infer<typeof sendBackToMontajerSchema>;
 export const MANUAL_REMOVAL_CHANNELS = ["INSTAGRAM", "TIKTOK"] as const;
 export const markRemovedByHandSchema = z.object({ channel: z.enum(MANUAL_REMOVAL_CHANNELS) });
 export type MarkRemovedByHandInput = z.infer<typeof markRemovedByHandSchema>;
+
+/**
+ * ПЕРЕМОНТАЖ БЕЗ НОВЫХ ИСХОДНИКОВ (28.12.2026). Исходники объекта удаляются с сервера после публикации, но остаются в
+ * чате монтажёра в Telegram. Для этих причин CRM не требует загрузить исходник заново: монтажёр правит то, что уже
+ * сделал, а исходники берёт из прошлой передачи в чате.
+ */
+export const VIDEO_REMAKE_REASONS_WITHOUT_SOURCES: readonly VideoRemakeReason[] = ["PRICE_IN_PICTURE"];

@@ -840,6 +840,13 @@ const settingsUpdateSchema = z.object({
   commentDeleteAfterRefusedHideEnabled: z.boolean().optional(),
   /** Передача РОП: уведомлять директора с кнопками «Подтвердить» / «Отклонить» (16.11.2026). */
   ropTransferAlertEnabled: z.boolean().optional(),
+  /** После смены цены (28.12.2026, lib/priceChangeFollowUp.ts): перерисовать обложку, проверить через 15 минут три пункта
+   *  (описание, обложка, озвучка), ролик с ценой на картинке — сразу монтажёру. */
+  priceChangeCoverRefreshEnabled: z.boolean().optional(),
+  priceChangeCheckEnabled: z.boolean().optional(),
+  priceChangeAutoRemakeEnabled: z.boolean().optional(),
+  /** Сколько роликов CRM сама отправит на перемонтаж из-за старой цены на картинке за сутки (ревью #678). */
+  priceChangeAutoRemakeDailyLimit: z.number().int().min(0).max(100).optional(),
   /** «Соедините с оператором»: бот записывает запрос звонка и зовёт агентов. */
   botCanRequestCallback: z.boolean().optional(),
   /** Дежурный оператор обратных звонков (сейчас Нурмухаммад, потом сменится —
@@ -2083,6 +2090,10 @@ settingsRouter.patch("/", requireAuth, requirePermission("settings.manage"), req
     ...Object.fromEntries(COMMENT_SWITCH_KEYS.filter((k) => rest[k] !== undefined).map((k) => [k, rest[k]])),
     // Выключенное уведомление директору о передачах РОП — кто и когда выключил, должно быть видно.
     ...(rest.ropTransferAlertEnabled !== undefined ? { ropTransferAlertEnabled: rest.ropTransferAlertEnabled } : {}),
+    ...(rest.priceChangeCoverRefreshEnabled !== undefined ? { priceChangeCoverRefreshEnabled: rest.priceChangeCoverRefreshEnabled } : {}),
+    ...(rest.priceChangeCheckEnabled !== undefined ? { priceChangeCheckEnabled: rest.priceChangeCheckEnabled } : {}),
+    ...(rest.priceChangeAutoRemakeEnabled !== undefined ? { priceChangeAutoRemakeEnabled: rest.priceChangeAutoRemakeEnabled } : {}),
+    ...(rest.priceChangeAutoRemakeDailyLimit !== undefined ? { priceChangeAutoRemakeDailyLimit: rest.priceChangeAutoRemakeDailyLimit } : {}),
     // Смена весов KPI меняет и рейтинг, и распределение лидов — в журнале
     // должно быть видно, кто и когда её сделал.
     ...(rest.kpiWeights !== undefined ? { kpiWeights: rest.kpiWeights } : {}),

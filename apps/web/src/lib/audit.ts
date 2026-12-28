@@ -175,6 +175,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   PROPERTY_CLIP_APPROVED: "Готовый ролик одобрен",
   PROPERTY_CLIP_AUTO_APPROVED: "Готовый ролик ушёл в публикацию сам: хозяин не ответил",
   PROPERTY_CLIP_REJECTED: "Готовый ролик возвращён монтажёру",
+  PROPERTY_CLIP_AUTO_REJECTED: "Готовый ролик вернулся монтажёру сам: цена на картинке устарела",
   CLIP_REVIEW_TELEGRAM_TOGGLE: "Ролики на проверку в Telegram: вкл/выкл",
   PROPERTY_FINAL_VIDEO_MANUAL: "Готовый ролик загружен вручную",
   PROPERTY_CAPTIONS_REFRESHED: "Подписи пересобраны",

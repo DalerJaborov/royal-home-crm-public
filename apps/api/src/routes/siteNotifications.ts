@@ -5,6 +5,7 @@ import { can, requireAuth, requirePermission } from "../auth/middleware.js";
 import { maskNestedPropertyTitle } from "../lib/ownerContact.js";
 import { isSiteListedStatus, syncPropertiesToSite } from "../lib/siteSync.js";
 import { buildPropertyUpdateFromSiteChanges } from "../lib/siteEditFields.js";
+import { afterPriceDoor, updatePropertyThroughPriceDoor } from "../lib/priceDoor.js";
 import {
   closePendingPropertyDeleteRequests,
   closeTrashedPropertyWorkSatellites,
@@ -85,7 +86,7 @@ function siteSyncProblem(result: Awaited<ReturnType<typeof syncPropertiesToSite>
  * побочных эффектов, здесь они есть, и обходить их значило бы разобрать
  * пачку, ничего не поменяв ни на сайте, ни в объектах.
  */
-async function resolveOneNotification(id: string, resolution: "ACCEPTED" | "REJECTED"): Promise<ResolveOutcome> {
+async function resolveOneNotification(id: string, resolution: "ACCEPTED" | "REJECTED", actorId?: string): Promise<ResolveOutcome> {
   const notification = await prisma.siteEditNotification.findUnique({
     where: { id },
     include: { property: { include: { district: true, photos: { orderBy: { order: "asc" } } } } },
@@ -211,9 +212,13 @@ async function resolveOneNotification(id: string, resolution: "ACCEPTED" | "REJE
     try {
       const changes = (notification.changes ?? null) as Record<string, unknown> | null;
       if (changes && Object.keys(changes).length > 0) {
-        const updateData = await buildPropertyUpdateFromSiteChanges(changes, notification.property.currency);
+        const updateData = await buildPropertyUpdateFromSiteChanges(changes, notification.property.currency, notification.property);
         if (Object.keys(updateData).length > 0) {
-          await prisma.property.update({ where: { id: notification.propertyId }, data: updateData });
+          // Цена среди правок — через общую дверь (28.12.2026): подпись, описание, обложка, озвучка, история цен.
+          // Сайт уже несёт эту цену — назад не шлём.
+          const write = await prisma.$transaction((tx) =>
+            updatePropertyThroughPriceDoor(tx, notification.propertyId, updateData, "принята правка сайта", { actorId, resyncSite: false, historySource: "SITE" }));
+          void afterPriceDoor(write, { reason: "принята правка сайта", ...(actorId ? { actorId } : {}) });
           // Адрес или описание с сайта — пересверить с реестром строек (фон, наружу ничего не отдаёт).
           void autoLinkPropertyById(notification.propertyId);
         }
@@ -298,7 +303,7 @@ siteNotificationsRouter.post("/:id/resolve", requireAuth, requirePermission("sit
   if (!parsed.success) {
     return res.status(400).json({ error: "Неверные данные", details: parsed.error.flatten() });
   }
-  const outcome = await resolveOneNotification(req.params.id, parsed.data.resolution);
+  const outcome = await resolveOneNotification(req.params.id, parsed.data.resolution, req.agent?.id);
   if (!outcome.ok) return res.status(outcome.status).json({ error: outcome.error });
   const updated = await prisma.siteEditNotification.findUnique({ where: { id: req.params.id } });
   res.json({ ...updated, propertyDeleted: outcome.propertyDeleted ?? false });
@@ -346,7 +351,7 @@ siteNotificationsRouter.post("/resolve-all", requireAuth, requirePermission("sit
     let resolved = 0;
     for (const row of rows) {
       try {
-        const outcome = await resolveOneNotification(row.id, "ACCEPTED");
+        const outcome = await resolveOneNotification(row.id, "ACCEPTED", req.agent?.id);
         if (outcome.ok) resolved++;
       } catch (err) {
         await logSystemError("site-sync", `«Разобрать все» — уведомление ${row.id} не разобрано: ${describeError(err)}`);

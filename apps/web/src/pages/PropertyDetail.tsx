@@ -1,4 +1,5 @@
 import { RuDateField } from "../components/look/fields/RuFields";
+import { PropertyPriceSyncCard } from "../components/PropertyPriceSyncCard";
 import { useCleanShell } from "../hooks/useCleanShell";
 import { useRoyalLook } from "../hooks/useRoyalLook";
 import { RoyalSection } from "../components/look/clients/RoyalSection";
@@ -876,8 +877,12 @@ function PropertyViewCard({
   const shareOpensBlock = canEdit && !isTrashed && <PropertyShareOpensCard propertyId={property.id} />;
   // Один блок озвучки на обе раскладки и телефон (18.11.2026). С 20.11.2026 он стоит рядом со строкой «Ролик», после
   // фото, цены и «кто ведёт», а не первым в карточке (владелец: «как будто это не часть карточки»).
-  const narrationBlock = canEdit && !property.offSite ? <div id="rh-narration" className="scroll-mt-24"><PropertyNarrationManager propertyId={property.id} placement="card"
-    factsKey={[property.type, property.rooms, property.areaSqm, property.floor, property.totalFloors, property.districtId, property.price, property.currency, property.landAreaSotka].join("|")} /></div> : null;
+  const narrationFactsKey = [property.type, property.rooms, property.areaSqm, property.floor, property.totalFloors, property.districtId, property.price, property.currency, property.landAreaSotka].join("|");
+  // «После смены цены» (28.12.2026) — над озвучкой: что осталось со старой ценой и кнопка на каждый пункт.
+  const narrationBlock = canEdit && !property.offSite ? <>
+    <PropertyPriceSyncCard propertyId={property.id} factsKey={narrationFactsKey} />
+    <div id="rh-narration" className="scroll-mt-24"><PropertyNarrationManager propertyId={property.id} placement="card" factsKey={narrationFactsKey} /></div>
+  </> : null;
   // Блок ниже первого экрана — наверху короткая строка-ссылка к нему, только когда одобрить должен этот человек (ревью #334).
   const narrationNudge = canEdit && !property.offSite ? <NarrationApprovalNudge propertyId={property.id} onOpen={() => setTab("short")} /> : null;
   const matchDialog = matchOpen && <MatchPanel mode="property" property={property} open={matchOpen} onClose={() => setMatchOpen(false)} />;

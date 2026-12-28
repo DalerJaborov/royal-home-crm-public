@@ -33,7 +33,7 @@ export function readCarried(v: unknown): CarriedOldPost[] {
 const UNRESOLVED = new Set(["WAITING", "REMOVING"]);
 
 export type OpenReplacementInput = {
-  propertyId: string; reason: string; requestedById: string; comment?: string | null; messageText?: string | null;
+  propertyId: string; reason: string; /** null — вернула сама CRM (ревью #678). */ requestedById: string | null; comment?: string | null; messageText?: string | null;
   /** Версия озвучки, ради которой замена (18.11.2026): карточка показывает ход выпуска именно её. */
   narrationVersionId?: string | null;
   /** false — повторы публикации прошлого ролика пока не гасить (staffClip: файл ещё не принят, откат должен быть полным);

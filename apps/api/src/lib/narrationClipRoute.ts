@@ -3,7 +3,7 @@ import path from "node:path";
 import { narrationVoicelessRemix, propertyPriceTjs } from "@royal-home/shared";
 import { prisma } from "../db.js";
 import { videoHandoffDir } from "../upload.js";
-import { framePriceTjs } from "./clipPriceInFrame.js";
+import { framePrice, type FrameCurrency, type FrameFields } from "./clipPriceInFrame.js";
 import { loadNarrationConfiguration } from "./narrationGeneration.js";
 import { MUSIC_BASE_SOURCE, ownMusicReady } from "./narrationMusic.js";
 import { NARRATION_CLOSED_STATUSES } from "./narrationOptOut.js";
@@ -29,14 +29,32 @@ export type NarrationClipRoute =
   | { kind: "MONTAJER"; published: boolean }
   | { kind: "NONE"; code: NarrationRouteRefusal; picturePrice?: PicturePrice };
 
-/** Цена, набранная монтажёром в кадр: NONE — её там нет, SAME — та же, OLD — другая (сумма в сомони), UNKNOWN — узнать нельзя. */
-export type PicturePrice = { status: "NONE" | "SAME" | "UNKNOWN" } | { status: "OLD"; amount: number };
-export function picturePriceOf(p: { videoHandoffLastFactsText: string | null; price: { toString(): string } | number | null; currency: string | null }, usdToTjs: number | null): PicturePrice {
-  const amount = framePriceTjs(p);
-  if (amount === "none") return { status: "NONE" };
-  const card = propertyPriceTjs(p.price?.toString(), p.currency ?? undefined, usdToTjs);
-  if (!card || amount === "unknown") return { status: "UNKNOWN" };
-  return Math.abs(amount - card) < 1 ? { status: "SAME" } : { status: "OLD", amount };
+/** Цена, набранная монтажёром в кадр: NONE — её там нет, SAME — та же, OLD — другая (сумма и валюта как на картинке), UNKNOWN — узнать нельзя. */
+export type PicturePrice = { status: "NONE" | "SAME" | "UNKNOWN" } | { status: "OLD"; amount: number; currency: FrameCurrency };
+/**
+ * Допуск, когда валюта на картинке и в карточке разная (сомони на картинке у долларового объекта и наоборот): сомони
+ * там посчитаны по курсу дня монтажа, курс с тех пор сдвинулся (ревью #678). ОЦЕНКА: курс доллара к сомони за месяц
+ * ходит в пределах 1–2 %, 3 % — с запасом; правку цены меньше 3 % у такого ролика сторож не увидит.
+ */
+export const PICTURE_CROSS_CURRENCY_SLACK = 0.03;
+const sumText = (n: number) => Math.round(n).toLocaleString("ru-RU").replace(/\s/gu, " ");
+/** «1 367 000 сомони» / «$95 000» — как цена набрана на картинке. */
+export function picturePriceText(p: { amount: number; currency: FrameCurrency }, lang: "ru" | "tg" = "ru"): string {
+  return p.currency === "USD" ? `$${sumText(p.amount)}` : `${sumText(p.amount)} ${lang === "tg" ? "сомонӣ" : "сомони"}`;
+}
+/** Цена на картинке — по проверенным кадрам ролика (lib/clipPriceInFrame.ts, 28.12.2026); не проверено — UNKNOWN, без блокировки. */
+export function picturePriceOf(p: FrameFields & { price: { toString(): string } | number | null; currency: string | null }, usdToTjs: number | null): PicturePrice {
+  const shown = framePrice(p);
+  if (shown === "none") return { status: "NONE" };
+  if (shown === "unknown" || p.price == null) return { status: "UNKNOWN" };
+  const native = Number(p.price.toString());
+  const currency = p.currency === "USD" ? "USD" : "TJS";
+  // Валюта та же — сравниваем как есть, без курса: в карточке и на картинке одна и та же сумма.
+  if (shown.currency === currency) return Math.abs(shown.amount - native) < 1 ? { status: "SAME" } : { status: "OLD", ...shown };
+  const card = propertyPriceTjs(p.price.toString(), currency, usdToTjs);
+  const pictured = propertyPriceTjs(shown.amount, shown.currency, usdToTjs);
+  if (!card || !pictured) return { status: "UNKNOWN" };
+  return Math.abs(pictured - card) <= card * PICTURE_CROSS_CURRENCY_SLACK ? { status: "SAME" } : { status: "OLD", ...shown };
 }
 
 /**

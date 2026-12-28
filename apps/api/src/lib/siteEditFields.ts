@@ -1,7 +1,7 @@
 import type { Currency } from "@royal-home/shared";
 import { prisma } from "../db.js";
 import type { Prisma } from "../generated/prisma/client.js";
-import { fromTjs, loadMoneyContext, roundMoney } from "./money.js";
+import { fromTjs, loadMoneyContext, roundMoney, toTjs, type MoneyContext } from "./money.js";
 import { mentionsRudakiDistrict, RUDAKI_DISTRICT_NAME } from "./serviceArea.js";
 
 /** Определяет район CRM по строке адреса сайта. Возвращает matched=false, если
@@ -43,9 +43,24 @@ function unwrapSiteChangeValue(v: unknown): unknown {
  * Неизвестные/нераспознанные ключи (например editedBy, status) молча пропускаются:
  * это метаданные или поля, которыми управляет только CRM, а не сайт.
  */
+/**
+ * ЦЕНА С САЙТА НЕ ДВИГАЛАСЬ (ревью #678). Сайт всегда шлёт цену в сомони; у долларового объекта CRM переводит её в
+ * доллары по курсу СЕГОДНЯ, и каждая правка на сайте (хоть опечатка в описании) давала ±0,01–0,05 $ — а это смена
+ * цены со всей цепочкой: подпись, посты, «цена снижена», перерисовка обложки, проверка кадров. Совпадение в сомони
+ * с точностью до 1 сомони или 0,5 % (тот же допуск, что в `crmDiffersFromSiteChanges` ниже) — цену не пишем.
+ * Одно правило на вебхук сайта, «Принять правку сайта» и «Разобрать все».
+ */
+export function sitePriceUnchanged(current: { price: { toString(): string } | number; currency: string }, siteTjs: number, money: MoneyContext): boolean {
+  const now = current.currency === "USD" ? toTjs(Number(current.price.toString()), "USD", money) : Number(current.price.toString());
+  if (!Number.isFinite(now)) return false;
+  return Math.abs(now - siteTjs) <= Math.max(1, current.currency === "USD" ? siteTjs * 0.005 : 0);
+}
+
 export async function buildPropertyUpdateFromSiteChanges(
   changes: Record<string, unknown>,
-  propertyCurrency: Currency | string
+  propertyCurrency: Currency | string,
+  /** Нынешняя цена объекта: та же сумма с сайта (с допуском) цену не трогает. Без неё — пишем как пришло (сверка). */
+  current?: { price: { toString(): string } | number; currency: string }
 ): Promise<Prisma.PropertyUncheckedUpdateInput> {
   const data: Prisma.PropertyUncheckedUpdateInput = {};
 
@@ -60,8 +75,10 @@ export async function buildPropertyUpdateFromSiteChanges(
     // объекта тем же курсом и тем же правилом, что и везде (lib/money.ts). Ноль
     // и отрицательное — не цена, а пустое поле на сайте: не принимаем.
     if (Number.isFinite(n) && n > 0) {
-      if (propertyCurrency === "USD") {
-        const ctx = await loadMoneyContext();
+      const ctx = await loadMoneyContext();
+      if (current && sitePriceUnchanged(current, n, ctx)) {
+        // та же цена — ничего не пишем
+      } else if (propertyCurrency === "USD") {
         data.price = roundMoney(fromTjs(n, "USD", ctx));
       } else {
         data.price = n;

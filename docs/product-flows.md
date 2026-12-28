@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **835**. Развилок в самих путях: **2716**; вместе с задачами по расписанию и фоновыми заданиями — **4924**. Модулей: **93**.
+Путей: **836**. Развилок в самих путях: **2719**; вместе с задачами по расписанию и фоновыми заданиями — **4957**. Модулей: **93**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -12579,6 +12579,21 @@
   - res.status(500).json({ error: "Не удалось собрать совет по цене" });
     · ответ 500 — «Не удалось собрать совет по цене»
 
+### GET /api/v1/properties/:id/price-sync
+
+`apps/api/src/routes/properties/videos.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен
+
+- const property = await prisma.property.findUnique({ where: { id: req.params.id } });
+  · читает в базе: property
+- если !property || property.deletedAt
+  - return res.status(404).json({ error: "Объект не найден или удалён" });
+    · ответ 404 — «Объект не найден или удалён»
+- если !canManageProperty(req, property)
+  - return res.status(403).json({ error: "Недостаточно прав" });
+    · ответ 403 — «Недостаточно прав»
+- res.json({ ...(await priceSyncReport(property.id)), canRemake: !sendBackDenied(actor, property, undefined), c…
+  · ответ 200
+
 ### GET /api/v1/properties/:id/price-waitlist
 
 `apps/api/src/routes/properties/stats.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен
@@ -20666,6 +20681,10 @@
     · ответ 503 — «В CRM нет районов»
 - const { id: districtId, matched } = resolveDistrict(d.location, districts);
   · зовёт resolveDistrict()
+- const siteMoney = await loadMoneyContext();
+  · зовёт loadMoneyContext()
+- const keepPrice = !!existing && (existing.status === "SOLD" || sitePriceUnchanged(existing, d.price, siteMone…
+  · зовёт sitePriceUnchanged()
 - async function writePhotos(tx: TxClient, propertyId: string) { if (!d.imageUrls?.length) return; const curren…
   · читает в базе: propertyPhoto
   · удаляет в базе: propertyPhoto
@@ -20674,11 +20693,9 @@
 - пробует
   - property = await prisma.$transaction(async (tx)
     · всё внутри — одной транзакцией
-    · меняет в базе: property
     · создаёт в базе: property
     · создаёт в базе: siteEditNotification
-    - const p = existing ? await tx.property.update({ where: { id: existing.id }, data: updateData }) : await tx.pr…
-      · меняет в базе: property
+    - const p = existing ? (priceWrite = await updatePropertyThroughPriceDoor(tx, existing.id, updateData, "цена с …
       · создаёт в базе: property
     - если !existing
       - await tx.siteEditNotification.create({ data: { propertyId: p.id, action: "CREATED" } });
@@ -20697,9 +20714,11 @@
       · пробрасывает ошибку дальше
   - property = await prisma.$transaction(async (tx)
     · всё внутри — одной транзакцией
-    · меняет в базе: property
-    - const p = await tx.property.update({ where: { id: raced.id }, data: updateData });
-      · меняет в базе: property
+    - const p = (priceWrite = await updatePropertyThroughPriceDoor(tx, raced.id, updateData, "цена с сайта", { resy…
+      · зовёт updatePropertyThroughPriceDoor()
+- если priceWrite
+  - void afterPriceDoor(priceWrite, { reason: "цена с сайта" });
+    · зовёт afterPriceDoor()
 - void autoLinkPropertyById(property.id);
   · зовёт autoLinkPropertyById()
 - void notifyDirectorsOfSiteEdit(property.id, created ? "CREATED" : "UPDATED");
@@ -31286,6 +31305,54 @@
         - console.error(`[systemError] ${source}: ${String(message).slice(0, 1000)} (запись в журнал не удалась: ${err …
           · пишет строку в журнал сервера
 
+### clipFramePriceJob
+
+`apps/api/src/jobs/priceChangeFollowUp.ts`
+
+- const out = await frameCheckAndAutoRemake(propertyId);
+  · зовёт frameCheckAndAutoRemake()
+  - const checked = await checkClipFramePriceDetailed(propertyId, deps);
+    · зовёт checkClipFramePriceDetailed()
+  - const p = await prisma.property.findUnique({ where: { id: propertyId } });
+    · читает в базе: property
+  - если !p || p.deletedAt || p.videoHandoffStatus !== "RECEIVED" || (NARRATION_CLOSED_STATUSES as readonly string[]).…
+    - return { picture: "UNKNOWN", remake: null, retry: false };
+      · дословно из кода
+  - const rate = p.currency === "USD" ? (await loadUsdRateInfo()).rate : null;
+    · зовёт loadUsdRateInfo()
+  - const picture = picturePriceOf(p, rate);
+    · зовёт picturePriceOf()
+  - если picture.status !== "OLD"
+    - return { picture: picture.status, remake: null, retry: picture.status === "UNKNOWN" && checked.verdict === nu…
+      · дословно из кода
+  - const refuse = (remake: AutoRemakeOutcome, why: string): FrameCheckOutcome
+    - logSystemAudit("PROPERTY_FIELDS_CHANGED", "Property", propertyId, { shortId: p.shortId, changes: [{ field: "v…
+      · зовёт logSystemAudit()
+  - если !flags.priceChangeAutoRemakeEnabled
+    - return { picture: "OLD", remake: "OFF", retry: false };
+      · дословно из кода
+  - const recent = await prisma.videoRemakeRequest.findFirst({ where: { propertyId, reason: "PRICE_IN_PICTURE", c…
+    · читает в базе: videoRemakeRequest
+  - если recent
+    - return refuse("RECENT", "по этой причине его уже отправляли за последние сутки");
+      · дословно из кода
+  - const today = await prisma.videoRemakeRequest.count({ where: { reason: "PRICE_IN_PICTURE", requestedById: nul…
+    · считает в базе: videoRemakeRequest
+  - если today >= flags.priceChangeAutoRemakeDailyLimit
+    - await alertAutoRemakeLimit(flags.priceChangeAutoRemakeDailyLimit, p.shortId).catch(() => undefined);
+      · дословно из кода
+    - return refuse("LIMIT", `предел ${flags.priceChangeAutoRemakeDailyLimit} автоперемонтажей в сутки исчерпан`);
+      · дословно из кода
+- если out.retry && (context?.attempt ?? 1) < CLIP_FRAME_MAX_ATTEMPTS
+  - throw new Error("Картинку ролика пока не удалось проверить");
+    · ошибка Error — «Картинку ролика пока не удалось проверить»
+- если late && (out.picture === "OLD" || out.picture === "UNKNOWN")
+  - await queuePriceSyncCheck(propertyId, actorId, 60_000);
+    · зовёт queuePriceSyncCheck()
+    - если !(await loadFlags()).priceChangeCheckEnabled
+      - return false;
+        · дословно из кода
+
 ### clipVoicePriceAlarmJob
 
 `apps/api/src/jobs/clipVoicePriceAlarm.ts`
@@ -33598,6 +33665,96 @@
     · зовёт closeStuckScheduledPhotoPosts()
     - const res = await prisma.propertyPhotoPost.updateMany({ where: { propertyId, status: "SCHEDULED" }, data: { s…
       · меняет в базе: propertyPhotoPost
+
+### priceChangeCheckJob
+
+`apps/api/src/jobs/priceChangeFollowUp.ts`
+
+- const report = await priceSyncReport(propertyId, { afterChange: true });
+  · зовёт priceSyncReport()
+  - const p = await prisma.property.findUnique({ where: { id: propertyId }, include: { narrationVersions: { order…
+    · читает в базе: property
+  - если !p || p.deletedAt || (NARRATION_CLOSED_STATUSES as readonly string[]).includes(p.status)
+    - return empty;
+      · дословно из кода
+  - const rate = p.currency === "USD" ? (await loadUsdRateInfo()).rate : null;
+    · зовёт loadUsdRateInfo()
+  - если p.reelsCaption && channels.length && !p.reelsCaption.includes(buildPriceDisplay(p.price, p.currency))
+    - issues.push({ part: "DESCRIPTION", code: "CAPTION_STALE", action: null, text: "В подписи к ролику нет цены ка…
+      · дословно из кода
+  - если opts.afterChange
+    - если manual.length
+      - issues.push({ part: "DESCRIPTION", code: "CAPTION_MANUAL", action: null, text: `${manual.join(", ")}: поправь…
+        · дословно из кода
+  - если p.socialCoverSquareUrl || p.socialCoverStoryUrl
+    - const stale = p.socialCoverPriceSource ? p.socialCoverPriceSource !== priceSourceOf(p) : p.currency === "TJS"…
+      · зовёт priceSourceOf()
+    - если stale
+      - const now = buildPriceDisplay(p.price, p.currency);
+        · зовёт buildPriceDisplay()
+    - иначе если opts.afterChange && p.socialCoverInputHash?.startsWith(MANUAL_COVER_PREFIX)
+      - issues.push({ part: "COVER", code: "COVER_MANUAL", action: "REDRAW_COVER", text: "Обложку ставили руками, CRM…
+        · дословно из кода
+  - если p.videoHandoffStatus === "RECEIVED"
+    - const picture = picturePriceOf(p, rate);
+      · зовёт picturePriceOf()
+    - если picture.status === "OLD"
+      - issues.push({ part: "COVER", code: "PICTURE_OLD_PRICE", action: "REMAKE", text: `На картинке самого ролика на…
+        · дословно из кода
+    - иначе если picture.status === "UNKNOWN" && frameUnverified(p) && (opts.afterChange || await priceMovedSince(p.id, p.vide…
+      - issues.push({ part: "COVER", code: "PICTURE_UNCHECKED", action: "REMAKE", text: "Картинку ролика проверить по…
+        · дословно из кода
+  - иначе если (p.videoHandoffStatus === "QUEUED" || p.videoHandoffStatus === "SENT_TO_EDITOR") && (p.videoHandoffRemakeReas…
+    - const review = await clipReviewOn();
+      · дословно из кода
+    - issues.push({ part: "COVER", code: "PICTURE_REMAKE_SENT", action: null, text: `Цена была нарисована на самом …
+      · дословно из кода
+  - если latest && !p.narrationOff
+    - const block = narrationVoicePriceBlock(latest, p);
+      · зовёт narrationVoicePriceBlock()
+    - если block
+      - const renewal = await narrationRenewal(p.id);
+        · зовёт narrationRenewal()
+      - если renewal === "PREPARING"
+        - voicePreparing = true;
+          · дословно из кода
+      - иначе если renewal === "READY"
+        - issues.push({ part: "VOICE", code: "VOICE_WAITS_APPROVAL", action: "OPEN_VOICE", ...WAITS_APPROVAL });
+          · дословно из кода
+      - иначе
+        - issues.push({ part: "VOICE", code: "VOICE_STALE", action: "OPEN_VOICE", text: renewal === "STUCK" ? `Озвучка …
+          · дословно из кода
+    - иначе если latest.status === "READY" && !latest.approvedAt && latest.storageKey
+      - issues.push({ part: "VOICE", code: "VOICE_WAITS_APPROVAL", action: "OPEN_VOICE", ...WAITS_APPROVAL });
+        · дословно из кода
+- если more && report.voicePreparing
+  - throw new Error("Новая озвучка ещё собирается");
+    · ошибка Error — «Новая озвучка ещё собирается»
+- если more && (await frameCheckPending(propertyId))
+  - throw new Error("Картинку ролика ещё проверяют");
+    · ошибка Error — «Картинку ролика ещё проверяют»
+- если !report.issues.length
+  - return;
+    · дальше не идёт, ничего не меняя
+- если !who?.people.length
+  - return;
+    · дальше не идёт, ничего не меняя
+- для каждого: const lang of ["ru", "tg"] as const
+  - если !ids.length
+    - continue;
+      · переходит к следующему
+  - await sendPushToAgents(ids, { kind: "task", ...priceSyncSummary(who.shortId, report.issues, lang), url: `/pro…
+    · push-уведомление
+    - return sendPushToAgentsMasked(agentIds, payload, true);
+      · push-уведомление
+
+### priceChangeCoverJob
+
+`apps/api/src/jobs/priceChangeFollowUp.ts`
+
+- если (await refreshCoverAfterPriceChange(propertyId)) === "FAILED"
+  - throw new Error("Обложка с новой ценой не нарисовалась");
+    · ошибка Error — «Обложка с новой ценой не нарисовалась»
 
 ### propertyStatusStoryJob
 

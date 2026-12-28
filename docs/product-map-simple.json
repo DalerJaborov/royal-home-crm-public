@@ -13,13 +13,13 @@
  },
  "totals": {
   "screens": 52,
-  "paths": 835,
+  "paths": 836,
   "cron": 176,
-  "jobs": 41,
-  "conditions": 4885,
-  "untranslatedUnique": 628,
-  "untranslatedTotal": 778,
-  "partialUnique": 1293,
+  "jobs": 44,
+  "conditions": 4918,
+  "untranslatedUnique": 637,
+  "untranslatedTotal": 788,
+  "partialUnique": 1308,
   "translatedShare": 84
  },
  "untranslated": [
@@ -54,6 +54,7 @@
   "!(await exemptCustomerSpam(id.data))",
   "!(await filterInvestigationRecipients([agentId], payload)).length",
   "!(await loadBotCapabilities()).comments",
+  "!(await loadFlags()).priceChangeCheckEnabled",
   "!(await loadRegistrySettings()).enabled",
   "!(await mayUseVideoSession(req, property, session.purpose))",
   "!(await metaCatalogKeyOk(req))",
@@ -159,6 +160,7 @@
   "!options.force && !await turnSettled(intake.eventKey)",
   "!outcome.agentId || client.assignedAgentId !== outcome.agentId",
   "!p || p.deletedAt || (NARRATION_CLOSED_STATUSES as readonly string[]).includes(p.status)",
+  "!p || p.deletedAt || p.videoHandoffStatus !== \"RECEIVED\" || (NARRATION_CLOSED_STATUSES as readonly string[]).…",
   "!pageToken || items.length === 0 || !pageHasFreshThread(items, cutoffMs)",
   "!params.success || !query.success || !verifyAttachmentLink(params.data.name, query.data.a, query.data.e, quer…",
   "!parseDestinationKey(key)",
@@ -221,6 +223,7 @@
   "(await postToTeamGroup({ kind, dedupKey: `deal:${d.id}`, html, image, stickerFileId: await sticker(), voiceTe…",
   "(await prisma.deal.count({ where: { propertyId: existing.id } })) > 0",
   "(await prisma.threadsAccount.count()) > 0",
+  "(await refreshCoverAfterPriceChange(propertyId)) === \"FAILED\"",
   "(await runOutboundRedialTick()) === \"disabled\" && missed === \"disabled\"",
   "(await sendStaffNotice({ agentId: p.agentId, kind: \"shabnam_promises\", html, dedupKey: `shabnam-promise:${p.i…",
   "(await sendStaffNotice({ agentId: r.id, kind: \"shabnam_lost_clients\", html, dedupKey: `shabnam-lost:${summary…",
@@ -238,6 +241,7 @@
   "(latest?.revision ?? 0) !== parsed.data.expectedRevision",
   "(onlyResult || orphan) && (await abortLocalUploadSession(d.id))",
   "(operatorHold.get(operator.id) ?? 0) > now.getTime() || hasLiveCall(operator.id) || !beginOrigination(operato…",
+  "(p.videoHandoffStatus === \"QUEUED\" || p.videoHandoffStatus === \"SENT_TO_EDITOR\") && (p.videoHandoffRemakeReas…",
   "(property.publishedChannels ?? []).includes(\"TIKTOK\")",
   "(property.publishedChannels ?? []).includes(channel)",
   "(renewal === \"PREPARING\" || renewal === \"READY\") && (context?.attempt ?? 1) < CLIP_VOICE_PRICE_ALARM_MAX_ATTE…",
@@ -474,6 +478,7 @@
   "mediaExecutionMode(\"OWNER_REPORT\") !== \"LIVE\"",
   "meta.count + telegram.count === 0",
   "metaIgToken !== undefined && metaIgToken.trim()",
+  "more && (await frameCheckPending(propertyId))",
   "narration.some(version => version.status === \"GENERATING\")",
   "narrationHash(current.plan) !== parsed.data.planHash",
   "narrationPlannerOpen(config, key)",
@@ -493,7 +498,9 @@
   "now.getUTCMinutes() === 0",
   "nowMs - file.mtimeMs < DISK_CLEANUP_MIN_AGE_MS",
   "options.noticeReady && narrationReadyNotice(config)",
+  "opts.afterChange && p.socialCoverInputHash?.startsWith(MANUAL_COVER_PREFIX)",
   "ours.has(bridge.id) || !bridge.channels.some((id) => orphanIds.has(id))",
+  "out.retry && (context?.attempt ?? 1) < CLIP_FRAME_MAX_ATTEMPTS",
   "outcome === \"no-reply\" && capBase && await noteAiRetryNoReply(capBase)",
   "outcome.errorCode === NARRATION_QUOTA_EXCEEDED",
   "ownAgentId && client.assignedAgentId !== ownAgentId",
@@ -504,6 +511,7 @@
   "ownAgentId && taskOwnerId !== ownAgentId",
   "owner && (!force || owner.phone === data.phone)",
   "ownerPhonePlan.kind === \"fixSellerPhone\" && !(await applySellerPhoneFix(tx, ownerPhonePlan, req.agent!.id, ex…",
+  "p.reelsCaption && channels.length && !p.reelsCaption.includes(buildPriceDisplay(p.price, p.currency))",
   "pair.botReplyDelaySec !== undefined || pair.botReplyMaxWaitSec !== undefined || pair.followUpWindowStart !== …",
   "pair.liveVoicePrompt !== undefined && pair.liveVoicePrompt.trim() && pair.liveVoicePrompt.trim() !== DEFAULT_…",
   "pair.workHoursStart !== undefined || pair.workHoursEnd !== undefined || pair.alarmHoursStart !== undefined ||…",
@@ -526,6 +534,7 @@
   "phoneDigitProblem(digits)?.tajik",
   "photo.originalThumbUrl && photo.thumbUrl && photo.thumbUrl !== photo.originalThumbUrl",
   "photo.originalUrl && photo.url !== photo.originalUrl",
+  "picture.status === \"UNKNOWN\" && frameUnverified(p) && (opts.afterChange || await priceMovedSince(p.id, p.vide…",
   "previous != null && pct != null && Math.abs(pct) > JUMP_LIMIT_PCT && !opts.confirmJump",
   "previousActive >= 20 && goneIds.length > previousActive * MAX_GONE_RATIO",
   "previousMontajerAgentId !== undefined && pair.videoMontajerAgentId !== previousMontajerAgentId",
@@ -1056,17 +1065,12 @@
      "conf": "через общую часть"
     },
     {
-     "i": 499,
-     "direct": false,
-     "conf": "через общую часть"
-    },
-    {
      "i": 500,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 507,
+     "i": 501,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -1076,17 +1080,17 @@
      "conf": "через общую часть"
     },
     {
-     "i": 539,
+     "i": 509,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 543,
+     "i": 540,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 545,
+     "i": 544,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -1096,7 +1100,7 @@
      "conf": "через общую часть"
     },
     {
-     "i": 548,
+     "i": 547,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -1111,7 +1115,7 @@
      "conf": "через общую часть"
     },
     {
-     "i": 562,
+     "i": 551,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -1121,7 +1125,7 @@
      "conf": "через общую часть"
     },
     {
-     "i": 565,
+     "i": 564,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -1131,12 +1135,12 @@
      "conf": "через общую часть"
     },
     {
-     "i": 574,
+     "i": 567,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 576,
+     "i": 575,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -1146,12 +1150,12 @@
      "conf": "через общую часть"
     },
     {
-     "i": 581,
+     "i": 578,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 584,
+     "i": 582,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -1166,22 +1170,27 @@
      "conf": "через общую часть"
     },
     {
-     "i": 623,
+     "i": 587,
+     "direct": false,
+     "conf": "через общую часть"
+    },
+    {
+     "i": 624,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
-     "i": 631,
+     "i": 632,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 636,
+     "i": 637,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 786,
+     "i": 787,
      "direct": false,
      "conf": "через общую часть"
     }
@@ -1448,22 +1457,17 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 539,
+     "i": 540,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
-     "i": 546,
+     "i": 547,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
-     "i": 550,
-     "direct": false,
-     "conf": "через часть экрана"
-    },
-    {
-     "i": 562,
+     "i": 551,
      "direct": false,
      "conf": "через часть экрана"
     },
@@ -1473,7 +1477,7 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 565,
+     "i": 564,
      "direct": false,
      "conf": "через часть экрана"
     },
@@ -1483,12 +1487,12 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 574,
+     "i": 567,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
-     "i": 576,
+     "i": 575,
      "direct": false,
      "conf": "через часть экрана"
     },
@@ -1498,12 +1502,12 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 581,
+     "i": 578,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
-     "i": 584,
+     "i": 582,
      "direct": false,
      "conf": "через часть экрана"
     },
@@ -1518,7 +1522,7 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 604,
+     "i": 587,
      "direct": false,
      "conf": "через часть экрана"
     },
@@ -1528,7 +1532,7 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 610,
+     "i": 606,
      "direct": false,
      "conf": "через часть экрана"
     },
@@ -1553,17 +1557,22 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 624,
+     "i": 615,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
-     "i": 626,
+     "i": 625,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
      "i": 627,
+     "direct": false,
+     "conf": "через часть экрана"
+    },
+    {
+     "i": 628,
      "direct": false,
      "conf": "через часть экрана"
     }
@@ -1974,17 +1983,12 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 501,
+     "i": 502,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
-     "i": 503,
-     "direct": false,
-     "conf": "через часть экрана"
-    },
-    {
-     "i": 506,
+     "i": 504,
      "direct": false,
      "conf": "через часть экрана"
     },
@@ -1999,17 +2003,17 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 510,
+     "i": 509,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
-     "i": 526,
+     "i": 511,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
-     "i": 528,
+     "i": 527,
      "direct": false,
      "conf": "через часть экрана"
     },
@@ -2019,17 +2023,17 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 533,
+     "i": 530,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
-     "i": 535,
+     "i": 534,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
-     "i": 538,
+     "i": 536,
      "direct": false,
      "conf": "через часть экрана"
     },
@@ -2061,12 +2065,12 @@
     {
      "i": 544,
      "direct": false,
-     "conf": "через общую часть"
+     "conf": "через часть экрана"
     },
     {
      "i": 545,
      "direct": false,
-     "conf": "через часть экрана"
+     "conf": "через общую часть"
     },
     {
      "i": 546,
@@ -2074,7 +2078,7 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 548,
+     "i": 547,
      "direct": false,
      "conf": "через часть экрана"
     },
@@ -2089,7 +2093,7 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 562,
+     "i": 551,
      "direct": false,
      "conf": "через часть экрана"
     },
@@ -2114,7 +2118,7 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 573,
+     "i": 567,
      "direct": false,
      "conf": "через часть экрана"
     },
@@ -2124,7 +2128,7 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 576,
+     "i": 575,
      "direct": false,
      "conf": "через часть экрана"
     },
@@ -2134,17 +2138,17 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 579,
+     "i": 578,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
-     "i": 581,
+     "i": 580,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
-     "i": 583,
+     "i": 582,
      "direct": false,
      "conf": "через часть экрана"
     },
@@ -2169,22 +2173,22 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 797,
+     "i": 588,
+     "direct": false,
+     "conf": "через часть экрана"
+    },
+    {
+     "i": 798,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 799,
+     "i": 800,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 803,
-     "direct": false,
-     "conf": "через общую часть"
-    },
-    {
-     "i": 805,
+     "i": 804,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -2204,7 +2208,7 @@
      "conf": "через общую часть"
     },
     {
-     "i": 813,
+     "i": 809,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -2215,6 +2219,11 @@
     },
     {
      "i": 815,
+     "direct": false,
+     "conf": "через общую часть"
+    },
+    {
+     "i": 816,
      "direct": false,
      "conf": "через общую часть"
     }
@@ -2286,22 +2295,17 @@
      "conf": "через общую часть"
     },
     {
-     "i": 797,
+     "i": 798,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 799,
+     "i": 800,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 803,
-     "direct": false,
-     "conf": "через общую часть"
-    },
-    {
-     "i": 805,
+     "i": 804,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -2321,7 +2325,7 @@
      "conf": "через общую часть"
     },
     {
-     "i": 813,
+     "i": 809,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -2332,6 +2336,11 @@
     },
     {
      "i": 815,
+     "direct": false,
+     "conf": "через общую часть"
+    },
+    {
+     "i": 816,
      "direct": false,
      "conf": "через общую часть"
     }
@@ -2497,22 +2506,17 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 661,
-     "direct": false,
-     "conf": "через часть экрана"
-    },
-    {
      "i": 662,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
-     "i": 673,
+     "i": 663,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
-     "i": 675,
+     "i": 674,
      "direct": false,
      "conf": "через часть экрана"
     },
@@ -2547,12 +2551,12 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 687,
+     "i": 682,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
-     "i": 689,
+     "i": 688,
      "direct": false,
      "conf": "через часть экрана"
     },
@@ -2587,12 +2591,12 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 701,
+     "i": 696,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
-     "i": 715,
+     "i": 702,
      "direct": false,
      "conf": "через часть экрана"
     },
@@ -2602,7 +2606,7 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 727,
+     "i": 717,
      "direct": false,
      "conf": "через часть экрана"
     },
@@ -2622,22 +2626,22 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 797,
+     "i": 731,
+     "direct": false,
+     "conf": "через часть экрана"
+    },
+    {
+     "i": 798,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 799,
+     "i": 800,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 803,
-     "direct": false,
-     "conf": "через общую часть"
-    },
-    {
-     "i": 805,
+     "i": 804,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -2657,7 +2661,7 @@
      "conf": "через общую часть"
     },
     {
-     "i": 813,
+     "i": 809,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -2668,6 +2672,11 @@
     },
     {
      "i": 815,
+     "direct": false,
+     "conf": "через общую часть"
+    },
+    {
+     "i": 816,
      "direct": false,
      "conf": "через общую часть"
     }
@@ -3034,17 +3043,12 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 501,
+     "i": 502,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
-     "i": 503,
-     "direct": false,
-     "conf": "через часть экрана"
-    },
-    {
-     "i": 506,
+     "i": 504,
      "direct": false,
      "conf": "через часть экрана"
     },
@@ -3059,22 +3063,22 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 510,
+     "i": 509,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
-     "i": 513,
+     "i": 511,
+     "direct": false,
+     "conf": "через часть экрана"
+    },
+    {
+     "i": 514,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 526,
-     "direct": false,
-     "conf": "через часть экрана"
-    },
-    {
-     "i": 528,
+     "i": 527,
      "direct": false,
      "conf": "через часть экрана"
     },
@@ -3084,17 +3088,17 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 533,
+     "i": 530,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
-     "i": 535,
+     "i": 534,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
-     "i": 538,
+     "i": 536,
      "direct": false,
      "conf": "через часть экрана"
     },
@@ -3124,7 +3128,7 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 545,
+     "i": 544,
      "direct": false,
      "conf": "через часть экрана"
     },
@@ -3134,7 +3138,7 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 548,
+     "i": 547,
      "direct": false,
      "conf": "через часть экрана"
     },
@@ -3149,7 +3153,7 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 562,
+     "i": 551,
      "direct": false,
      "conf": "через часть экрана"
     },
@@ -3174,7 +3178,7 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 573,
+     "i": 567,
      "direct": false,
      "conf": "через часть экрана"
     },
@@ -3184,7 +3188,7 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 576,
+     "i": 575,
      "direct": false,
      "conf": "через часть экрана"
     },
@@ -3194,17 +3198,17 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 579,
+     "i": 578,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
-     "i": 581,
+     "i": 580,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
-     "i": 583,
+     "i": 582,
      "direct": false,
      "conf": "через часть экрана"
     },
@@ -3229,9 +3233,9 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 740,
+     "i": 588,
      "direct": false,
-     "conf": "через общую часть"
+     "conf": "через часть экрана"
     },
     {
      "i": 741,
@@ -3244,7 +3248,7 @@
      "conf": "через общую часть"
     },
     {
-     "i": 828,
+     "i": 743,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -3255,6 +3259,11 @@
     },
     {
      "i": 830,
+     "direct": false,
+     "conf": "через общую часть"
+    },
+    {
+     "i": 831,
      "direct": false,
      "conf": "через общую часть"
     }
@@ -3456,17 +3465,12 @@
      "conf": "через общую часть"
     },
     {
-     "i": 501,
+     "i": 502,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 503,
-     "direct": false,
-     "conf": "через общую часть"
-    },
-    {
-     "i": 506,
+     "i": 504,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -3481,17 +3485,17 @@
      "conf": "через общую часть"
     },
     {
-     "i": 510,
+     "i": 509,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 526,
+     "i": 511,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 528,
+     "i": 527,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -3501,17 +3505,17 @@
      "conf": "через общую часть"
     },
     {
-     "i": 533,
+     "i": 530,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 535,
+     "i": 534,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 538,
+     "i": 536,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -3541,7 +3545,7 @@
      "conf": "через общую часть"
     },
     {
-     "i": 545,
+     "i": 544,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -3551,7 +3555,7 @@
      "conf": "через общую часть"
     },
     {
-     "i": 548,
+     "i": 547,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -3566,7 +3570,7 @@
      "conf": "через общую часть"
     },
     {
-     "i": 562,
+     "i": 551,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -3591,7 +3595,7 @@
      "conf": "через общую часть"
     },
     {
-     "i": 573,
+     "i": 567,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -3601,7 +3605,7 @@
      "conf": "через общую часть"
     },
     {
-     "i": 576,
+     "i": 575,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -3611,17 +3615,17 @@
      "conf": "через общую часть"
     },
     {
-     "i": 579,
+     "i": 578,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 581,
+     "i": 580,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 583,
+     "i": 582,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -3646,9 +3650,9 @@
      "conf": "через общую часть"
     },
     {
-     "i": 661,
+     "i": 588,
      "direct": false,
-     "conf": "через часть экрана"
+     "conf": "через общую часть"
     },
     {
      "i": 662,
@@ -3656,12 +3660,12 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 673,
+     "i": 663,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
-     "i": 675,
+     "i": 674,
      "direct": false,
      "conf": "через часть экрана"
     },
@@ -3696,12 +3700,12 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 687,
+     "i": 682,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
-     "i": 689,
+     "i": 688,
      "direct": false,
      "conf": "через часть экрана"
     },
@@ -3736,12 +3740,12 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 701,
+     "i": 696,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
-     "i": 715,
+     "i": 702,
      "direct": false,
      "conf": "через часть экрана"
     },
@@ -3751,7 +3755,7 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 727,
+     "i": 717,
      "direct": false,
      "conf": "через часть экрана"
     },
@@ -3767,6 +3771,11 @@
     },
     {
      "i": 730,
+     "direct": false,
+     "conf": "через часть экрана"
+    },
+    {
+     "i": 731,
      "direct": false,
      "conf": "через часть экрана"
     }
@@ -3847,17 +3856,17 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 606,
-     "direct": false,
-     "conf": "через общую часть"
-    },
-    {
      "i": 607,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 609,
+     "i": 608,
+     "direct": false,
+     "conf": "через общую часть"
+    },
+    {
+     "i": 610,
      "direct": false,
      "conf": "через общую часть"
     }
@@ -4114,7 +4123,7 @@
      "conf": "через общую часть"
     },
     {
-     "i": 699,
+     "i": 700,
      "direct": false,
      "conf": "через общую часть"
     }
@@ -4170,7 +4179,7 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 773,
+     "i": 774,
      "direct": false,
      "conf": "через часть экрана"
     }
@@ -4246,12 +4255,12 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 717,
+     "i": 718,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
-     "i": 772,
+     "i": 773,
      "direct": true,
      "conf": "точно"
     }
@@ -4542,37 +4551,32 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 499,
-     "direct": false,
-     "conf": "через часть экрана"
-    },
-    {
      "i": 500,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
-     "i": 539,
-     "direct": false,
-     "conf": "через общую часть"
-    },
-    {
-     "i": 565,
-     "direct": false,
-     "conf": "через общую часть"
-    },
-    {
-     "i": 581,
-     "direct": false,
-     "conf": "через общую часть"
-    },
-    {
-     "i": 628,
+     "i": 501,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
-     "i": 630,
+     "i": 540,
+     "direct": false,
+     "conf": "через общую часть"
+    },
+    {
+     "i": 566,
+     "direct": false,
+     "conf": "через общую часть"
+    },
+    {
+     "i": 582,
+     "direct": false,
+     "conf": "через общую часть"
+    },
+    {
+     "i": 629,
      "direct": false,
      "conf": "через часть экрана"
     },
@@ -4584,7 +4588,7 @@
     {
      "i": 632,
      "direct": false,
-     "conf": "через общую часть"
+     "conf": "через часть экрана"
     },
     {
      "i": 633,
@@ -4592,17 +4596,22 @@
      "conf": "через общую часть"
     },
     {
-     "i": 635,
+     "i": 634,
      "direct": false,
      "conf": "через общую часть"
     },
     {
      "i": 636,
      "direct": false,
+     "conf": "через общую часть"
+    },
+    {
+     "i": 637,
+     "direct": false,
      "conf": "через часть экрана"
     },
     {
-     "i": 786,
+     "i": 787,
      "direct": false,
      "conf": "через часть экрана"
     }
@@ -4808,17 +4817,12 @@
      "conf": "через общую часть"
     },
     {
-     "i": 501,
+     "i": 502,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 503,
-     "direct": false,
-     "conf": "через общую часть"
-    },
-    {
-     "i": 506,
+     "i": 504,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -4833,17 +4837,17 @@
      "conf": "через общую часть"
     },
     {
-     "i": 510,
+     "i": 509,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 526,
+     "i": 511,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 528,
+     "i": 527,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -4853,17 +4857,17 @@
      "conf": "через общую часть"
     },
     {
-     "i": 533,
+     "i": 530,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 535,
+     "i": 534,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 538,
+     "i": 536,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -4893,7 +4897,7 @@
      "conf": "через общую часть"
     },
     {
-     "i": 545,
+     "i": 544,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -4903,7 +4907,7 @@
      "conf": "через общую часть"
     },
     {
-     "i": 548,
+     "i": 547,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -4918,7 +4922,7 @@
      "conf": "через общую часть"
     },
     {
-     "i": 562,
+     "i": 551,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -4943,7 +4947,7 @@
      "conf": "через общую часть"
     },
     {
-     "i": 573,
+     "i": 567,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -4953,7 +4957,7 @@
      "conf": "через общую часть"
     },
     {
-     "i": 576,
+     "i": 575,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -4963,17 +4967,17 @@
      "conf": "через общую часть"
     },
     {
-     "i": 579,
+     "i": 578,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 581,
+     "i": 580,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 583,
+     "i": 582,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -4998,22 +5002,22 @@
      "conf": "через общую часть"
     },
     {
-     "i": 797,
+     "i": 588,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 799,
+     "i": 798,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 803,
+     "i": 800,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 805,
+     "i": 804,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -5033,7 +5037,7 @@
      "conf": "через общую часть"
     },
     {
-     "i": 813,
+     "i": 809,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -5044,6 +5048,11 @@
     },
     {
      "i": 815,
+     "direct": false,
+     "conf": "через общую часть"
+    },
+    {
+     "i": 816,
      "direct": false,
      "conf": "через общую часть"
     }
@@ -5224,17 +5233,12 @@
      "conf": "через общую часть"
     },
     {
-     "i": 499,
-     "direct": false,
-     "conf": "через общую часть"
-    },
-    {
      "i": 500,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 507,
+     "i": 501,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -5244,12 +5248,12 @@
      "conf": "через общую часть"
     },
     {
-     "i": 539,
+     "i": 509,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 548,
+     "i": 540,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -5264,17 +5268,22 @@
      "conf": "через общую часть"
     },
     {
-     "i": 631,
+     "i": 551,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 636,
+     "i": 632,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 786,
+     "i": 637,
+     "direct": false,
+     "conf": "через общую часть"
+    },
+    {
+     "i": 787,
      "direct": false,
      "conf": "через общую часть"
     }
@@ -5575,17 +5584,12 @@
      "conf": "через общую часть"
     },
     {
-     "i": 501,
+     "i": 502,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 503,
-     "direct": false,
-     "conf": "через общую часть"
-    },
-    {
-     "i": 506,
+     "i": 504,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -5600,17 +5604,17 @@
      "conf": "через общую часть"
     },
     {
-     "i": 510,
+     "i": 509,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 526,
+     "i": 511,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 528,
+     "i": 527,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -5620,17 +5624,17 @@
      "conf": "через общую часть"
     },
     {
-     "i": 533,
+     "i": 530,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 535,
+     "i": 534,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 538,
+     "i": 536,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -5660,7 +5664,7 @@
      "conf": "через общую часть"
     },
     {
-     "i": 545,
+     "i": 544,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -5670,7 +5674,7 @@
      "conf": "через общую часть"
     },
     {
-     "i": 548,
+     "i": 547,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -5685,7 +5689,7 @@
      "conf": "через общую часть"
     },
     {
-     "i": 562,
+     "i": 551,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -5710,7 +5714,7 @@
      "conf": "через общую часть"
     },
     {
-     "i": 573,
+     "i": 567,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -5720,7 +5724,7 @@
      "conf": "через общую часть"
     },
     {
-     "i": 576,
+     "i": 575,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -5730,17 +5734,17 @@
      "conf": "через общую часть"
     },
     {
-     "i": 579,
+     "i": 578,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 581,
+     "i": 580,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 583,
+     "i": 582,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -5766,6 +5770,11 @@
     },
     {
      "i": 588,
+     "direct": false,
+     "conf": "через общую часть"
+    },
+    {
+     "i": 589,
      "direct": true,
      "conf": "точно"
     }
@@ -6023,27 +6032,27 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 499,
-     "direct": false,
-     "conf": "через часть экрана"
-    },
-    {
      "i": 500,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
-     "i": 631,
+     "i": 501,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
-     "i": 636,
+     "i": 632,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
-     "i": 786,
+     "i": 637,
+     "direct": false,
+     "conf": "через часть экрана"
+    },
+    {
+     "i": 787,
      "direct": false,
      "conf": "через часть экрана"
     }
@@ -6254,14 +6263,9 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 596,
+     "i": 597,
      "direct": false,
      "conf": "через часть экрана"
-    },
-    {
-     "i": 597,
-     "direct": true,
-     "conf": "точно"
     },
     {
      "i": 598,
@@ -6270,21 +6274,21 @@
     },
     {
      "i": 599,
-     "direct": false,
-     "conf": "через часть экрана"
-    },
-    {
-     "i": 600,
      "direct": true,
      "conf": "точно"
     },
     {
-     "i": 601,
+     "i": 600,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
-     "i": 661,
+     "i": 601,
+     "direct": true,
+     "conf": "точно"
+    },
+    {
+     "i": 602,
      "direct": false,
      "conf": "через часть экрана"
     },
@@ -6294,17 +6298,17 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 668,
+     "i": 663,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
-     "i": 673,
+     "i": 669,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
-     "i": 675,
+     "i": 674,
      "direct": false,
      "conf": "через часть экрана"
     },
@@ -6339,12 +6343,12 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 687,
+     "i": 682,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
-     "i": 689,
+     "i": 688,
      "direct": false,
      "conf": "через часть экрана"
     },
@@ -6379,12 +6383,12 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 701,
+     "i": 696,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
-     "i": 715,
+     "i": 702,
      "direct": false,
      "conf": "через часть экрана"
     },
@@ -6394,7 +6398,7 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 727,
+     "i": 717,
      "direct": false,
      "conf": "через часть экрана"
     },
@@ -6410,6 +6414,11 @@
     },
     {
      "i": 730,
+     "direct": false,
+     "conf": "через часть экрана"
+    },
+    {
+     "i": 731,
      "direct": false,
      "conf": "через часть экрана"
     }
@@ -6485,17 +6494,12 @@
      "conf": "через общую часть"
     },
     {
-     "i": 501,
+     "i": 502,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 503,
-     "direct": false,
-     "conf": "через общую часть"
-    },
-    {
-     "i": 506,
+     "i": 504,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -6510,17 +6514,17 @@
      "conf": "через общую часть"
     },
     {
-     "i": 510,
+     "i": 509,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 526,
+     "i": 511,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 528,
+     "i": 527,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -6530,29 +6534,29 @@
      "conf": "через общую часть"
     },
     {
-     "i": 533,
+     "i": 530,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 535,
+     "i": 534,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 538,
+     "i": 536,
      "direct": false,
      "conf": "через общую часть"
     },
     {
      "i": 539,
      "direct": false,
-     "conf": "через часть экрана"
+     "conf": "через общую часть"
     },
     {
      "i": 540,
      "direct": false,
-     "conf": "через общую часть"
+     "conf": "через часть экрана"
     },
     {
      "i": 541,
@@ -6570,7 +6574,7 @@
      "conf": "через общую часть"
     },
     {
-     "i": 545,
+     "i": 544,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -6580,7 +6584,7 @@
      "conf": "через общую часть"
     },
     {
-     "i": 548,
+     "i": 547,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -6595,7 +6599,7 @@
      "conf": "через общую часть"
     },
     {
-     "i": 562,
+     "i": 551,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -6612,15 +6616,15 @@
     {
      "i": 565,
      "direct": false,
-     "conf": "через часть экрана"
+     "conf": "через общую часть"
     },
     {
      "i": 566,
      "direct": false,
-     "conf": "через общую часть"
+     "conf": "через часть экрана"
     },
     {
-     "i": 573,
+     "i": 567,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -6630,7 +6634,7 @@
      "conf": "через общую часть"
     },
     {
-     "i": 576,
+     "i": 575,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -6640,19 +6644,19 @@
      "conf": "через общую часть"
     },
     {
-     "i": 579,
+     "i": 578,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 581,
+     "i": 580,
      "direct": false,
-     "conf": "через часть экрана"
+     "conf": "через общую часть"
     },
     {
      "i": 582,
      "direct": false,
-     "conf": "через общую часть"
+     "conf": "через часть экрана"
     },
     {
      "i": 583,
@@ -6676,6 +6680,11 @@
     },
     {
      "i": 587,
+     "direct": false,
+     "conf": "через общую часть"
+    },
+    {
+     "i": 588,
      "direct": false,
      "conf": "через общую часть"
     }
@@ -7348,7 +7357,7 @@
     {
      "i": 453,
      "direct": false,
-     "conf": "через общую часть"
+     "conf": "через часть экрана"
     },
     {
      "i": 454,
@@ -7501,7 +7510,7 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 499,
+     "i": 498,
      "direct": false,
      "conf": "через часть экрана"
     },
@@ -7513,7 +7522,7 @@
     {
      "i": 501,
      "direct": false,
-     "conf": "через общую часть"
+     "conf": "через часть экрана"
     },
     {
      "i": 502,
@@ -7558,10 +7567,10 @@
     {
      "i": 510,
      "direct": false,
-     "conf": "через общую часть"
+     "conf": "через часть экрана"
     },
     {
-     "i": 513,
+     "i": 511,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -7603,12 +7612,12 @@
     {
      "i": 521,
      "direct": false,
-     "conf": "через часть экрана"
+     "conf": "через общую часть"
     },
     {
      "i": 522,
      "direct": false,
-     "conf": "через общую часть"
+     "conf": "через часть экрана"
     },
     {
      "i": 523,
@@ -7616,19 +7625,19 @@
      "conf": "через общую часть"
     },
     {
-     "i": 526,
+     "i": 524,
      "direct": false,
      "conf": "через общую часть"
     },
     {
      "i": 527,
      "direct": false,
-     "conf": "через часть экрана"
+     "conf": "через общую часть"
     },
     {
      "i": 528,
      "direct": false,
-     "conf": "через общую часть"
+     "conf": "через часть экрана"
     },
     {
      "i": 529,
@@ -7641,19 +7650,19 @@
      "conf": "через общую часть"
     },
     {
-     "i": 532,
+     "i": 531,
      "direct": false,
      "conf": "через общую часть"
     },
     {
      "i": 533,
      "direct": false,
-     "conf": "через часть экрана"
+     "conf": "через общую часть"
     },
     {
      "i": 534,
      "direct": false,
-     "conf": "через общую часть"
+     "conf": "через часть экрана"
     },
     {
      "i": 535,
@@ -7661,7 +7670,7 @@
      "conf": "через общую часть"
     },
     {
-     "i": 537,
+     "i": 536,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -7711,7 +7720,7 @@
      "conf": "через общую часть"
     },
     {
-     "i": 548,
+     "i": 547,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -7726,7 +7735,7 @@
      "conf": "через общую часть"
     },
     {
-     "i": 562,
+     "i": 551,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -7751,7 +7760,7 @@
      "conf": "через общую часть"
     },
     {
-     "i": 573,
+     "i": 567,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -7761,7 +7770,7 @@
      "conf": "через общую часть"
     },
     {
-     "i": 576,
+     "i": 575,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -7771,12 +7780,12 @@
      "conf": "через общую часть"
     },
     {
-     "i": 579,
+     "i": 578,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 581,
+     "i": 580,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -7811,19 +7820,19 @@
      "conf": "через общую часть"
     },
     {
-     "i": 631,
-     "direct": false,
-     "conf": "через часть экрана"
-    },
-    {
-     "i": 636,
-     "direct": false,
-     "conf": "через часть экрана"
-    },
-    {
-     "i": 740,
+     "i": 588,
      "direct": false,
      "conf": "через общую часть"
+    },
+    {
+     "i": 632,
+     "direct": false,
+     "conf": "через часть экрана"
+    },
+    {
+     "i": 637,
+     "direct": false,
+     "conf": "через часть экрана"
     },
     {
      "i": 741,
@@ -7836,9 +7845,9 @@
      "conf": "через общую часть"
     },
     {
-     "i": 784,
+     "i": 743,
      "direct": false,
-     "conf": "через часть экрана"
+     "conf": "через общую часть"
     },
     {
      "i": 785,
@@ -7851,7 +7860,12 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 788,
+     "i": 787,
+     "direct": false,
+     "conf": "через часть экрана"
+    },
+    {
+     "i": 789,
      "direct": false,
      "conf": "через часть экрана"
     }
@@ -8012,17 +8026,12 @@
      "conf": "через общую часть"
     },
     {
-     "i": 501,
+     "i": 502,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 503,
-     "direct": false,
-     "conf": "через общую часть"
-    },
-    {
-     "i": 506,
+     "i": 504,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -8037,17 +8046,17 @@
      "conf": "через общую часть"
     },
     {
-     "i": 510,
+     "i": 509,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 526,
+     "i": 511,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 528,
+     "i": 527,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -8062,7 +8071,7 @@
      "conf": "через общую часть"
     },
     {
-     "i": 532,
+     "i": 531,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -8082,7 +8091,7 @@
      "conf": "через общую часть"
     },
     {
-     "i": 538,
+     "i": 536,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -8112,7 +8121,7 @@
      "conf": "через общую часть"
     },
     {
-     "i": 545,
+     "i": 544,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -8122,7 +8131,7 @@
      "conf": "через общую часть"
     },
     {
-     "i": 548,
+     "i": 547,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -8142,7 +8151,7 @@
      "conf": "через общую часть"
     },
     {
-     "i": 553,
+     "i": 552,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -8152,19 +8161,19 @@
      "conf": "через общую часть"
     },
     {
-     "i": 557,
+     "i": 555,
      "direct": false,
      "conf": "через общую часть"
     },
     {
      "i": 558,
      "direct": false,
-     "conf": "через часть экрана"
+     "conf": "через общую часть"
     },
     {
      "i": 559,
      "direct": false,
-     "conf": "через общую часть"
+     "conf": "через часть экрана"
     },
     {
      "i": 560,
@@ -8174,12 +8183,12 @@
     {
      "i": 561,
      "direct": false,
-     "conf": "через часть экрана"
+     "conf": "через общую часть"
     },
     {
      "i": 562,
      "direct": false,
-     "conf": "через общую часть"
+     "conf": "через часть экрана"
     },
     {
      "i": 563,
@@ -8202,7 +8211,7 @@
      "conf": "через общую часть"
     },
     {
-     "i": 573,
+     "i": 567,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -8212,7 +8221,7 @@
      "conf": "через общую часть"
     },
     {
-     "i": 576,
+     "i": 575,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -8222,17 +8231,17 @@
      "conf": "через общую часть"
     },
     {
-     "i": 579,
+     "i": 578,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 581,
+     "i": 580,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 583,
+     "i": 582,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -8253,6 +8262,11 @@
     },
     {
      "i": 587,
+     "direct": false,
+     "conf": "через общую часть"
+    },
+    {
+     "i": 588,
      "direct": false,
      "conf": "через общую часть"
     }
@@ -8343,22 +8357,17 @@
      "conf": "через общую часть"
     },
     {
-     "i": 539,
+     "i": 540,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
-     "i": 546,
+     "i": 547,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
-     "i": 550,
-     "direct": false,
-     "conf": "через часть экрана"
-    },
-    {
-     "i": 562,
+     "i": 551,
      "direct": false,
      "conf": "через часть экрана"
     },
@@ -8368,7 +8377,7 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 565,
+     "i": 564,
      "direct": false,
      "conf": "через часть экрана"
     },
@@ -8378,12 +8387,12 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 574,
+     "i": 567,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
-     "i": 576,
+     "i": 575,
      "direct": false,
      "conf": "через часть экрана"
     },
@@ -8393,12 +8402,12 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 581,
+     "i": 578,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
-     "i": 584,
+     "i": 582,
      "direct": false,
      "conf": "через часть экрана"
     },
@@ -8408,7 +8417,7 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 661,
+     "i": 586,
      "direct": false,
      "conf": "через часть экрана"
     },
@@ -8418,12 +8427,12 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 673,
+     "i": 663,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
-     "i": 675,
+     "i": 674,
      "direct": false,
      "conf": "через часть экрана"
     },
@@ -8458,12 +8467,12 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 687,
+     "i": 682,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
-     "i": 689,
+     "i": 688,
      "direct": false,
      "conf": "через часть экрана"
     },
@@ -8498,12 +8507,12 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 701,
+     "i": 696,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
-     "i": 715,
+     "i": 702,
      "direct": false,
      "conf": "через часть экрана"
     },
@@ -8513,7 +8522,7 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 727,
+     "i": 717,
      "direct": false,
      "conf": "через часть экрана"
     },
@@ -8529,6 +8538,11 @@
     },
     {
      "i": 730,
+     "direct": false,
+     "conf": "через часть экрана"
+    },
+    {
+     "i": 731,
      "direct": false,
      "conf": "через часть экрана"
     }
@@ -8554,7 +8568,7 @@
      "conf": "через общую часть"
     },
     {
-     "i": 623,
+     "i": 624,
      "direct": false,
      "conf": "через общую часть"
     }
@@ -8570,17 +8584,12 @@
    "redirect": null,
    "eps": [
     {
-     "i": 539,
+     "i": 540,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
-     "i": 563,
-     "direct": false,
-     "conf": "через часть экрана"
-    },
-    {
-     "i": 604,
+     "i": 564,
      "direct": false,
      "conf": "через часть экрана"
     },
@@ -8590,7 +8599,7 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 610,
+     "i": 606,
      "direct": false,
      "conf": "через часть экрана"
     },
@@ -8630,9 +8639,9 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 619,
+     "i": 618,
      "direct": false,
-     "conf": "через общую часть"
+     "conf": "через часть экрана"
     },
     {
      "i": 620,
@@ -8642,7 +8651,7 @@
     {
      "i": 621,
      "direct": false,
-     "conf": "через часть экрана"
+     "conf": "через общую часть"
     },
     {
      "i": 622,
@@ -8660,12 +8669,17 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 626,
+     "i": 625,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
      "i": 627,
+     "direct": false,
+     "conf": "через часть экрана"
+    },
+    {
+     "i": 628,
      "direct": false,
      "conf": "через часть экрана"
     }
@@ -8756,11 +8770,6 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 637,
-     "direct": false,
-     "conf": "через часть экрана"
-    },
-    {
      "i": 638,
      "direct": false,
      "conf": "через часть экрана"
@@ -8816,17 +8825,17 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 650,
-     "direct": false,
-     "conf": "через общую часть"
-    },
-    {
-     "i": 652,
+     "i": 649,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
-     "i": 654,
+     "i": 651,
+     "direct": false,
+     "conf": "через общую часть"
+    },
+    {
+     "i": 653,
      "direct": false,
      "conf": "через часть экрана"
     },
@@ -8857,6 +8866,11 @@
     },
     {
      "i": 660,
+     "direct": false,
+     "conf": "через часть экрана"
+    },
+    {
+     "i": 661,
      "direct": false,
      "conf": "через часть экрана"
     }
@@ -8998,17 +9012,12 @@
      "conf": "через общую часть"
     },
     {
-     "i": 670,
-     "direct": false,
-     "conf": "через общую часть"
-    },
-    {
      "i": 671,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 682,
+     "i": 672,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -9033,7 +9042,7 @@
      "conf": "через общую часть"
     },
     {
-     "i": 717,
+     "i": 687,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -9083,12 +9092,17 @@
      "conf": "через общую часть"
     },
     {
-     "i": 739,
+     "i": 727,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 743,
+     "i": 740,
+     "direct": false,
+     "conf": "через общую часть"
+    },
+    {
+     "i": 744,
      "direct": false,
      "conf": "через общую часть"
     }
@@ -9205,17 +9219,17 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 731,
-     "direct": true,
-     "conf": "точно"
-    },
-    {
      "i": 732,
      "direct": true,
      "conf": "точно"
     },
     {
      "i": 733,
+     "direct": true,
+     "conf": "точно"
+    },
+    {
+     "i": 734,
      "direct": true,
      "conf": "точно"
     }
@@ -9231,17 +9245,17 @@
    "redirect": null,
    "eps": [
     {
-     "i": 736,
-     "direct": false,
-     "conf": "через часть экрана"
-    },
-    {
      "i": 737,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
      "i": 738,
+     "direct": false,
+     "conf": "через часть экрана"
+    },
+    {
+     "i": 739,
      "direct": false,
      "conf": "через часть экрана"
     }
@@ -9256,11 +9270,6 @@
    "inMenu": true,
    "redirect": null,
    "eps": [
-    {
-     "i": 745,
-     "direct": false,
-     "conf": "через часть экрана"
-    },
     {
      "i": 746,
      "direct": false,
@@ -9347,12 +9356,17 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 764,
+     "i": 763,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
      "i": 765,
+     "direct": false,
+     "conf": "через часть экрана"
+    },
+    {
+     "i": 766,
      "direct": false,
      "conf": "через часть экрана"
     }
@@ -9383,17 +9397,12 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 539,
+     "i": 540,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
-     "i": 563,
-     "direct": false,
-     "conf": "через часть экрана"
-    },
-    {
-     "i": 604,
+     "i": 564,
      "direct": false,
      "conf": "через часть экрана"
     },
@@ -9403,7 +9412,7 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 610,
+     "i": 606,
      "direct": false,
      "conf": "через часть экрана"
     },
@@ -9428,17 +9437,22 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 624,
+     "i": 615,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
-     "i": 626,
+     "i": 625,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
      "i": 627,
+     "direct": false,
+     "conf": "через часть экрана"
+    },
+    {
+     "i": 628,
      "direct": false,
      "conf": "через часть экрана"
     }
@@ -9454,12 +9468,12 @@
    "redirect": null,
    "eps": [
     {
-     "i": 771,
+     "i": 772,
      "direct": true,
      "conf": "точно"
     },
     {
-     "i": 772,
+     "i": 773,
      "direct": true,
      "conf": "точно"
     }
@@ -9515,7 +9529,7 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 773,
+     "i": 774,
      "direct": false,
      "conf": "через часть экрана"
     }
@@ -9671,7 +9685,7 @@
      "conf": "через общую часть"
     },
     {
-     "i": 773,
+     "i": 774,
      "direct": false,
      "conf": "через общую часть"
     }
@@ -9763,34 +9777,29 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 797,
+     "i": 798,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
-     "i": 799,
+     "i": 800,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
-     "i": 803,
-     "direct": false,
-     "conf": "через часть экрана"
-    },
-    {
-     "i": 805,
+     "i": 804,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
      "i": 806,
-     "direct": true,
-     "conf": "точно"
+     "direct": false,
+     "conf": "через часть экрана"
     },
     {
      "i": 807,
-     "direct": false,
-     "conf": "через часть экрана"
+     "direct": true,
+     "conf": "точно"
     },
     {
      "i": 808,
@@ -9819,16 +9828,21 @@
     },
     {
      "i": 813,
-     "direct": true,
-     "conf": "точно"
-    },
-    {
-     "i": 814,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
+     "i": 814,
+     "direct": true,
+     "conf": "точно"
+    },
+    {
      "i": 815,
+     "direct": false,
+     "conf": "через часть экрана"
+    },
+    {
+     "i": 816,
      "direct": false,
      "conf": "через часть экрана"
     }
@@ -9849,24 +9863,19 @@
      "conf": "через общую часть"
     },
     {
-     "i": 797,
-     "direct": false,
-     "conf": "через часть экрана"
-    },
-    {
      "i": 798,
      "direct": false,
-     "conf": "через общую часть"
+     "conf": "через часть экрана"
     },
     {
      "i": 799,
      "direct": false,
-     "conf": "через часть экрана"
+     "conf": "через общую часть"
     },
     {
-     "i": 801,
+     "i": 800,
      "direct": false,
-     "conf": "через общую часть"
+     "conf": "через часть экрана"
     },
     {
      "i": 802,
@@ -9876,22 +9885,22 @@
     {
      "i": 803,
      "direct": false,
-     "conf": "через часть экрана"
+     "conf": "через общую часть"
     },
     {
-     "i": 805,
+     "i": 804,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
      "i": 806,
-     "direct": true,
-     "conf": "точно"
+     "direct": false,
+     "conf": "через часть экрана"
     },
     {
      "i": 807,
-     "direct": false,
-     "conf": "через часть экрана"
+     "direct": true,
+     "conf": "точно"
     },
     {
      "i": 808,
@@ -9899,17 +9908,22 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 813,
-     "direct": true,
-     "conf": "точно"
-    },
-    {
-     "i": 814,
+     "i": 809,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
+     "i": 814,
+     "direct": true,
+     "conf": "точно"
+    },
+    {
      "i": 815,
+     "direct": false,
+     "conf": "через часть экрана"
+    },
+    {
+     "i": 816,
      "direct": false,
      "conf": "через часть экрана"
     }
@@ -45385,6 +45399,59 @@
   },
   {
    "i": 497,
+   "title": "Показать: цена сверка с сайтом",
+   "where": "apps/api/src/routes/properties/videos.ts",
+   "method": "GET",
+   "full": "/api/v1/properties/:id/price-sync",
+   "mount": "/api/v1/properties",
+   "module": "Объекты: список, карточка, фото, видео, публикация",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен"
+   ],
+   "screens": [
+    "/properties/:id"
+   ],
+   "tree": [
+    {
+     "t": "если нет: объект или есть удалён at",
+     "k": "if",
+     "a": [],
+     "c": [
+      {
+       "t": "отказ: не нашли: «Объект не найден или удалён»",
+       "k": "do",
+       "a": [],
+       "c": []
+      }
+     ]
+    },
+    {
+     "t": "если нельзя менять этот объект",
+     "k": "if",
+     "a": [],
+     "c": [
+      {
+       "t": "отказ: не хватает прав: «Недостаточно прав»",
+       "k": "do",
+       "a": [],
+       "c": []
+      }
+     ]
+    },
+    {
+     "t": "всё хорошо, отвечает данными",
+     "k": "do",
+     "a": [],
+     "c": []
+    }
+   ]
+  },
+  {
+   "i": 498,
    "title": "Показать: цена waitlist",
    "where": "apps/api/src/routes/properties/stats.ts",
    "method": "GET",
@@ -45463,7 +45530,7 @@
    ]
   },
   {
-   "i": 498,
+   "i": 499,
    "title": "Добавить: reconcile",
    "where": "apps/api/src/routes/properties/publicationMetadata.ts",
    "method": "POST",
@@ -45568,7 +45635,7 @@
    ]
   },
   {
-   "i": 499,
+   "i": 500,
    "title": "Добавить: опубликовать at",
    "where": "apps/api/src/routes/properties/videos.ts",
    "method": "POST",
@@ -45626,7 +45693,7 @@
    ]
   },
   {
-   "i": 500,
+   "i": 501,
    "title": "Добавить: опубликовать сейчас",
    "where": "apps/api/src/routes/properties/videos.ts",
    "method": "POST",
@@ -45671,7 +45738,7 @@
    ]
   },
   {
-   "i": 501,
+   "i": 502,
    "title": "Добавить: reel ad stopped",
    "where": "apps/api/src/routes/properties/crud.ts",
    "method": "POST",
@@ -45751,7 +45818,7 @@
    ]
   },
   {
-   "i": 502,
+   "i": 503,
    "title": "Добавить: продление captions",
    "where": "apps/api/src/routes/properties/videos.ts",
    "method": "POST",
@@ -45823,7 +45890,7 @@
    ]
   },
   {
-   "i": 503,
+   "i": 504,
    "title": "Добавить: пересобрать подпись",
    "where": "apps/api/src/routes/properties/moderation.ts",
    "method": "POST",
@@ -45877,7 +45944,7 @@
    ]
   },
   {
-   "i": 504,
+   "i": 505,
    "title": "Добавить: repost",
    "where": "apps/api/src/routes/properties/videos.ts",
    "method": "POST",
@@ -45918,7 +45985,7 @@
    ]
   },
   {
-   "i": 505,
+   "i": 506,
    "title": "Показать: reposts",
    "where": "apps/api/src/routes/properties/videos.ts",
    "method": "GET",
@@ -45971,7 +46038,7 @@
    ]
   },
   {
-   "i": 506,
+   "i": 507,
    "title": "Вернуть из корзины",
    "where": "apps/api/src/routes/properties/crud.ts",
    "method": "POST",
@@ -46018,7 +46085,7 @@
    ]
   },
   {
-   "i": 507,
+   "i": 508,
    "title": "Одобрить",
    "where": "apps/api/src/routes/properties/moderation.ts",
    "method": "POST",
@@ -46081,7 +46148,7 @@
    ]
   },
   {
-   "i": 508,
+   "i": 509,
    "title": "Отклонить",
    "where": "apps/api/src/routes/properties/moderation.ts",
    "method": "POST",
@@ -46144,7 +46211,7 @@
    ]
   },
   {
-   "i": 509,
+   "i": 510,
    "title": "Добавить: отправить back в montajer",
    "where": "apps/api/src/routes/properties/videos.ts",
    "method": "POST",
@@ -46223,7 +46290,7 @@
    ]
   },
   {
-   "i": 510,
+   "i": 511,
    "title": "Показать: ссылки для клиента",
    "where": "apps/api/src/routes/properties/shareLinks.ts",
    "method": "GET",
@@ -46283,7 +46350,7 @@
    ]
   },
   {
-   "i": 511,
+   "i": 512,
    "title": "Добавить: ссылки для клиента",
    "where": "apps/api/src/routes/properties/shareLinks.ts",
    "method": "POST",
@@ -46373,7 +46440,7 @@
    ]
   },
   {
-   "i": 512,
+   "i": 513,
    "title": "Показать: похожие по фото",
    "where": "apps/api/src/routes/properties/semanticHints.ts",
    "method": "GET",
@@ -46424,7 +46491,7 @@
    ]
   },
   {
-   "i": 513,
+   "i": 514,
    "title": "Добавить: sms share",
    "where": "apps/api/src/routes/properties/smsShare.ts",
    "method": "POST",
@@ -46667,7 +46734,7 @@
    ]
   },
   {
-   "i": 514,
+   "i": 515,
    "title": "Добавить: remove",
    "where": "apps/api/src/routes/properties/videos.ts",
    "method": "POST",
@@ -46708,7 +46775,7 @@
    ]
   },
   {
-   "i": 515,
+   "i": 516,
    "title": "Показать: social extras",
    "where": "apps/api/src/routes/properties/videos.ts",
    "method": "GET",
@@ -46749,7 +46816,7 @@
    ]
   },
   {
-   "i": 516,
+   "i": 517,
    "title": "Добавить: social removed по hand",
    "where": "apps/api/src/routes/properties/videos.ts",
    "method": "POST",
@@ -46809,7 +46876,7 @@
    ]
   },
   {
-   "i": 517,
+   "i": 518,
    "title": "Добавить: social unpublish",
    "where": "apps/api/src/routes/properties/videos.ts",
    "method": "POST",
@@ -46895,7 +46962,7 @@
    ]
   },
   {
-   "i": 518,
+   "i": 519,
    "title": "Показать: platforms",
    "where": "apps/api/src/routes/properties/stats.ts",
    "method": "GET",
@@ -46955,7 +47022,7 @@
    ]
   },
   {
-   "i": 519,
+   "i": 520,
    "title": "Показать: цифры",
    "where": "apps/api/src/routes/properties/stats.ts",
    "method": "GET",
@@ -47034,7 +47101,7 @@
    ]
   },
   {
-   "i": 520,
+   "i": 521,
    "title": "Показать: story card.jpg",
    "where": "apps/api/src/routes/properties/videos.ts",
    "method": "GET",
@@ -47075,7 +47142,7 @@
    ]
   },
   {
-   "i": 521,
+   "i": 522,
    "title": "Добавить: TikTok опубликовать",
    "where": "apps/api/src/routes/properties/videos.ts",
    "method": "POST",
@@ -47227,7 +47294,7 @@
    ]
   },
   {
-   "i": 522,
+   "i": 523,
    "title": "Передать другому",
    "where": "apps/api/src/routes/properties/transfer.ts",
    "method": "POST",
@@ -47298,7 +47365,7 @@
    ]
   },
   {
-   "i": 523,
+   "i": 524,
    "title": "Добавить: requeue",
    "where": "apps/api/src/routes/properties/videos.ts",
    "method": "POST",
@@ -47377,7 +47444,7 @@
    ]
   },
   {
-   "i": 524,
+   "i": 525,
    "title": "Добавить: загрузка",
    "where": "apps/api/src/routes/properties/videos.ts",
    "method": "POST",
@@ -47441,7 +47508,7 @@
    ]
   },
   {
-   "i": 525,
+   "i": 526,
    "title": "Показать: скачать файл",
    "where": "apps/api/src/routes/properties/videos.ts",
    "method": "GET",
@@ -47527,7 +47594,7 @@
    ]
   },
   {
-   "i": 526,
+   "i": 527,
    "title": "Показать: скачать",
    "where": "apps/api/src/routes/properties/videos.ts",
    "method": "GET",
@@ -47588,7 +47655,7 @@
    ]
   },
   {
-   "i": 527,
+   "i": 528,
    "title": "Показать: файл",
    "where": "apps/api/src/routes/properties/videos.ts",
    "method": "GET",
@@ -47677,7 +47744,7 @@
    ]
   },
   {
-   "i": 528,
+   "i": 529,
    "title": "Удалить: видео",
    "where": "apps/api/src/routes/properties/videos.ts",
    "method": "DELETE",
@@ -47772,7 +47839,7 @@
    ]
   },
   {
-   "i": 529,
+   "i": 530,
    "title": "Показать: archive.zip",
    "where": "apps/api/src/routes/properties/videos.ts",
    "method": "GET",
@@ -47866,7 +47933,7 @@
    ]
   },
   {
-   "i": 530,
+   "i": 531,
    "title": "Завершить",
    "where": "apps/api/src/routes/properties/videos.ts",
    "method": "POST",
@@ -48089,7 +48156,7 @@
    ]
   },
   {
-   "i": 531,
+   "i": 532,
    "title": "Заменить: части",
    "where": "apps/api/src/routes/properties/videos.ts",
    "method": "PUT",
@@ -48203,7 +48270,7 @@
    ]
   },
   {
-   "i": 532,
+   "i": 533,
    "title": "Удалить: загрузка сеансы",
    "where": "apps/api/src/routes/properties/videos.ts",
    "method": "DELETE",
@@ -48298,7 +48365,7 @@
    ]
   },
   {
-   "i": 533,
+   "i": 534,
    "title": "Показать: загрузка сеансы",
    "where": "apps/api/src/routes/properties/videos.ts",
    "method": "GET",
@@ -48385,7 +48452,7 @@
    ]
   },
   {
-   "i": 534,
+   "i": 535,
    "title": "Добавить: загрузка сеансы",
    "where": "apps/api/src/routes/properties/videos.ts",
    "method": "POST",
@@ -48677,7 +48744,7 @@
    ]
   },
   {
-   "i": 535,
+   "i": 536,
    "title": "Показать: видео",
    "where": "apps/api/src/routes/properties/videos.ts",
    "method": "GET",
@@ -48737,7 +48804,7 @@
    ]
   },
   {
-   "i": 536,
+   "i": 537,
    "title": "Добавить: видео",
    "where": "apps/api/src/routes/properties/videos.ts",
    "method": "POST",
@@ -48972,7 +49039,7 @@
    ]
   },
   {
-   "i": 537,
+   "i": 538,
    "title": "Показать: голос",
    "where": "apps/api/src/routes/properties/stats.ts",
    "method": "GET",
@@ -49051,7 +49118,7 @@
    ]
   },
   {
-   "i": 538,
+   "i": 539,
    "title": "Удалить: объекты",
    "where": "apps/api/src/routes/properties/crud.ts",
    "method": "DELETE",
@@ -49112,7 +49179,7 @@
    ]
   },
   {
-   "i": 539,
+   "i": 540,
    "title": "Открыть: объекты",
    "where": "apps/api/src/routes/properties/list.ts",
    "method": "GET",
@@ -49193,7 +49260,7 @@
    ]
   },
   {
-   "i": 540,
+   "i": 541,
    "title": "Изменить: объекты",
    "where": "apps/api/src/routes/properties/crud.ts",
    "method": "PATCH",
@@ -49808,7 +49875,7 @@
    ]
   },
   {
-   "i": 541,
+   "i": 542,
    "title": "Добавить: пачкой сверка с сайтом",
    "where": "apps/api/src/routes/properties/moderation.ts",
    "method": "POST",
@@ -49981,7 +50048,7 @@
    ]
   },
   {
-   "i": 542,
+   "i": 543,
    "title": "Добавить: пачкой корзина",
    "where": "apps/api/src/routes/properties/crud.ts",
    "method": "POST",
@@ -50054,7 +50121,7 @@
    ]
   },
   {
-   "i": 543,
+   "i": 544,
    "title": "Одобрить",
    "where": "apps/api/src/routes/properties/changeRequests.ts",
    "method": "POST",
@@ -50116,7 +50183,7 @@
    ]
   },
   {
-   "i": 544,
+   "i": 545,
    "title": "Отменить",
    "where": "apps/api/src/routes/properties/changeRequests.ts",
    "method": "POST",
@@ -50157,7 +50224,7 @@
    ]
   },
   {
-   "i": 545,
+   "i": 546,
    "title": "Отклонить",
    "where": "apps/api/src/routes/properties/changeRequests.ts",
    "method": "POST",
@@ -50219,7 +50286,7 @@
    ]
   },
   {
-   "i": 546,
+   "i": 547,
    "title": "Показать: change заявки",
    "where": "apps/api/src/routes/properties/changeRequests.ts",
    "method": "GET",
@@ -50270,7 +50337,7 @@
    ]
   },
   {
-   "i": 547,
+   "i": 548,
    "title": "Показать: ожидает",
    "where": "apps/api/src/routes/properties/moderation.ts",
    "method": "GET",
@@ -50309,7 +50376,7 @@
    ]
   },
   {
-   "i": 548,
+   "i": 549,
    "title": "Одобрить",
    "where": "apps/api/src/routes/properties/deleteRequests.ts",
    "method": "POST",
@@ -50372,7 +50439,7 @@
    ]
   },
   {
-   "i": 549,
+   "i": 550,
    "title": "Отклонить",
    "where": "apps/api/src/routes/properties/deleteRequests.ts",
    "method": "POST",
@@ -50435,7 +50502,7 @@
    ]
   },
   {
-   "i": 550,
+   "i": 551,
    "title": "Показать: удалить заявки",
    "where": "apps/api/src/routes/properties/deleteRequests.ts",
    "method": "GET",
@@ -50487,7 +50554,7 @@
    ]
   },
   {
-   "i": 551,
+   "i": 552,
    "title": "Удалить: файл",
    "where": "apps/api/src/routes/properties/drafts.ts",
    "method": "DELETE",
@@ -50541,7 +50608,7 @@
    ]
   },
   {
-   "i": 552,
+   "i": 553,
    "title": "Добавить: фото",
    "where": "apps/api/src/routes/properties/drafts.ts",
    "method": "POST",
@@ -50595,7 +50662,7 @@
    ]
   },
   {
-   "i": 553,
+   "i": 554,
    "title": "Добавить: начало",
    "where": "apps/api/src/routes/properties/drafts.ts",
    "method": "POST",
@@ -50675,7 +50742,7 @@
    ]
   },
   {
-   "i": 554,
+   "i": 555,
    "title": "Завершить",
    "where": "apps/api/src/routes/properties/drafts.ts",
    "method": "POST",
@@ -50742,7 +50809,7 @@
    ]
   },
   {
-   "i": 555,
+   "i": 556,
    "title": "Заменить: части",
    "where": "apps/api/src/routes/properties/drafts.ts",
    "method": "PUT",
@@ -50800,7 +50867,7 @@
    ]
   },
   {
-   "i": 556,
+   "i": 557,
    "title": "Показать: видео",
    "where": "apps/api/src/routes/properties/drafts.ts",
    "method": "GET",
@@ -50839,7 +50906,7 @@
    ]
   },
   {
-   "i": 557,
+   "i": 558,
    "title": "Добавить: сеансы входа",
    "where": "apps/api/src/routes/properties/drafts.ts",
    "method": "POST",
@@ -50880,7 +50947,7 @@
    ]
   },
   {
-   "i": 558,
+   "i": 559,
    "title": "Удалить: текущее",
    "where": "apps/api/src/routes/properties/drafts.ts",
    "method": "DELETE",
@@ -50977,7 +51044,7 @@
    ]
   },
   {
-   "i": 559,
+   "i": 560,
    "title": "Показать: текущее",
    "where": "apps/api/src/routes/properties/drafts.ts",
    "method": "GET",
@@ -51005,7 +51072,7 @@
    ]
   },
   {
-   "i": 560,
+   "i": 561,
    "title": "Заменить: текущее",
    "where": "apps/api/src/routes/properties/drafts.ts",
    "method": "PUT",
@@ -51074,7 +51141,7 @@
    ]
   },
   {
-   "i": 561,
+   "i": 562,
    "title": "Добавить: from клиент",
    "where": "apps/api/src/routes/properties/drafts.ts",
    "method": "POST",
@@ -51128,7 +51195,7 @@
    ]
   },
   {
-   "i": 562,
+   "i": 563,
    "title": "Показать: дубль проверка",
    "where": "apps/api/src/routes/properties/duplicateCheck.ts",
    "method": "GET",
@@ -51178,7 +51245,7 @@
    ]
   },
   {
-   "i": 563,
+   "i": 564,
    "title": "Показать: выгрузка",
    "where": "apps/api/src/routes/properties/list.ts",
    "method": "GET",
@@ -51250,7 +51317,7 @@
    ]
   },
   {
-   "i": 564,
+   "i": 565,
    "title": "Показать: ожидает",
    "where": "apps/api/src/routes/properties/transfer.ts",
    "method": "GET",
@@ -51284,7 +51351,7 @@
    ]
   },
   {
-   "i": 565,
+   "i": 566,
    "title": "Показать: здоровье системы",
    "where": "apps/api/src/routes/properties/stats.ts",
    "method": "GET",
@@ -51367,7 +51434,7 @@
    ]
   },
   {
-   "i": 566,
+   "i": 567,
    "title": "Показать: карта",
    "where": "apps/api/src/routes/properties/map.ts",
    "method": "GET",
@@ -51646,7 +51713,7 @@
    ]
   },
   {
-   "i": 567,
+   "i": 568,
    "title": "Показать: файл",
    "where": "apps/api/src/routes/properties/narration.ts",
    "method": "GET",
@@ -51686,7 +51753,7 @@
    ]
   },
   {
-   "i": 568,
+   "i": 569,
    "title": "Показать: варианты",
    "where": "apps/api/src/routes/properties/narration.ts",
    "method": "GET",
@@ -51713,7 +51780,7 @@
    ]
   },
   {
-   "i": 569,
+   "i": 570,
    "title": "Добавить: narration свободные",
    "where": "apps/api/src/routes/properties/narration.ts",
    "method": "POST",
@@ -52001,7 +52068,7 @@
    ]
   },
   {
-   "i": 570,
+   "i": 571,
    "title": "Показать: файл",
    "where": "apps/api/src/routes/properties/narration.ts",
    "method": "GET",
@@ -52041,7 +52108,7 @@
    ]
   },
   {
-   "i": 571,
+   "i": 572,
    "title": "Добавить: narration listen",
    "where": "apps/api/src/routes/properties/narration.ts",
    "method": "POST",
@@ -52225,7 +52292,7 @@
    ]
   },
   {
-   "i": 572,
+   "i": 573,
    "title": "Показать: файл",
    "where": "apps/api/src/routes/properties/narrationMusic.ts",
    "method": "GET",
@@ -52303,7 +52370,7 @@
    ]
   },
   {
-   "i": 573,
+   "i": 574,
    "title": "Удалить: narration music",
    "where": "apps/api/src/routes/properties/narrationMusic.ts",
    "method": "DELETE",
@@ -52377,7 +52444,7 @@
    ]
   },
   {
-   "i": 574,
+   "i": 575,
    "title": "Показать: narration music",
    "where": "apps/api/src/routes/properties/narrationMusic.ts",
    "method": "GET",
@@ -52427,7 +52494,7 @@
    ]
   },
   {
-   "i": 575,
+   "i": 576,
    "title": "Добавить: narration music",
    "where": "apps/api/src/routes/properties/narrationMusic.ts",
    "method": "POST",
@@ -52519,7 +52586,7 @@
    ]
   },
   {
-   "i": 576,
+   "i": 577,
    "title": "Показать: narration options",
    "where": "apps/api/src/routes/properties/narration.ts",
    "method": "GET",
@@ -52558,7 +52625,7 @@
    ]
   },
   {
-   "i": 577,
+   "i": 578,
    "title": "Показать: narration настройки",
    "where": "apps/api/src/routes/properties/narration.ts",
    "method": "GET",
@@ -52611,7 +52678,7 @@
    ]
   },
   {
-   "i": 578,
+   "i": 579,
    "title": "Заменить: narration настройки",
    "where": "apps/api/src/routes/properties/narration.ts",
    "method": "PUT",
@@ -52769,7 +52836,7 @@
    ]
   },
   {
-   "i": 579,
+   "i": 580,
    "title": "Показать: narration голос samples",
    "where": "apps/api/src/routes/properties/narration.ts",
    "method": "GET",
@@ -52831,7 +52898,7 @@
    ]
   },
   {
-   "i": 580,
+   "i": 581,
    "title": "Добавить: prepare",
    "where": "apps/api/src/routes/properties/narration.ts",
    "method": "POST",
@@ -52905,7 +52972,7 @@
    ]
   },
   {
-   "i": 581,
+   "i": 582,
    "title": "Показать: needs help",
    "where": "apps/api/src/routes/properties/stats.ts",
    "method": "GET",
@@ -52969,7 +53036,7 @@
    ]
   },
   {
-   "i": 582,
+   "i": 583,
    "title": "Добавить: removal dossiers",
    "where": "apps/api/src/routes/properties/removalDossier.ts",
    "method": "POST",
@@ -53023,7 +53090,7 @@
    ]
   },
   {
-   "i": 583,
+   "i": 584,
    "title": "Удалить: ссылки для клиента",
    "where": "apps/api/src/routes/properties/shareLinks.ts",
    "method": "DELETE",
@@ -53096,7 +53163,7 @@
    ]
   },
   {
-   "i": 584,
+   "i": 585,
    "title": "Показать: сводка",
    "where": "apps/api/src/routes/properties/summary.ts",
    "method": "GET",
@@ -53146,7 +53213,7 @@
    ]
   },
   {
-   "i": 585,
+   "i": 586,
    "title": "Показать: корзина",
    "where": "apps/api/src/routes/properties/list.ts",
    "method": "GET",
@@ -53184,7 +53251,7 @@
    ]
   },
   {
-   "i": 586,
+   "i": 587,
    "title": "Показать: объекты",
    "where": "apps/api/src/routes/properties/list.ts",
    "method": "GET",
@@ -53431,7 +53498,7 @@
    ]
   },
   {
-   "i": 587,
+   "i": 588,
    "title": "Добавить: объекты",
    "where": "apps/api/src/routes/properties/crud.ts",
    "method": "POST",
@@ -53465,7 +53532,7 @@
    ]
   },
   {
-   "i": 588,
+   "i": 589,
    "title": "Добавить: ответ",
    "where": "apps/api/src/routes/propertyOffers.ts",
    "method": "POST",
@@ -53518,7 +53585,7 @@
    ]
   },
   {
-   "i": 589,
+   "i": 590,
    "title": "Показать: файл",
    "where": "apps/api/src/routes/publicFeed.ts",
    "method": "GET",
@@ -53543,7 +53610,7 @@
    ]
   },
   {
-   "i": 590,
+   "i": 591,
    "title": "Показать: home listings.csv",
    "where": "apps/api/src/routes/publicFeed.ts",
    "method": "GET",
@@ -53582,7 +53649,7 @@
    ]
   },
   {
-   "i": 591,
+   "i": 592,
    "title": "Показать: products video.csv",
    "where": "apps/api/src/routes/publicFeed.ts",
    "method": "GET",
@@ -53621,7 +53688,7 @@
    ]
   },
   {
-   "i": 592,
+   "i": 593,
    "title": "Показать: владелец отчёт",
    "where": "apps/api/src/routes/ownerReportPublic.ts",
    "method": "GET",
@@ -53735,7 +53802,7 @@
    ]
   },
   {
-   "i": 593,
+   "i": 594,
    "title": "Показать: объект видео",
    "where": "apps/api/src/routes/publicFeed.ts",
    "method": "GET",
@@ -53828,7 +53895,7 @@
    ]
   },
   {
-   "i": 594,
+   "i": 595,
    "title": "Показать: s",
    "where": "apps/api/src/app.ts",
    "method": "GET",
@@ -53866,7 +53933,7 @@
    ]
   },
   {
-   "i": 595,
+   "i": 596,
    "title": "Добавить: действие",
    "where": "apps/api/src/routes/push.ts",
    "method": "POST",
@@ -53995,7 +54062,7 @@
    ]
   },
   {
-   "i": 596,
+   "i": 597,
    "title": "Показать: настройка",
    "where": "apps/api/src/routes/push.ts",
    "method": "GET",
@@ -54022,7 +54089,7 @@
    ]
   },
   {
-   "i": 597,
+   "i": 598,
    "title": "Показать: пожелания",
    "where": "apps/api/src/routes/push.ts",
    "method": "GET",
@@ -54049,7 +54116,7 @@
    ]
   },
   {
-   "i": 598,
+   "i": 599,
    "title": "Изменить: пожелания",
    "where": "apps/api/src/routes/push.ts",
    "method": "PATCH",
@@ -54115,7 +54182,7 @@
    ]
   },
   {
-   "i": 599,
+   "i": 600,
    "title": "Добавить: подписаться",
    "where": "apps/api/src/routes/push.ts",
    "method": "POST",
@@ -54181,7 +54248,7 @@
    ]
   },
   {
-   "i": 600,
+   "i": 601,
    "title": "Добавить: проверка",
    "where": "apps/api/src/routes/push.ts",
    "method": "POST",
@@ -54233,7 +54300,7 @@
    ]
   },
   {
-   "i": 601,
+   "i": 602,
    "title": "Добавить: отписаться",
    "where": "apps/api/src/routes/push.ts",
    "method": "POST",
@@ -54279,7 +54346,7 @@
    ]
   },
   {
-   "i": 602,
+   "i": 603,
    "title": "Добавить: Telegram",
    "where": "apps/api/src/routes/reportPdf.ts",
    "method": "POST",
@@ -54329,7 +54396,7 @@
    ]
   },
   {
-   "i": 603,
+   "i": 604,
    "title": "Открыть: отчёт pdf",
    "where": "apps/api/src/routes/reportPdf.ts",
    "method": "GET",
@@ -54373,7 +54440,7 @@
    ]
   },
   {
-   "i": 604,
+   "i": 605,
    "title": "Показать: сотрудники",
    "where": "apps/api/src/routes/reports.ts",
    "method": "GET",
@@ -54403,7 +54470,7 @@
    ]
   },
   {
-   "i": 605,
+   "i": 606,
    "title": "Показать: demand supply",
    "where": "apps/api/src/routes/reports.ts",
    "method": "GET",
@@ -54472,7 +54539,7 @@
    ]
   },
   {
-   "i": 606,
+   "i": 607,
    "title": "Показать: drill",
    "where": "apps/api/src/routes/reportsDirector.ts",
    "method": "GET",
@@ -54519,7 +54586,7 @@
    ]
   },
   {
-   "i": 607,
+   "i": 608,
    "title": "Показать: export.xlsx",
    "where": "apps/api/src/routes/reportsDirector.ts",
    "method": "GET",
@@ -54560,7 +54627,7 @@
    ]
   },
   {
-   "i": 608,
+   "i": 609,
    "title": "Показать: history",
    "where": "apps/api/src/routes/reportsDirector.ts",
    "method": "GET",
@@ -54631,7 +54698,7 @@
    ]
   },
   {
-   "i": 609,
+   "i": 610,
    "title": "Показать: director",
    "where": "apps/api/src/routes/reportsDirector.ts",
    "method": "GET",
@@ -54665,7 +54732,7 @@
    ]
   },
   {
-   "i": 610,
+   "i": 611,
    "title": "Показать: воронка",
    "where": "apps/api/src/routes/reports.ts",
    "method": "GET",
@@ -54695,7 +54762,7 @@
    ]
   },
   {
-   "i": 611,
+   "i": 612,
    "title": "Показать: горячие объекты",
    "where": "apps/api/src/routes/reports.ts",
    "method": "GET",
@@ -54758,7 +54825,7 @@
    ]
   },
   {
-   "i": 612,
+   "i": 613,
    "title": "Показать: потерянные по канал",
    "where": "apps/api/src/routes/reports.ts",
    "method": "GET",
@@ -54801,7 +54868,7 @@
    ]
   },
   {
-   "i": 613,
+   "i": 614,
    "title": "Показать: маркетинг воронка",
    "where": "apps/api/src/routes/reports.ts",
    "method": "GET",
@@ -54831,7 +54898,7 @@
    ]
   },
   {
-   "i": 614,
+   "i": 615,
    "title": "Показать: маркетинг находки ИИ",
    "where": "apps/api/src/routes/reports.ts",
    "method": "GET",
@@ -54874,7 +54941,7 @@
    ]
   },
   {
-   "i": 615,
+   "i": 616,
    "title": "Изменить: за месяц",
    "where": "apps/api/src/routes/reports.ts",
    "method": "PATCH",
@@ -54935,7 +55002,7 @@
    ]
   },
   {
-   "i": 616,
+   "i": 617,
    "title": "Собрать",
    "where": "apps/api/src/routes/reports.ts",
    "method": "POST",
@@ -54964,7 +55031,7 @@
    ]
   },
   {
-   "i": 617,
+   "i": 618,
    "title": "Показать: за месяц",
    "where": "apps/api/src/routes/reports.ts",
    "method": "GET",
@@ -54992,7 +55059,7 @@
    ]
   },
   {
-   "i": 618,
+   "i": 619,
    "title": "Показать: настройка",
    "where": "apps/api/src/routes/reports.ts",
    "method": "GET",
@@ -55020,7 +55087,7 @@
    ]
   },
   {
-   "i": 619,
+   "i": 620,
    "title": "Заменить: настройка",
    "where": "apps/api/src/routes/reports.ts",
    "method": "PUT",
@@ -55069,7 +55136,7 @@
    ]
   },
   {
-   "i": 620,
+   "i": 621,
    "title": "Показать: публикация показ cohort",
    "where": "apps/api/src/routes/reports.ts",
    "method": "GET",
@@ -55125,7 +55192,7 @@
    ]
   },
   {
-   "i": 621,
+   "i": 622,
    "title": "Изменить: проблемы",
    "where": "apps/api/src/routes/reports.ts",
    "method": "PATCH",
@@ -55186,7 +55253,7 @@
    ]
   },
   {
-   "i": 622,
+   "i": 623,
    "title": "Собрать",
    "where": "apps/api/src/routes/reports.ts",
    "method": "POST",
@@ -55241,7 +55308,7 @@
    ]
   },
   {
-   "i": 623,
+   "i": 624,
    "title": "Показать: проблемы",
    "where": "apps/api/src/routes/reports.ts",
    "method": "GET",
@@ -55284,7 +55351,7 @@
    ]
   },
   {
-   "i": 624,
+   "i": 625,
    "title": "Показать: response speed",
    "where": "apps/api/src/routes/reports.ts",
    "method": "GET",
@@ -55353,7 +55420,7 @@
    ]
   },
   {
-   "i": 625,
+   "i": 626,
    "title": "Показать: безопасность разбор сводка",
    "where": "apps/api/src/routes/reports.ts",
    "method": "GET",
@@ -55393,7 +55460,7 @@
    ]
   },
   {
-   "i": 626,
+   "i": 627,
    "title": "Показать: источники",
    "where": "apps/api/src/routes/reports.ts",
    "method": "GET",
@@ -55423,7 +55490,7 @@
    ]
   },
   {
-   "i": 627,
+   "i": 628,
    "title": "Показать: ожидают сейчас",
    "where": "apps/api/src/routes/reports.ts",
    "method": "GET",
@@ -55453,7 +55520,7 @@
    ]
   },
   {
-   "i": 628,
+   "i": 629,
    "title": "Отключить",
    "where": "apps/api/src/routes/searchConsole.ts",
    "method": "POST",
@@ -55488,7 +55555,7 @@
    ]
   },
   {
-   "i": 629,
+   "i": 630,
    "title": "Показать: возврат из внешнего кабинета",
    "where": "apps/api/src/routes/searchConsole.ts",
    "method": "GET",
@@ -55610,7 +55677,7 @@
    ]
   },
   {
-   "i": 630,
+   "i": 631,
    "title": "Показать: начало",
    "where": "apps/api/src/routes/searchConsole.ts",
    "method": "GET",
@@ -55652,7 +55719,7 @@
    ]
   },
   {
-   "i": 631,
+   "i": 632,
    "title": "Показать: обзор",
    "where": "apps/api/src/routes/searchConsole.ts",
    "method": "GET",
@@ -55697,7 +55764,7 @@
    ]
   },
   {
-   "i": 632,
+   "i": 633,
    "title": "Заменить: app",
    "where": "apps/api/src/routes/searchConsole.ts",
    "method": "PUT",
@@ -55745,7 +55812,7 @@
    ]
   },
   {
-   "i": 633,
+   "i": 634,
    "title": "Отключить",
    "where": "apps/api/src/routes/searchConsole.ts",
    "method": "POST",
@@ -55780,7 +55847,7 @@
    ]
   },
   {
-   "i": 634,
+   "i": 635,
    "title": "Показать: возврат из внешнего кабинета",
    "where": "apps/api/src/routes/searchConsole.ts",
    "method": "GET",
@@ -55902,7 +55969,7 @@
    ]
   },
   {
-   "i": 635,
+   "i": 636,
    "title": "Показать: начало",
    "where": "apps/api/src/routes/searchConsole.ts",
    "method": "GET",
@@ -55944,7 +56011,7 @@
    ]
   },
   {
-   "i": 636,
+   "i": 637,
    "title": "Показать: обзор",
    "where": "apps/api/src/routes/searchConsole.ts",
    "method": "GET",
@@ -55989,7 +56056,7 @@
    ]
   },
   {
-   "i": 637,
+   "i": 638,
    "title": "Добавить: decisions",
    "where": "apps/api/src/routes/investigationCases.ts",
    "method": "POST",
@@ -56062,7 +56129,7 @@
    ]
   },
   {
-   "i": 638,
+   "i": 639,
    "title": "Добавить: severity",
    "where": "apps/api/src/routes/investigationCases.ts",
    "method": "POST",
@@ -56135,7 +56202,7 @@
    ]
   },
   {
-   "i": 639,
+   "i": 640,
    "title": "Показать: случаи",
    "where": "apps/api/src/routes/investigationCases.ts",
    "method": "GET",
@@ -56193,7 +56260,7 @@
    ]
   },
   {
-   "i": 640,
+   "i": 641,
    "title": "Показать: agency label предпросмотр",
    "where": "apps/api/src/routes/investigationCases.ts",
    "method": "GET",
@@ -56225,7 +56292,7 @@
    ]
   },
   {
-   "i": 641,
+   "i": 642,
    "title": "Показать: automation предпросмотр",
    "where": "apps/api/src/routes/investigationCases.ts",
    "method": "GET",
@@ -56257,7 +56324,7 @@
    ]
   },
   {
-   "i": 642,
+   "i": 643,
    "title": "Показать: покупатель показ candidates",
    "where": "apps/api/src/routes/investigationCases.ts",
    "method": "GET",
@@ -56289,7 +56356,7 @@
    ]
   },
   {
-   "i": 643,
+   "i": 644,
    "title": "Показать: настройка",
    "where": "apps/api/src/routes/investigationCases.ts",
    "method": "GET",
@@ -56321,7 +56388,7 @@
    ]
   },
   {
-   "i": 644,
+   "i": 645,
    "title": "Заменить: настройка",
    "where": "apps/api/src/routes/investigationCases.ts",
    "method": "PUT",
@@ -56372,7 +56439,7 @@
    ]
   },
   {
-   "i": 645,
+   "i": 646,
    "title": "Показать: manual contact предпросмотр",
    "where": "apps/api/src/routes/investigationCases.ts",
    "method": "GET",
@@ -56417,7 +56484,7 @@
    ]
   },
   {
-   "i": 646,
+   "i": 647,
    "title": "Показать: named assignment предпросмотр",
    "where": "apps/api/src/routes/investigationCases.ts",
    "method": "GET",
@@ -56449,7 +56516,7 @@
    ]
   },
   {
-   "i": 647,
+   "i": 648,
    "title": "Показать: recurrence",
    "where": "apps/api/src/routes/investigationCases.ts",
    "method": "GET",
@@ -56494,7 +56561,7 @@
    ]
   },
   {
-   "i": 648,
+   "i": 649,
    "title": "Показать: продавец управление предпросмотр",
    "where": "apps/api/src/routes/investigationCases.ts",
    "method": "GET",
@@ -56552,7 +56619,7 @@
    ]
   },
   {
-   "i": 649,
+   "i": 650,
    "title": "Добавить: commands",
    "where": "apps/api/src/routes/sellerControl.ts",
    "method": "POST",
@@ -56678,7 +56745,7 @@
    ]
   },
   {
-   "i": 650,
+   "i": 651,
    "title": "Добавить: покупатель кандидат",
    "where": "apps/api/src/routes/sellerControl.ts",
    "method": "POST",
@@ -56767,7 +56834,7 @@
    ]
   },
   {
-   "i": 651,
+   "i": 652,
    "title": "Заменить: настройка",
    "where": "apps/api/src/routes/sellerControl.ts",
    "method": "PUT",
@@ -56840,7 +56907,7 @@
    ]
   },
   {
-   "i": 652,
+   "i": 653,
    "title": "Показать: продавец управление",
    "where": "apps/api/src/routes/sellerControl.ts",
    "method": "GET",
@@ -56875,7 +56942,7 @@
    ]
   },
   {
-   "i": 653,
+   "i": 654,
    "title": "Добавить: продавец управление",
    "where": "apps/api/src/routes/sellerControl.ts",
    "method": "POST",
@@ -56949,7 +57016,7 @@
    ]
   },
   {
-   "i": 654,
+   "i": 655,
    "title": "Показать: weekly operational предпросмотр",
    "where": "apps/api/src/routes/investigationCases.ts",
    "method": "GET",
@@ -56994,7 +57061,7 @@
    ]
   },
   {
-   "i": 655,
+   "i": 656,
    "title": "Показать: workflow сотрудник предпросмотр",
    "where": "apps/api/src/routes/investigationCases.ts",
    "method": "GET",
@@ -57026,7 +57093,7 @@
    ]
   },
   {
-   "i": 656,
+   "i": 657,
    "title": "Показать: workflow observations",
    "where": "apps/api/src/routes/investigationCases.ts",
    "method": "GET",
@@ -57071,7 +57138,7 @@
    ]
   },
   {
-   "i": 657,
+   "i": 658,
    "title": "Показать: случаи",
    "where": "apps/api/src/routes/investigationCases.ts",
    "method": "GET",
@@ -57116,7 +57183,7 @@
    ]
   },
   {
-   "i": 658,
+   "i": 659,
    "title": "Показать: потерянные клиенты",
    "where": "apps/api/src/routes/security.ts",
    "method": "GET",
@@ -57151,7 +57218,7 @@
    ]
   },
   {
-   "i": 659,
+   "i": 660,
    "title": "Показать: потерянные объекты",
    "where": "apps/api/src/routes/security.ts",
    "method": "GET",
@@ -57186,7 +57253,7 @@
    ]
   },
   {
-   "i": 660,
+   "i": 661,
    "title": "Показать: сводка",
    "where": "apps/api/src/routes/security.ts",
    "method": "GET",
@@ -57228,7 +57295,7 @@
    ]
   },
   {
-   "i": 661,
+   "i": 662,
    "title": "Добавить: телефонная станция канал станции проверка",
    "where": "apps/api/src/routes/settings.ts",
    "method": "POST",
@@ -57299,7 +57366,7 @@
    ]
   },
   {
-   "i": 662,
+   "i": 663,
    "title": "Добавить: телефонная станция проверка",
    "where": "apps/api/src/routes/settings.ts",
    "method": "POST",
@@ -57344,7 +57411,7 @@
    ]
   },
   {
-   "i": 663,
+   "i": 664,
    "title": "Показать: бот сторож цифры",
    "where": "apps/api/src/routes/settings.ts",
    "method": "GET",
@@ -57370,7 +57437,7 @@
    ]
   },
   {
-   "i": 664,
+   "i": 665,
    "title": "Добавить: state",
    "where": "apps/api/src/routes/settingsBotRules.ts",
    "method": "POST",
@@ -57424,7 +57491,7 @@
    ]
   },
   {
-   "i": 665,
+   "i": 666,
    "title": "Добавить: предпросмотр",
    "where": "apps/api/src/routes/settingsBotRules.ts",
    "method": "POST",
@@ -57477,7 +57544,7 @@
    ]
   },
   {
-   "i": 666,
+   "i": 667,
    "title": "Показать: бот rules",
    "where": "apps/api/src/routes/settingsBotRules.ts",
    "method": "GET",
@@ -57517,7 +57584,7 @@
    ]
   },
   {
-   "i": 667,
+   "i": 668,
    "title": "Добавить: бот rules",
    "where": "apps/api/src/routes/settingsBotRules.ts",
    "method": "POST",
@@ -57571,7 +57638,7 @@
    ]
   },
   {
-   "i": 668,
+   "i": 669,
    "title": "Показать: оформление",
    "where": "apps/api/src/routes/settings.ts",
    "method": "GET",
@@ -57598,7 +57665,7 @@
    ]
   },
   {
-   "i": 669,
+   "i": 670,
    "title": "Добавить: предпросмотр",
    "where": "apps/api/src/routes/settings.ts",
    "method": "POST",
@@ -57682,7 +57749,7 @@
    ]
   },
   {
-   "i": 670,
+   "i": 671,
    "title": "Добавить: ключ доступа",
    "where": "apps/api/src/routes/settings.ts",
    "method": "POST",
@@ -57717,7 +57784,7 @@
    ]
   },
   {
-   "i": 671,
+   "i": 672,
    "title": "Показать: звонок подсказка оператору",
    "where": "apps/api/src/routes/settings.ts",
    "method": "GET",
@@ -57745,7 +57812,7 @@
    ]
   },
   {
-   "i": 672,
+   "i": 673,
    "title": "Показать: preview.jpg",
    "where": "apps/api/src/routes/settingsCoverTemplates.ts",
    "method": "GET",
@@ -57810,7 +57877,7 @@
    ]
   },
   {
-   "i": 673,
+   "i": 674,
    "title": "Удалить: обложка templates",
    "where": "apps/api/src/routes/settingsCoverTemplates.ts",
    "method": "DELETE",
@@ -57904,7 +57971,7 @@
    ]
   },
   {
-   "i": 674,
+   "i": 675,
    "title": "Показать: картинка",
    "where": "apps/api/src/routes/settingsCoverOpenAi.ts",
    "method": "GET",
@@ -57956,7 +58023,7 @@
    ]
   },
   {
-   "i": 675,
+   "i": 676,
    "title": "Удалить: openai reference",
    "where": "apps/api/src/routes/settingsCoverOpenAi.ts",
    "method": "DELETE",
@@ -58007,7 +58074,7 @@
    ]
   },
   {
-   "i": 676,
+   "i": 677,
    "title": "Добавить: openai reference",
    "where": "apps/api/src/routes/settingsCoverOpenAi.ts",
    "method": "POST",
@@ -58091,7 +58158,7 @@
    ]
   },
   {
-   "i": 677,
+   "i": 678,
    "title": "Добавить: openai проверка",
    "where": "apps/api/src/routes/settingsCoverOpenAi.ts",
    "method": "POST",
@@ -58161,7 +58228,7 @@
    ]
   },
   {
-   "i": 678,
+   "i": 679,
    "title": "Показать: openai",
    "where": "apps/api/src/routes/settingsCoverOpenAi.ts",
    "method": "GET",
@@ -58192,7 +58259,7 @@
    ]
   },
   {
-   "i": 679,
+   "i": 680,
    "title": "Заменить: openai",
    "where": "apps/api/src/routes/settingsCoverOpenAi.ts",
    "method": "PUT",
@@ -58243,7 +58310,7 @@
    ]
   },
   {
-   "i": 680,
+   "i": 681,
    "title": "Показать: обложка templates",
    "where": "apps/api/src/routes/settingsCoverTemplates.ts",
    "method": "GET",
@@ -58274,7 +58341,7 @@
    ]
   },
   {
-   "i": 681,
+   "i": 682,
    "title": "Добавить: обложка templates",
    "where": "apps/api/src/routes/settingsCoverTemplates.ts",
    "method": "POST",
@@ -58445,7 +58512,7 @@
    ]
   },
   {
-   "i": 682,
+   "i": 683,
    "title": "Добавить: kill",
    "where": "apps/api/src/routes/customerAgentSettings.ts",
    "method": "POST",
@@ -58536,7 +58603,7 @@
    ]
   },
   {
-   "i": 683,
+   "i": 684,
    "title": "Добавить: продление current",
    "where": "apps/api/src/routes/customerAgentSettings.ts",
    "method": "POST",
@@ -58626,7 +58693,7 @@
    ]
   },
   {
-   "i": 684,
+   "i": 685,
    "title": "Добавить: register",
    "where": "apps/api/src/routes/customerAgentSettings.ts",
    "method": "POST",
@@ -58717,7 +58784,7 @@
    ]
   },
   {
-   "i": 685,
+   "i": 686,
    "title": "Заменить: rollout",
    "where": "apps/api/src/routes/customerAgentSettings.ts",
    "method": "PUT",
@@ -58808,7 +58875,7 @@
    ]
   },
   {
-   "i": 686,
+   "i": 687,
    "title": "Показать: customer сотрудник",
    "where": "apps/api/src/routes/customerAgentSettings.ts",
    "method": "GET",
@@ -58898,7 +58965,7 @@
    ]
   },
   {
-   "i": 687,
+   "i": 688,
    "title": "Продлить",
    "where": "apps/api/src/routes/settings.ts",
    "method": "POST",
@@ -58956,7 +59023,7 @@
    ]
   },
   {
-   "i": 688,
+   "i": 689,
    "title": "Добавить: gemini проверка",
    "where": "apps/api/src/routes/settings.ts",
    "method": "POST",
@@ -59022,7 +59089,7 @@
    ]
   },
   {
-   "i": 689,
+   "i": 690,
    "title": "Добавить: Instagram находки ИИ проверка",
    "where": "apps/api/src/routes/settings.ts",
    "method": "POST",
@@ -59107,7 +59174,7 @@
    ]
   },
   {
-   "i": 690,
+   "i": 691,
    "title": "Добавить: вживую голос проверка звонок",
    "where": "apps/api/src/routes/settings.ts",
    "method": "POST",
@@ -59172,7 +59239,7 @@
    ]
   },
   {
-   "i": 691,
+   "i": 692,
    "title": "Добавить: elevenlabs проверка",
    "where": "apps/api/src/routes/settings.ts",
    "method": "POST",
@@ -59282,7 +59349,7 @@
    ]
   },
   {
-   "i": 692,
+   "i": 693,
    "title": "Добавить: предпросмотр голос",
    "where": "apps/api/src/routes/settings.ts",
    "method": "POST",
@@ -59333,7 +59400,7 @@
    ]
   },
   {
-   "i": 693,
+   "i": 694,
    "title": "Показать: запись разговора",
    "where": "apps/api/src/routes/settings.ts",
    "method": "GET",
@@ -59399,7 +59466,7 @@
    ]
   },
   {
-   "i": 694,
+   "i": 695,
    "title": "Показать: сеансы входа",
    "where": "apps/api/src/routes/settings.ts",
    "method": "GET",
@@ -59472,7 +59539,7 @@
    ]
   },
   {
-   "i": 695,
+   "i": 696,
    "title": "Добавить: логотип",
    "where": "apps/api/src/routes/settings.ts",
    "method": "POST",
@@ -59524,7 +59591,7 @@
    ]
   },
   {
-   "i": 696,
+   "i": 697,
    "title": "Показать: Instagram app binding",
    "where": "apps/api/src/routes/settingsInstagramAppBinding.ts",
    "method": "GET",
@@ -59590,7 +59657,7 @@
    ]
   },
   {
-   "i": 697,
+   "i": 698,
    "title": "Добавить: Instagram app binding",
    "where": "apps/api/src/routes/settingsInstagramAppBinding.ts",
    "method": "POST",
@@ -59657,7 +59724,7 @@
    ]
   },
   {
-   "i": 698,
+   "i": 699,
    "title": "Удалить: подключённые мессенджеры",
    "where": "apps/api/src/routes/settings.ts",
    "method": "DELETE",
@@ -59684,7 +59751,7 @@
    ]
   },
   {
-   "i": 699,
+   "i": 700,
    "title": "Показать: подключённые мессенджеры",
    "where": "apps/api/src/routes/settings.ts",
    "method": "GET",
@@ -59712,7 +59779,7 @@
    ]
   },
   {
-   "i": 700,
+   "i": 701,
    "title": "Добавить: подключённые мессенджеры",
    "where": "apps/api/src/routes/settings.ts",
    "method": "POST",
@@ -59901,7 +59968,7 @@
    ]
   },
   {
-   "i": 701,
+   "i": 702,
    "title": "Добавить: rotate",
    "where": "apps/api/src/routes/settings.ts",
    "method": "POST",
@@ -59939,7 +60006,7 @@
    ]
   },
   {
-   "i": 702,
+   "i": 703,
    "title": "Удалить: page",
    "where": "apps/api/src/routes/settingsMetaEternal.ts",
    "method": "DELETE",
@@ -59998,7 +60065,7 @@
    ]
   },
   {
-   "i": 703,
+   "i": 704,
    "title": "Добавить: page",
    "where": "apps/api/src/routes/settingsMetaEternal.ts",
    "method": "POST",
@@ -60103,7 +60170,7 @@
    ]
   },
   {
-   "i": 704,
+   "i": 705,
    "title": "Заменить: app разбор",
    "where": "apps/api/src/routes/settingsMetaEternal.ts",
    "method": "PUT",
@@ -60162,7 +60229,7 @@
    ]
   },
   {
-   "i": 705,
+   "i": 706,
    "title": "Показать: подключить проверка",
    "where": "apps/api/src/routes/settingsMetaEternal.ts",
    "method": "GET",
@@ -60201,7 +60268,7 @@
    ]
   },
   {
-   "i": 706,
+   "i": 707,
    "title": "Добавить: подключить",
    "where": "apps/api/src/routes/settingsMetaEternal.ts",
    "method": "POST",
@@ -60280,7 +60347,7 @@
    ]
   },
   {
-   "i": 707,
+   "i": 708,
    "title": "Показать: вход",
    "where": "apps/api/src/routes/settingsMetaEternal.ts",
    "method": "GET",
@@ -60345,7 +60412,7 @@
    ]
   },
   {
-   "i": 708,
+   "i": 709,
    "title": "Добавить: вход",
    "where": "apps/api/src/routes/settingsMetaEternal.ts",
    "method": "POST",
@@ -60400,7 +60467,7 @@
    ]
   },
   {
-   "i": 709,
+   "i": 710,
    "title": "Добавить: подключить",
    "where": "apps/api/src/routes/settingsMetaEternal.ts",
    "method": "POST",
@@ -60479,7 +60546,7 @@
    ]
   },
   {
-   "i": 710,
+   "i": 711,
    "title": "Добавить: подписаться",
    "where": "apps/api/src/routes/settingsMetaEternal.ts",
    "method": "POST",
@@ -60559,7 +60626,7 @@
    ]
   },
   {
-   "i": 711,
+   "i": 712,
    "title": "Показать: pages",
    "where": "apps/api/src/routes/settingsMetaEternal.ts",
    "method": "GET",
@@ -60617,7 +60684,7 @@
    ]
   },
   {
-   "i": 712,
+   "i": 713,
    "title": "Заменить: preferred",
    "where": "apps/api/src/routes/settingsMetaEternal.ts",
    "method": "PUT",
@@ -60676,7 +60743,7 @@
    ]
   },
   {
-   "i": 713,
+   "i": 714,
    "title": "Показать: Meta eternal",
    "where": "apps/api/src/routes/settingsMetaEternal.ts",
    "method": "GET",
@@ -60715,7 +60782,7 @@
    ]
   },
   {
-   "i": 714,
+   "i": 715,
    "title": "Показать: статус",
    "where": "apps/api/src/routes/settings.ts",
    "method": "GET",
@@ -60741,7 +60808,7 @@
    ]
   },
   {
-   "i": 715,
+   "i": 716,
    "title": "Вернуть из корзины",
    "where": "apps/api/src/routes/settingsRestorePoints.ts",
    "method": "POST",
@@ -60862,7 +60929,7 @@
    ]
   },
   {
-   "i": 716,
+   "i": 717,
    "title": "Показать: вернуть точки",
    "where": "apps/api/src/routes/settingsRestorePoints.ts",
    "method": "GET",
@@ -60906,7 +60973,7 @@
    ]
   },
   {
-   "i": 717,
+   "i": 718,
    "title": "Добавить: сайт начальник сброс",
    "where": "apps/api/src/routes/settings.ts",
    "method": "POST",
@@ -60994,7 +61061,7 @@
    ]
   },
   {
-   "i": 718,
+   "i": 719,
    "title": "Добавить: unblock",
    "where": "apps/api/src/routes/settingsSomon.ts",
    "method": "POST",
@@ -61084,7 +61151,7 @@
    ]
   },
   {
-   "i": 719,
+   "i": 720,
    "title": "Показать: recipients",
    "where": "apps/api/src/routes/settingsSomon.ts",
    "method": "GET",
@@ -61125,7 +61192,7 @@
    ]
   },
   {
-   "i": 720,
+   "i": 721,
    "title": "Заменить: recipients",
    "where": "apps/api/src/routes/settingsSomon.ts",
    "method": "PUT",
@@ -61195,7 +61262,7 @@
    ]
   },
   {
-   "i": 721,
+   "i": 722,
    "title": "Закрыть находку",
    "where": "apps/api/src/routes/settingsSomon.ts",
    "method": "POST",
@@ -61292,7 +61359,7 @@
    ]
   },
   {
-   "i": 722,
+   "i": 723,
    "title": "Закрыть находку",
    "where": "apps/api/src/routes/settingsSomon.ts",
    "method": "POST",
@@ -61366,7 +61433,7 @@
    ]
   },
   {
-   "i": 723,
+   "i": 724,
    "title": "Добавить: recover",
    "where": "apps/api/src/routes/settingsSomon.ts",
    "method": "POST",
@@ -61457,7 +61524,7 @@
    ]
   },
   {
-   "i": 724,
+   "i": 725,
    "title": "Заменить: state",
    "where": "apps/api/src/routes/settingsSomon.ts",
    "method": "PUT",
@@ -61583,7 +61650,7 @@
    ]
   },
   {
-   "i": 725,
+   "i": 726,
    "title": "Показать: статус",
    "where": "apps/api/src/routes/settingsSomon.ts",
    "method": "GET",
@@ -61636,7 +61703,7 @@
    ]
   },
   {
-   "i": 726,
+   "i": 727,
    "title": "Добавить: телефония звук",
    "where": "apps/api/src/routes/settings.ts",
    "method": "POST",
@@ -61736,7 +61803,7 @@
    ]
   },
   {
-   "i": 727,
+   "i": 728,
    "title": "Показать: телефония звук",
    "where": "apps/api/src/routes/settings.ts",
    "method": "GET",
@@ -61793,7 +61860,7 @@
    ]
   },
   {
-   "i": 728,
+   "i": 729,
    "title": "Показать: телефония светофор",
    "where": "apps/api/src/routes/settings.ts",
    "method": "GET",
@@ -61824,7 +61891,7 @@
    ]
   },
   {
-   "i": 729,
+   "i": 730,
    "title": "Показать: настройки",
    "where": "apps/api/src/routes/settings.ts",
    "method": "GET",
@@ -61866,7 +61933,7 @@
    ]
   },
   {
-   "i": 730,
+   "i": 731,
    "title": "Изменить: настройки",
    "where": "apps/api/src/routes/settings.ts",
    "method": "PATCH",
@@ -62512,7 +62579,7 @@
    ]
   },
   {
-   "i": 731,
+   "i": 732,
    "title": "Показать: impulses",
    "where": "apps/api/src/routes/shabnamLife.ts",
    "method": "GET",
@@ -62553,7 +62620,7 @@
    ]
   },
   {
-   "i": 732,
+   "i": 733,
    "title": "Удалить: memories",
    "where": "apps/api/src/routes/shabnamLife.ts",
    "method": "DELETE",
@@ -62613,7 +62680,7 @@
    ]
   },
   {
-   "i": 733,
+   "i": 734,
    "title": "Показать: memories",
    "where": "apps/api/src/routes/shabnamLife.ts",
    "method": "GET",
@@ -62667,7 +62734,7 @@
    ]
   },
   {
-   "i": 734,
+   "i": 735,
    "title": "Добавить: ответ",
    "where": "apps/api/src/routes/showingQuestions.ts",
    "method": "POST",
@@ -62745,7 +62812,7 @@
    ]
   },
   {
-   "i": 735,
+   "i": 736,
    "title": "Показать: показ вопросы",
    "where": "apps/api/src/routes/showingQuestions.ts",
    "method": "GET",
@@ -62783,7 +62850,7 @@
    ]
   },
   {
-   "i": 736,
+   "i": 737,
    "title": "Закрыть находку",
    "where": "apps/api/src/routes/siteNotifications.ts",
    "method": "POST",
@@ -62837,7 +62904,7 @@
    ]
   },
   {
-   "i": 737,
+   "i": 738,
    "title": "Закрыть все находки",
    "where": "apps/api/src/routes/siteNotifications.ts",
    "method": "POST",
@@ -62925,7 +62992,7 @@
    ]
   },
   {
-   "i": 738,
+   "i": 739,
    "title": "Показать: сайт уведомления",
    "where": "apps/api/src/routes/siteNotifications.ts",
    "method": "GET",
@@ -62966,7 +63033,7 @@
    ]
   },
   {
-   "i": 739,
+   "i": 740,
    "title": "Показать: balance",
    "where": "apps/api/src/routes/sms.ts",
    "method": "GET",
@@ -63000,7 +63067,7 @@
    ]
   },
   {
-   "i": 740,
+   "i": 741,
    "title": "Показать: настройки",
    "where": "apps/api/src/routes/sms.ts",
    "method": "GET",
@@ -63029,7 +63096,7 @@
    ]
   },
   {
-   "i": 741,
+   "i": 742,
    "title": "Изменить: настройки",
    "where": "apps/api/src/routes/sms.ts",
    "method": "PATCH",
@@ -63129,7 +63196,7 @@
    ]
   },
   {
-   "i": 742,
+   "i": 743,
    "title": "Показать: статус",
    "where": "apps/api/src/routes/sms.ts",
    "method": "GET",
@@ -63157,7 +63224,7 @@
    ]
   },
   {
-   "i": 743,
+   "i": 744,
    "title": "Добавить: проверка",
    "where": "apps/api/src/routes/sms.ts",
    "method": "POST",
@@ -63206,7 +63273,7 @@
    ]
   },
   {
-   "i": 744,
+   "i": 745,
    "title": "Добавить: payom",
    "where": "apps/api/src/routes/sms.ts",
    "method": "POST",
@@ -63256,7 +63323,7 @@
    ]
   },
   {
-   "i": 745,
+   "i": 746,
    "title": "Добавить: add destinations",
    "where": "apps/api/src/routes/socialVideos.ts",
    "method": "POST",
@@ -63297,7 +63364,7 @@
    ]
   },
   {
-   "i": 746,
+   "i": 747,
    "title": "Добавить: copy",
    "where": "apps/api/src/routes/socialVideos.ts",
    "method": "POST",
@@ -63325,7 +63392,7 @@
    ]
   },
   {
-   "i": 747,
+   "i": 748,
    "title": "Добавить: ии",
    "where": "apps/api/src/routes/socialVideos.ts",
    "method": "POST",
@@ -63400,7 +63467,7 @@
    ]
   },
   {
-   "i": 748,
+   "i": 749,
    "title": "Удалить: обложка",
    "where": "apps/api/src/routes/socialVideos.ts",
    "method": "DELETE",
@@ -63428,7 +63495,7 @@
    ]
   },
   {
-   "i": 749,
+   "i": 750,
    "title": "Добавить: обложка",
    "where": "apps/api/src/routes/socialVideos.ts",
    "method": "POST",
@@ -63512,7 +63579,7 @@
    ]
   },
   {
-   "i": 750,
+   "i": 751,
    "title": "Добавить: mark removed",
    "where": "apps/api/src/routes/socialVideos.ts",
    "method": "POST",
@@ -63553,7 +63620,7 @@
    ]
   },
   {
-   "i": 751,
+   "i": 752,
    "title": "Опубликовать",
    "where": "apps/api/src/routes/socialVideos.ts",
    "method": "POST",
@@ -63594,7 +63661,7 @@
    ]
   },
   {
-   "i": 752,
+   "i": 753,
    "title": "Добавить: remove from socials",
    "where": "apps/api/src/routes/socialVideos.ts",
    "method": "POST",
@@ -63635,7 +63702,7 @@
    ]
   },
   {
-   "i": 753,
+   "i": 754,
    "title": "Добавить: повторить",
    "where": "apps/api/src/routes/socialVideos.ts",
    "method": "POST",
@@ -63676,7 +63743,7 @@
    ]
   },
   {
-   "i": 754,
+   "i": 755,
    "title": "Добавить: unschedule",
    "where": "apps/api/src/routes/socialVideos.ts",
    "method": "POST",
@@ -63704,7 +63771,7 @@
    ]
   },
   {
-   "i": 755,
+   "i": 756,
    "title": "Удалить: social videos",
    "where": "apps/api/src/routes/socialVideos.ts",
    "method": "DELETE",
@@ -63732,7 +63799,7 @@
    ]
   },
   {
-   "i": 756,
+   "i": 757,
    "title": "Открыть: social videos",
    "where": "apps/api/src/routes/socialVideos.ts",
    "method": "GET",
@@ -63760,7 +63827,7 @@
    ]
   },
   {
-   "i": 757,
+   "i": 758,
    "title": "Изменить: social videos",
    "where": "apps/api/src/routes/socialVideos.ts",
    "method": "PATCH",
@@ -63801,7 +63868,7 @@
    ]
   },
   {
-   "i": 758,
+   "i": 759,
    "title": "Добавить: продолжить",
    "where": "apps/api/src/routes/socialVideos.ts",
    "method": "POST",
@@ -63844,7 +63911,7 @@
    ]
   },
   {
-   "i": 759,
+   "i": 760,
    "title": "Добавить: ии подпись",
    "where": "apps/api/src/routes/socialVideos.ts",
    "method": "POST",
@@ -63899,7 +63966,7 @@
    ]
   },
   {
-   "i": 760,
+   "i": 761,
    "title": "Показать: ии providers",
    "where": "apps/api/src/routes/socialVideos.ts",
    "method": "GET",
@@ -63927,7 +63994,7 @@
    ]
   },
   {
-   "i": 761,
+   "i": 762,
    "title": "Показать: вживую",
    "where": "apps/api/src/routes/socialVideos.ts",
    "method": "GET",
@@ -63955,7 +64022,7 @@
    ]
   },
   {
-   "i": 762,
+   "i": 763,
    "title": "Показать: каналы",
    "where": "apps/api/src/routes/socialVideos.ts",
    "method": "GET",
@@ -63983,7 +64050,7 @@
    ]
   },
   {
-   "i": 763,
+   "i": 764,
    "title": "Добавить: фото",
    "where": "apps/api/src/routes/socialVideos.ts",
    "method": "POST",
@@ -64064,7 +64131,7 @@
    ]
   },
   {
-   "i": 764,
+   "i": 765,
    "title": "Заменить: safety",
    "where": "apps/api/src/routes/socialVideos.ts",
    "method": "PUT",
@@ -64107,7 +64174,7 @@
    ]
   },
   {
-   "i": 765,
+   "i": 766,
    "title": "Показать: trends",
    "where": "apps/api/src/routes/socialVideos.ts",
    "method": "GET",
@@ -64135,7 +64202,7 @@
    ]
   },
   {
-   "i": 766,
+   "i": 767,
    "title": "Завершить",
    "where": "apps/api/src/routes/socialVideos.ts",
    "method": "POST",
@@ -64230,7 +64297,7 @@
    ]
   },
   {
-   "i": 767,
+   "i": 768,
    "title": "Заменить: части",
    "where": "apps/api/src/routes/socialVideos.ts",
    "method": "PUT",
@@ -64276,7 +64343,7 @@
    ]
   },
   {
-   "i": 768,
+   "i": 769,
    "title": "Добавить: загрузка сеансы",
    "where": "apps/api/src/routes/socialVideos.ts",
    "method": "POST",
@@ -64315,7 +64382,7 @@
    ]
   },
   {
-   "i": 769,
+   "i": 770,
    "title": "Показать: social videos",
    "where": "apps/api/src/routes/socialVideos.ts",
    "method": "GET",
@@ -64354,7 +64421,7 @@
    ]
   },
   {
-   "i": 770,
+   "i": 771,
    "title": "Добавить: social videos",
    "where": "apps/api/src/routes/socialVideos.ts",
    "method": "POST",
@@ -64448,7 +64515,7 @@
    ]
   },
   {
-   "i": 771,
+   "i": 772,
    "title": "Добавить: повторить",
    "where": "apps/api/src/routes/stuckWork.ts",
    "method": "POST",
@@ -64502,7 +64569,7 @@
    ]
   },
   {
-   "i": 772,
+   "i": 773,
    "title": "Показать: застрявшие work",
    "where": "apps/api/src/routes/stuckWork.ts",
    "method": "GET",
@@ -64544,7 +64611,7 @@
    ]
   },
   {
-   "i": 773,
+   "i": 774,
    "title": "Показать: этапы",
    "where": "apps/api/src/routes/team.ts",
    "method": "GET",
@@ -64600,7 +64667,7 @@
    ]
   },
   {
-   "i": 774,
+   "i": 775,
    "title": "Показать: команда",
    "where": "apps/api/src/routes/team.ts",
    "method": "GET",
@@ -64704,7 +64771,7 @@
    ]
   },
   {
-   "i": 775,
+   "i": 776,
    "title": "Показать: файл",
    "where": "apps/api/src/routes/telephonyWhisper.ts",
    "method": "GET",
@@ -64825,7 +64892,7 @@
    ]
   },
   {
-   "i": 776,
+   "i": 777,
    "title": "Показать: список файлов",
    "where": "apps/api/src/routes/telephonyWhisper.ts",
    "method": "GET",
@@ -64908,7 +64975,7 @@
    ]
   },
   {
-   "i": 777,
+   "i": 778,
    "title": "Удалить: подключения",
    "where": "apps/api/src/routes/threads.ts",
    "method": "DELETE",
@@ -64954,7 +65021,7 @@
    ]
   },
   {
-   "i": 778,
+   "i": 779,
    "title": "Изменить: подключения",
    "where": "apps/api/src/routes/threads.ts",
    "method": "PATCH",
@@ -65013,7 +65080,7 @@
    ]
   },
   {
-   "i": 779,
+   "i": 780,
    "title": "Показать: подключения",
    "where": "apps/api/src/routes/threads.ts",
    "method": "GET",
@@ -65039,7 +65106,7 @@
    ]
   },
   {
-   "i": 780,
+   "i": 781,
    "title": "Отключить",
    "where": "apps/api/src/routes/threads.ts",
    "method": "POST",
@@ -65086,7 +65153,7 @@
    ]
   },
   {
-   "i": 781,
+   "i": 782,
    "title": "Показать: возврат из внешнего кабинета",
    "where": "apps/api/src/routes/threads.ts",
    "method": "GET",
@@ -65221,7 +65288,7 @@
    ]
   },
   {
-   "i": 782,
+   "i": 783,
    "title": "Показать: начало",
    "where": "apps/api/src/routes/threads.ts",
    "method": "GET",
@@ -65261,7 +65328,7 @@
    ]
   },
   {
-   "i": 783,
+   "i": 784,
    "title": "Показать: мой профиль",
    "where": "apps/api/src/routes/threads.ts",
    "method": "GET",
@@ -65340,7 +65407,7 @@
    ]
   },
   {
-   "i": 784,
+   "i": 785,
    "title": "Показать: автор сведения",
    "where": "apps/api/src/routes/tiktok.ts",
    "method": "GET",
@@ -65408,7 +65475,7 @@
    ]
   },
   {
-   "i": 785,
+   "i": 786,
    "title": "Отключить",
    "where": "apps/api/src/routes/tiktok.ts",
    "method": "POST",
@@ -65469,7 +65536,7 @@
    ]
   },
   {
-   "i": 786,
+   "i": 787,
    "title": "Показать: находки ИИ",
    "where": "apps/api/src/routes/tiktok.ts",
    "method": "GET",
@@ -65534,7 +65601,7 @@
    ]
   },
   {
-   "i": 787,
+   "i": 788,
    "title": "Показать: возврат из внешнего кабинета",
    "where": "apps/api/src/routes/tiktok.ts",
    "method": "GET",
@@ -65643,7 +65710,7 @@
    ]
   },
   {
-   "i": 788,
+   "i": 789,
    "title": "Показать: начало",
    "where": "apps/api/src/routes/tiktok.ts",
    "method": "GET",
@@ -65685,7 +65752,7 @@
    ]
   },
   {
-   "i": 789,
+   "i": 790,
    "title": "Добавить: расшифровать",
    "where": "apps/api/src/routes/transcribe.ts",
    "method": "POST",
@@ -65753,7 +65820,7 @@
    ]
   },
   {
-   "i": 790,
+   "i": 791,
    "title": "Добавить: respond",
    "where": "apps/api/src/routes/transferRequests.ts",
    "method": "POST",
@@ -65778,7 +65845,7 @@
    ]
   },
   {
-   "i": 791,
+   "i": 792,
    "title": "Показать: outgoing",
    "where": "apps/api/src/routes/transferRequests.ts",
    "method": "GET",
@@ -65804,7 +65871,7 @@
    ]
   },
   {
-   "i": 792,
+   "i": 793,
    "title": "Показать: ожидает",
    "where": "apps/api/src/routes/transferRequests.ts",
    "method": "GET",
@@ -65829,7 +65896,7 @@
    ]
   },
   {
-   "i": 793,
+   "i": 794,
    "title": "Показать: ui shell",
    "where": "apps/api/src/routes/uiShell.ts",
    "method": "GET",
@@ -65855,7 +65922,7 @@
    ]
   },
   {
-   "i": 794,
+   "i": 795,
    "title": "Заменить: части",
    "where": "apps/api/src/routes/uploadSessions.ts",
    "method": "PUT",
@@ -65915,7 +65982,7 @@
    ]
   },
   {
-   "i": 795,
+   "i": 796,
    "title": "Открыть: загрузка сеансы",
    "where": "apps/api/src/routes/uploadSessions.ts",
    "method": "GET",
@@ -65953,7 +66020,7 @@
    ]
   },
   {
-   "i": 796,
+   "i": 797,
    "title": "Добавить: загрузка сеансы",
    "where": "apps/api/src/routes/uploadSessions.ts",
    "method": "POST",
@@ -66018,7 +66085,7 @@
    ]
   },
   {
-   "i": 797,
+   "i": 798,
    "title": "Добавить: звонок",
    "where": "apps/api/src/routes/vacancies.ts",
    "method": "POST",
@@ -66149,7 +66216,7 @@
    ]
   },
   {
-   "i": 798,
+   "i": 799,
    "title": "Показать: contact options",
    "where": "apps/api/src/routes/recruitmentCommunications.ts",
    "method": "GET",
@@ -66191,7 +66258,7 @@
    ]
   },
   {
-   "i": 799,
+   "i": 800,
    "title": "Показать: переписка",
    "where": "apps/api/src/routes/vacancies.ts",
    "method": "GET",
@@ -66263,7 +66330,7 @@
    ]
   },
   {
-   "i": 800,
+   "i": 801,
    "title": "Показать: cv",
    "where": "apps/api/src/routes/vacancies.ts",
    "method": "GET",
@@ -66310,7 +66377,7 @@
    ]
   },
   {
-   "i": 801,
+   "i": 802,
    "title": "Добавить: предпросмотр",
    "where": "apps/api/src/routes/recruitmentCommunications.ts",
    "method": "POST",
@@ -66365,7 +66432,7 @@
    ]
   },
   {
-   "i": 802,
+   "i": 803,
    "title": "Добавить: invitations",
    "where": "apps/api/src/routes/recruitmentCommunications.ts",
    "method": "POST",
@@ -66420,7 +66487,7 @@
    ]
   },
   {
-   "i": 803,
+   "i": 804,
    "title": "Показать: invite звонок recording",
    "where": "apps/api/src/routes/vacancies.ts",
    "method": "GET",
@@ -66472,7 +66539,7 @@
    ]
   },
   {
-   "i": 804,
+   "i": 805,
    "title": "Показать: portfolio",
    "where": "apps/api/src/routes/vacancies.ts",
    "method": "GET",
@@ -66519,7 +66586,7 @@
    ]
   },
   {
-   "i": 805,
+   "i": 806,
    "title": "Удалить: вакансии",
    "where": "apps/api/src/routes/vacancies.ts",
    "method": "DELETE",
@@ -66593,7 +66660,7 @@
    ]
   },
   {
-   "i": 806,
+   "i": 807,
    "title": "Открыть: вакансии",
    "where": "apps/api/src/routes/vacancies.ts",
    "method": "GET",
@@ -66652,7 +66719,7 @@
    ]
   },
   {
-   "i": 807,
+   "i": 808,
    "title": "Изменить: вакансии",
    "where": "apps/api/src/routes/vacancies.ts",
    "method": "PATCH",
@@ -67030,7 +67097,7 @@
    ]
   },
   {
-   "i": 808,
+   "i": 809,
    "title": "Добавить: пачкой",
    "where": "apps/api/src/routes/vacancies.ts",
    "method": "POST",
@@ -67223,7 +67290,7 @@
    ]
   },
   {
-   "i": 809,
+   "i": 810,
    "title": "Заменить: positions",
    "where": "apps/api/src/routes/recruitmentPositions.ts",
    "method": "PUT",
@@ -67398,7 +67465,7 @@
    ]
   },
   {
-   "i": 810,
+   "i": 811,
    "title": "Показать: recovery",
    "where": "apps/api/src/routes/recruitmentPositions.ts",
    "method": "GET",
@@ -67454,7 +67521,7 @@
    ]
   },
   {
-   "i": 811,
+   "i": 812,
    "title": "Добавить: recovery",
    "where": "apps/api/src/routes/recruitmentPositions.ts",
    "method": "POST",
@@ -67511,7 +67578,7 @@
    ]
   },
   {
-   "i": 812,
+   "i": 813,
    "title": "Показать: templates",
    "where": "apps/api/src/routes/recruitmentPositions.ts",
    "method": "GET",
@@ -67539,7 +67606,7 @@
    ]
   },
   {
-   "i": 813,
+   "i": 814,
    "title": "Показать: positions",
    "where": "apps/api/src/routes/recruitmentPositions.ts",
    "method": "GET",
@@ -67592,7 +67659,7 @@
    ]
   },
   {
-   "i": 814,
+   "i": 815,
    "title": "Показать: вакансии",
    "where": "apps/api/src/routes/vacancies.ts",
    "method": "GET",
@@ -67638,7 +67705,7 @@
    ]
   },
   {
-   "i": 815,
+   "i": 816,
    "title": "Добавить: вакансии",
    "where": "apps/api/src/routes/vacancies.ts",
    "method": "POST",
@@ -67737,7 +67804,7 @@
    ]
   },
   {
-   "i": 816,
+   "i": 817,
    "title": "Добавить: Google бюджет",
    "where": "apps/api/src/routes/budgetWebhook.ts",
    "method": "POST",
@@ -67895,7 +67962,7 @@
    ]
   },
   {
-   "i": 817,
+   "i": 818,
    "title": "Показать: Meta",
    "where": "apps/api/src/routes/webhooks.ts",
    "method": "GET",
@@ -67932,7 +67999,7 @@
    ]
   },
   {
-   "i": 818,
+   "i": 819,
    "title": "Добавить: Meta",
    "where": "apps/api/src/routes/webhooks.ts",
    "method": "POST",
@@ -68211,7 +68278,7 @@
    ]
   },
   {
-   "i": 819,
+   "i": 820,
    "title": "Добавить: сайт обложка картинка",
    "where": "apps/api/src/routes/webhooks.ts",
    "method": "POST",
@@ -68324,7 +68391,7 @@
    ]
   },
   {
-   "i": 820,
+   "i": 821,
    "title": "Добавить: сайт заявка статус",
    "where": "apps/api/src/routes/webhooks.ts",
    "method": "POST",
@@ -68422,7 +68489,7 @@
    ]
   },
   {
-   "i": 821,
+   "i": 822,
    "title": "Добавить: сайт публикация изменённые",
    "where": "apps/api/src/routes/webhooks.ts",
    "method": "POST",
@@ -68548,7 +68615,7 @@
    ]
   },
   {
-   "i": 822,
+   "i": 823,
    "title": "Добавить: сайт публикация добавленные или обновлённые",
    "where": "apps/api/src/routes/webhooks.ts",
    "method": "POST",
@@ -68716,17 +68783,14 @@
        "t": "все изменения разом: либо всё, либо ничего",
        "k": "do",
        "a": [
-        "меняет: объект",
         "заводит: объект",
         "заводит: сайт изменить уведомление"
        ],
        "c": [
         {
-         "t": "меняет: объект",
+         "t": "заводит: объект",
          "k": "do",
-         "a": [
-          "заводит: объект"
-         ],
+         "a": [],
          "c": []
         },
         {
@@ -68779,19 +68843,16 @@
       {
        "t": "все изменения разом: либо всё, либо ничего",
        "k": "do",
-       "a": [
-        "меняет: объект"
-       ],
-       "c": [
-        {
-         "t": "меняет: объект",
-         "k": "do",
-         "a": [],
-         "c": []
-        }
-       ]
+       "a": [],
+       "c": []
       }
      ]
+    },
+    {
+     "t": "если есть цена write",
+     "k": "if",
+     "a": [],
+     "c": []
     },
     {
      "t": "ответ (код зависит от условия)",
@@ -68802,7 +68863,7 @@
    ]
   },
   {
-   "i": 823,
+   "i": 824,
    "title": "Добавить: Telegram",
    "where": "apps/api/src/routes/webhooks.ts",
    "method": "POST",
@@ -68893,7 +68954,7 @@
    ]
   },
   {
-   "i": 824,
+   "i": 825,
    "title": "Показать: сайт чат",
    "where": "apps/api/src/routes/webhooks.ts",
    "method": "GET",
@@ -68970,7 +69031,7 @@
    ]
   },
   {
-   "i": 825,
+   "i": 826,
    "title": "Добавить: сайт чат",
    "where": "apps/api/src/routes/webhooks.ts",
    "method": "POST",
@@ -69092,7 +69153,7 @@
    ]
   },
   {
-   "i": 826,
+   "i": 827,
    "title": "Добавить: сайт заявка",
    "where": "apps/api/src/routes/webhooks.ts",
    "method": "POST",
@@ -69216,7 +69277,7 @@
    ]
   },
   {
-   "i": 827,
+   "i": 828,
    "title": "Показать: сайт рабочие часы",
    "where": "apps/api/src/routes/webhooks.ts",
    "method": "GET",
@@ -69261,7 +69322,7 @@
    ]
   },
   {
-   "i": 828,
+   "i": 829,
    "title": "Изменить: account",
    "where": "apps/api/src/routes/whatsappTemplates.ts",
    "method": "PATCH",
@@ -69308,7 +69369,7 @@
    ]
   },
   {
-   "i": 829,
+   "i": 830,
    "title": "Добавить: submit",
    "where": "apps/api/src/routes/whatsappTemplates.ts",
    "method": "POST",
@@ -69370,7 +69431,7 @@
    ]
   },
   {
-   "i": 830,
+   "i": 831,
    "title": "Показать: WhatsApp templates",
    "where": "apps/api/src/routes/whatsappTemplates.ts",
    "method": "GET",
@@ -69398,7 +69459,7 @@
    ]
   },
   {
-   "i": 831,
+   "i": 832,
    "title": "Добавить: запустить",
    "where": "apps/api/src/routes/adsReelsAutoBoost.ts",
    "method": "POST",
@@ -69452,7 +69513,7 @@
    ]
   },
   {
-   "i": 832,
+   "i": 833,
    "title": "Открыть: s",
    "where": "apps/api/src/app.ts",
    "method": "GET",
@@ -69486,7 +69547,7 @@
    ]
   },
   {
-   "i": 833,
+   "i": 834,
    "title": "Показать: ",
    "where": "apps/api/src/routes/adsReelsAutoBoost.ts",
    "method": "GET",
@@ -69527,7 +69588,7 @@
    ]
   },
   {
-   "i": 834,
+   "i": 835,
    "title": "Изменить: ",
    "where": "apps/api/src/routes/adsReelsAutoBoost.ts",
    "method": "PATCH",
@@ -89376,6 +89437,84 @@
    ]
   },
   {
+   "kind": "clipFramePriceJob",
+   "tree": [
+    {
+     "t": "внутри этого шага",
+     "k": "do",
+     "a": [],
+     "c": [
+      {
+       "t": "если !p || p.deletedAt || p.videoHandoffStatus !== \"RECEIVED\" || (NARRATION_CLOSED_STATUSES as readonly string[]).…",
+       "k": "if",
+       "a": [],
+       "c": [],
+       "raw": "!p || p.deletedAt || p.videoHandoffStatus !== \"RECEIVED\" || (NARRATION_CLOSED_STATUSES as readonly string[]).…"
+      },
+      {
+       "t": "если статус не «OLD»",
+       "k": "if",
+       "a": [],
+       "c": []
+      },
+      {
+       "t": "если нет: цена change auto remake включено",
+       "k": "if",
+       "a": [],
+       "c": []
+      },
+      {
+       "t": "если есть недавняя запись",
+       "k": "if",
+       "a": [],
+       "c": []
+      },
+      {
+       "t": "если today не меньше цена change auto remake daily предел",
+       "k": "if",
+       "a": [],
+       "c": []
+      }
+     ]
+    },
+    {
+     "t": "если out.retry && (context?.attempt ?? 1) < CLIP_FRAME_MAX_ATTEMPTS",
+     "k": "if",
+     "a": [],
+     "c": [
+      {
+       "t": "поломка: «Картинку ролика пока не удалось проверить»",
+       "k": "do",
+       "a": [],
+       "c": []
+      }
+     ],
+     "raw": "out.retry && (context?.attempt ?? 1) < CLIP_FRAME_MAX_ATTEMPTS"
+    },
+    {
+     "t": "если есть late и (picture — «OLD» или picture — «UNKNOWN»)",
+     "k": "if",
+     "a": [],
+     "c": [
+      {
+       "t": "внутри этого шага",
+       "k": "do",
+       "a": [],
+       "c": [
+        {
+         "t": "если !(await loadFlags()).priceChangeCheckEnabled",
+         "k": "if",
+         "a": [],
+         "c": [],
+         "raw": "!(await loadFlags()).priceChangeCheckEnabled"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
    "kind": "clipVoicePriceAlarmJob",
    "tree": [
     {
@@ -93833,6 +93972,217 @@
        ]
       }
      ]
+    }
+   ]
+  },
+  {
+   "kind": "priceChangeCheckJob",
+   "tree": [
+    {
+     "t": "внутри этого шага",
+     "k": "do",
+     "a": [],
+     "c": [
+      {
+       "t": "если !p || p.deletedAt || (NARRATION_CLOSED_STATUSES as readonly string[]).includes(p.status)",
+       "k": "if",
+       "a": [],
+       "c": [],
+       "raw": "!p || p.deletedAt || (NARRATION_CLOSED_STATUSES as readonly string[]).includes(p.status)"
+      },
+      {
+       "t": "если p.reelsCaption && channels.length && !p.reelsCaption.includes(buildPriceDisplay(p.price, p.currency))",
+       "k": "if",
+       "a": [],
+       "c": [],
+       "raw": "p.reelsCaption && channels.length && !p.reelsCaption.includes(buildPriceDisplay(p.price, p.currency))"
+      },
+      {
+       "t": "если есть после change",
+       "k": "if",
+       "a": [],
+       "c": [
+        {
+         "t": "если есть manual количество",
+         "k": "if",
+         "a": [],
+         "c": []
+        }
+       ]
+      },
+      {
+       "t": "если есть social обложка square ссылка или есть social обложка story ссылка",
+       "k": "if",
+       "a": [],
+       "c": [
+        {
+         "t": "если есть залежался",
+         "k": "if",
+         "a": [],
+         "c": []
+        },
+        {
+         "t": "иначе если opts.afterChange && p.socialCoverInputHash?.startsWith(MANUAL_COVER_PREFIX)",
+         "k": "elseif",
+         "a": [],
+         "c": [],
+         "raw": "opts.afterChange && p.socialCoverInputHash?.startsWith(MANUAL_COVER_PREFIX)"
+        }
+       ]
+      },
+      {
+       "t": "если видео handoff статус — «RECEIVED»",
+       "k": "if",
+       "a": [],
+       "c": [
+        {
+         "t": "если статус — «OLD»",
+         "k": "if",
+         "a": [],
+         "c": []
+        },
+        {
+         "t": "иначе если picture.status === \"UNKNOWN\" && frameUnverified(p) && (opts.afterChange || await priceMovedSince(p.id, p.vide…",
+         "k": "elseif",
+         "a": [],
+         "c": [],
+         "raw": "picture.status === \"UNKNOWN\" && frameUnverified(p) && (opts.afterChange || await priceMovedSince(p.id, p.vide…"
+        }
+       ]
+      },
+      {
+       "t": "иначе если (p.videoHandoffStatus === \"QUEUED\" || p.videoHandoffStatus === \"SENT_TO_EDITOR\") && (p.videoHandoffRemakeReas…",
+       "k": "elseif",
+       "a": [],
+       "c": [],
+       "raw": "(p.videoHandoffStatus === \"QUEUED\" || p.videoHandoffStatus === \"SENT_TO_EDITOR\") && (p.videoHandoffRemakeReas…"
+      },
+      {
+       "t": "если есть latest и нет: narration off",
+       "k": "if",
+       "a": [],
+       "c": [
+        {
+         "t": "если есть заблокировать",
+         "k": "if",
+         "a": [],
+         "c": [
+          {
+           "t": "если renewal — «PREPARING»",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "иначе если renewal — «READY»",
+           "k": "elseif",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "иначе",
+           "k": "else",
+           "a": [],
+           "c": [],
+           "more": true
+          }
+         ]
+        },
+        {
+         "t": "иначе если статус — «READY» и нет: approved at и есть storage ключ",
+         "k": "elseif",
+         "a": [],
+         "c": []
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "t": "если есть more и есть голос preparing",
+     "k": "if",
+     "a": [],
+     "c": [
+      {
+       "t": "поломка: «Новая озвучка ещё собирается»",
+       "k": "do",
+       "a": [],
+       "c": []
+      }
+     ]
+    },
+    {
+     "t": "если more && (await frameCheckPending(propertyId))",
+     "k": "if",
+     "a": [],
+     "c": [
+      {
+       "t": "поломка: «Картинку ролика ещё проверяют»",
+       "k": "do",
+       "a": [],
+       "c": []
+      }
+     ],
+     "raw": "more && (await frameCheckPending(propertyId))"
+    },
+    {
+     "t": "если нет: issues количество",
+     "k": "if",
+     "a": [],
+     "c": []
+    },
+    {
+     "t": "если нет: people количество",
+     "k": "if",
+     "a": [],
+     "c": []
+    },
+    {
+     "t": "и так по каждому",
+     "k": "loop",
+     "a": [],
+     "c": [
+      {
+       "t": "если нет: ids количество",
+       "k": "if",
+       "a": [],
+       "c": []
+      },
+      {
+       "t": "push-уведомление",
+       "k": "do",
+       "a": [],
+       "c": [
+        {
+         "t": "push-уведомление",
+         "k": "do",
+         "a": [],
+         "c": []
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "priceChangeCoverJob",
+   "tree": [
+    {
+     "t": "если (await refreshCoverAfterPriceChange(propertyId)) === \"FAILED\"",
+     "k": "if",
+     "a": [],
+     "c": [
+      {
+       "t": "поломка: «Обложка с новой ценой не нарисовалась»",
+       "k": "do",
+       "a": [],
+       "c": []
+      }
+     ],
+     "raw": "(await refreshCoverAfterPriceChange(propertyId)) === \"FAILED\""
     }
    ]
   },

@@ -13,7 +13,7 @@
  */
 import type { PermissionId, SendBackToMontajerInput } from "@royal-home/shared";
 import { prisma } from "../db.js";
-import { logAgentAudit } from "./audit.js";
+import { logAgentAudit, logSystemAudit } from "./audit.js";
 import { afterClipRejected, type ClipReviewSource } from "./clipReview.js";
 import { canManagePropertyAs, publishedSendBackDeniedReasonAs } from "./propertyAccess.js";
 import { sendBackToMontajer, type SendBackResult } from "./publishedVideoFix.js";
@@ -101,6 +101,29 @@ export async function sendPropertyBackToMontajerAs(input: {
     replacedSource: !!body.replaceVideoIds?.length,
     socialRemoved: result.social?.removed ?? undefined,
     ...(input.auditSource ?? {}),
+  });
+  return { ok: true, result };
+}
+
+/**
+ * «ВЕРНУТЬ МОНТАЖЁРУ» ОТ ИМЕНИ САМОЙ CRM (ревью #678): цена изменилась, а на картинке готового ролика набрана старая —
+ * lib/priceChangeFollowUp.ts::frameCheckAndAutoRemake. Прав сотрудника здесь нет и не нужно (решение владельца
+ * 28.12.2026: «если цена в самом видео есть — просто отправляй самому монтажёру»), а всё остальное — тем же путём, что
+ * у кнопки: тот же `sendBackToMontajer` (замок объекта, отказы «уже у монтажёра», «продан», рубильник передачи), то же
+ * закрытие проверки ролика и запись в журнал — только исполнитель «Система», а не агент, менявший цену.
+ * Вышедшие посты НЕ снимаются (removeFromSocial: false): новый ролик ещё не смонтирован, а снять старый — оставить
+ * объект без рекламы. Слот публикации прежнего ролика `sendBackToMontajer` гасит: он выпустил бы картинку со старой ценой.
+ */
+export async function sendPropertyBackAsSystem(input: { propertyId: string; reason: SendBackToMontajerInput["reason"]; comment: string | null; cause: string }): Promise<SendBackAsResult> {
+  const property = await prisma.property.findUnique({ where: { id: input.propertyId }, select: { id: true, shortId: true } });
+  if (!property) return { ok: false, status: 404, error: "Объект не найден" };
+  const result = await sendBackToMontajer(property.id, null, input.reason, input.comment, null, { removeFromSocial: false });
+  if (!result.ok) return { ok: false, status: 409, error: result.error, ...(result.stale ? { stale: true as const } : {}) };
+  if (result.clipReviewWasPending) {
+    afterClipRejected({ propertyId: property.id, shortId: property.shortId, byId: null, source: "auto", reason: input.reason, comment: input.comment });
+  }
+  logSystemAudit("PROPERTY_SENT_BACK_TO_MONTAJER", "Property", property.id, {
+    shortId: property.shortId, queued: result.queued, reason: input.reason, auto: input.cause, socialRemoved: false,
   });
   return { ok: true, result };
 }

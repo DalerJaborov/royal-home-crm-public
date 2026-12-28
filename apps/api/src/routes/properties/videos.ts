@@ -4,6 +4,7 @@
  * В исходном файле между clip-video и остальными видео-маршрутами стояли
  * share-links — их группа подключается в index.ts после этой; пересечений
  * путей у групп нет (см. комментарий там). */
+import { priceSyncReport } from "../../lib/priceChangeFollowUp.js";
 import { Router, type Request } from "express";
 import path from "node:path";
 import { makePropertyCover, storeManualCover } from "../../lib/video/coverOpenAi.js";
@@ -61,6 +62,7 @@ import {
   queuePropertySoldStory,
 } from "../../lib/instagramStories.js";
 import { requireMarketingRole } from "../marketing.js";
+import { hasMarketingRole } from "../../lib/marketingRole.js";
 import { publishPropertyPhotoPost, removePropertyPhotoPosts } from "../../lib/photoPosts.js";
 import { countRemovableSocialExtras, removeSocialExtras } from "../../lib/socialExtrasRemoval.js";
 import { publishPropertyRepost, removePropertySocialReposts } from "../../lib/socialReposts.js";
@@ -2020,6 +2022,21 @@ videosRouter.post("/:id/cover/regenerate", requireAuth, requireMarketingRole, as
     return res.status(422).json({ error: `Обложка не создана: ${after?.socialCoverError ?? "причина в журнале ошибок"}` });
   }
   res.json(cover);
+});
+
+/**
+ * ПОСЛЕ СМЕНЫ ЦЕНЫ: ЧТО ОСТАЛОСЬ СО СТАРОЙ (28.12.2026, lib/priceChangeFollowUp.ts::priceSyncReport). Карточка объекта
+ * показывает строки «описание / обложка / озвучка» с кнопками; пусто — всё совпадает с ценой карточки.
+ */
+videosRouter.get("/:id/price-sync", requireAuth, async (req, res) => {
+  const property = await prisma.property.findUnique({ where: { id: req.params.id } });
+  if (!property || property.deletedAt) return res.status(404).json({ error: "Объект не найден или удалён" });
+  if (!canManageProperty(req, property)) return res.status(403).json({ error: "Недостаточно прав" });
+  // Кнопки карточки — только тем, кому их путь не ответит 403 (ревью #678): перемонтаж — те же права, что у
+  // «Вернуть монтажёру» (sendBackDenied), перерисовка обложки — маркетинг (requireMarketingRole).
+  const actor = { agentId: req.agent!.id, role: req.agent?.role, can: (permission: PermissionId) => can(req, permission) };
+  res.json({ ...(await priceSyncReport(property.id)), canRemake: !sendBackDenied(actor, property, undefined),
+    canRedrawCover: !!req.agent && hasMarketingRole(req.agent) });
 });
 
 /**

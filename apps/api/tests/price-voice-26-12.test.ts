@@ -268,10 +268,12 @@ describe("ролик без голоса CRM: только по просьбе �
     ["рубильник выключен", { voicelessRemix: false }, {}, "VOICELESS_OFF"],
     ["своя музыка выключена", { ownMusicRemix: false }, {}, "MUSIC_OFF"],
     ["файла ролика нет", {}, { videoHandoffFinalPath: "/uploads/handoff/нет-файла.mp4" }, "FILE_MISSING"],
-    ["в кадре старая цена", {}, { videoHandoffLastFactsText: "Район: Сино\nЦена: 1 300 000 с." }, "PICTURE_OLD_PRICE"],
+    // Цена на картинке — по проверенным кадрам ролика (28.12.2026), а не по строке «Цена:» в задании монтажёру.
+    ["в кадре старая цена", {}, { clipFramePriceStatus: "PRICE", clipFramePriceAmount: 1_300_000, clipFramePriceCurrency: "TJS" }, "PICTURE_OLD_PRICE"],
   ] as const)("%s — честный отказ с причиной, старый пост на месте", async (_n, config, data, code) => {
     await setConfig(config);
     const p = await seedProperty(data);
+    if ("clipFramePriceStatus" in data) await prisma.property.update({ where: { id: p.id }, data: { clipFramePriceFor: p.videoHandoffFinalPath } });
     expect(await narrationClipRoute(p.id)).toMatchObject({ kind: "NONE", code });
     const f = await narrationForecast(p.id);
     expect(f).toMatchObject({ releases: false, code });

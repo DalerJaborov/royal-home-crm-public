@@ -25,7 +25,7 @@ export interface PublishedMarks {
 
 export interface PublishedMarksChange extends PublishedMarks {
   /** Остальные поля карточки, которые пишутся тем же условным обновлением (instagramUrl и т. п.). */
-  data?: Prisma.PropertyUncheckedUpdateManyInput;
+  data?: Omit<Prisma.PropertyUncheckedUpdateManyInput, "price" | "currency">;
 }
 
 const MAX_ATTEMPTS = 5;
